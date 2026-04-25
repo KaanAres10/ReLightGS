@@ -1,0 +1,405 @@
+#include "GUIManager.h"
+
+#include "imgui.h"
+#include "implot/implot.h"
+#include "ImGuizmo.h"
+#include <cstring>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <commdlg.h>
+static std::string openFileDialog()
+{
+    OPENFILENAMEA ofn = {};
+    char szFile[MAX_PATH] = {};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.lpstrFile = szFile;
+    ofn.nMaxFile = sizeof(szFile);
+    ofn.lpstrFilter = "Gaussian Splat Files\0*.ply\0All Files\0*.*\0";
+    ofn.nFilterIndex = 1;
+    ofn.lpstrTitle = "Open Gaussian Splat Scene";
+    ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
+    return GetOpenFileNameA(&ofn) ? std::string(szFile) : std::string{};
+}
+#endif
+
+struct ScrollingBuffer
+{
+    int maxSize;
+    int offset;
+    ImVector<ImVec2> data;
+    explicit ScrollingBuffer(int max_size = 2000) : maxSize(max_size), offset(0)
+    {
+        data.reserve(maxSize);
+    }
+    void addPoint(float x, float y)
+    {
+        if (data.size() < maxSize)
+            data.push_back(ImVec2(x, y));
+        else
+        {
+            data[offset] = ImVec2(x, y);
+            offset = (offset + 1) % maxSize;
+        }
+    }
+};
+
+static std::shared_ptr<std::unordered_map<std::string, ScrollingBuffer>> metricsMap;
+static std::shared_ptr<std::unordered_map<std::string, float>> textMetricsMap;
+
+GUIManager::GUIManager()
+{
+    metricsMap = std::make_shared<std::unordered_map<std::string, ScrollingBuffer>>();
+    textMetricsMap = std::make_shared<std::unordered_map<std::string, float>>();
+}
+
+void GUIManager::init()
+{
+    ImPlot::CreateContext();
+}
+
+void GUIManager::pushCameraInfo(float x, float y, float z, float rx, float ry, float rz)
+{
+    camPos[0] = x;
+    camPos[1] = y;
+    camPos[2] = z;
+    camEuler[0] = rx;
+    camEuler[1] = ry;
+    camEuler[2] = rz;
+}
+
+void GUIManager::pushFps(float fps)
+{
+    currentFps = fps;
+}
+
+// ── helpers ──────────────────────────────────────────────────────────────────
+
+static void sectionLabel(const char *text)
+{
+    ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.45f, 0.50f, 1.0f));
+    ImGui::TextUnformatted(text);
+    ImGui::PopStyleColor();
+    ImGui::Separator();
+    ImGui::Spacing();
+}
+
+static void readonlyXYZ(const char *label, float x, float y, float z, const char *fmt = "%.2f")
+{
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.10f, 0.10f, 0.11f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.60f, 0.60f, 0.65f, 1.0f));
+    float vals[3] = {x, y, z};
+    char buf[3][32];
+    snprintf(buf[0], 32, fmt, x);
+    snprintf(buf[1], 32, fmt, y);
+    snprintf(buf[2], 32, fmt, z);
+    float w = (ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(label).x - 10.0f - 4.0f) / 3.0f;
+    ImGui::Text("%s", label);
+    ImGui::SameLine();
+    ImGui::PushItemWidth(w);
+    ImGui::InputText("##x", buf[0], 32, ImGuiInputTextFlags_ReadOnly);
+    ImGui::SameLine(0, 3);
+    ImGui::InputText("##y", buf[1], 32, ImGuiInputTextFlags_ReadOnly);
+    ImGui::SameLine(0, 3);
+    ImGui::InputText("##z", buf[2], 32, ImGuiInputTextFlags_ReadOnly);
+    ImGui::PopItemWidth();
+    ImGui::PopStyleColor(2);
+}
+
+// ── buildGui ─────────────────────────────────────────────────────────────────
+
+void GUIManager::buildGui()
+{
+    constexpr float PANEL_W = 380.0f;
+    constexpr float STRIP_W = 28.0f;
+    const ImGuiIO &io = ImGui::GetIO();
+    const float menuH = ImGui::GetFrameHeight();
+
+    // ── gizmo overlay (fullscreen, behind all windows) ────────────────────────
+    if (sceneLoaded)
+    {
+        const float gizmoW = panelOpen ? io.DisplaySize.x - PANEL_W - STRIP_W
+                                       : io.DisplaySize.x - STRIP_W;
+        ImGuizmo::Enable(!mouseCapture);
+        ImGuizmo::SetOrthographic(false);
+        ImGuizmo::SetRect(0.0f, 0.0f, gizmoW, io.DisplaySize.y);
+
+        const auto op = (gizmoOp == 0) ? ImGuizmo::TRANSLATE : ImGuizmo::ROTATE;
+        ImGuizmo::Manipulate(gizmoView, gizmoProj, op, ImGuizmo::WORLD, sceneMatrix);
+    }
+
+    // ── collapse toggle strip ─────────────────────────────────────────────────
+    {
+        const float stripX = io.DisplaySize.x - (panelOpen ? PANEL_W + STRIP_W : STRIP_W);
+        ImGui::SetNextWindowPos(ImVec2(stripX, menuH + 6.0f));
+        ImGui::SetNextWindowSize(ImVec2(STRIP_W, 32.0f));
+        ImGui::SetNextWindowBgAlpha(0.80f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 3.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(1.0f, 2.0f));
+        ImGui::Begin("##strip", nullptr,
+                     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus |
+                         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoDecoration);
+        if (ImGui::Button(panelOpen ? ">" : "<",
+                          ImVec2(STRIP_W - 2.0f, 32.0f)))
+            panelOpen = !panelOpen;
+        ImGui::End();
+        ImGui::PopStyleVar(2);
+    }
+
+    if (!panelOpen)
+    {
+        if (ImGui::BeginMainMenuBar())
+        {
+            if (ImGui::BeginMenu("File"))
+            {
+                if (ImGui::MenuItem("Open Gaussian File...", "Ctrl+O"))
+                {
+#ifdef _WIN32
+                    std::string path = openFileDialog();
+                    if (!path.empty())
+                        pendingScenePath = path;
+#endif
+                }
+                ImGui::EndMenu();
+            }
+            ImGui::EndMainMenuBar();
+        }
+        return;
+    }
+
+    // ── right panel ──────────────────────────────────────────────────────────
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - PANEL_W, menuH));
+    ImGui::SetNextWindowSize(ImVec2(PANEL_W, io.DisplaySize.y - menuH));
+    ImGui::SetNextWindowBgAlpha(0.94f);
+
+    ImGuiWindowFlags panelFlags =
+        ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus;
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 10.0f));
+
+    if (mouseCapture)
+        ImGui::BeginDisabled();
+
+    ImGui::Begin("##panel", nullptr, panelFlags);
+
+    // panel title
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.50f, 0.50f, 0.55f, 1.0f));
+    ImGui::TextUnformatted("3DGS  VIEWER");
+    ImGui::PopStyleColor();
+    ImGui::Separator();
+
+    // ── scene ────────────────────────────────────────────────────────────────
+    ImGui::Spacing();
+    if (!sceneLoaded)
+    {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.42f, 0.18f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.54f, 0.24f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.14f, 0.34f, 0.14f, 1.0f));
+        if (ImGui::Button("  Open Gaussian File...  ", ImVec2(-1.0f, 36.0f)))
+        {
+#ifdef _WIN32
+            std::string path = openFileDialog();
+            if (!path.empty())
+                pendingScenePath = path;
+#endif
+        }
+        ImGui::PopStyleColor(3);
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.40f, 0.40f, 0.44f, 1.0f));
+        ImGui::TextWrapped("No scene loaded. Open a .ply Gaussian Splat file to begin.");
+        ImGui::PopStyleColor();
+    }
+    else
+    {
+        // scene name + reload button
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.75f, 0.95f, 0.75f, 1.0f));
+        ImGui::TextUnformatted(sceneName.empty() ? "Scene loaded" : sceneName.c_str());
+        ImGui::PopStyleColor();
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.22f, 0.22f, 0.24f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.30f, 0.33f, 1.0f));
+        if (ImGui::SmallButton("Open..."))
+        {
+#ifdef _WIN32
+            std::string path = openFileDialog();
+            if (!path.empty())
+                pendingScenePath = path;
+#endif
+        }
+        ImGui::PopStyleColor(2);
+    }
+
+    // ── performance ──────────────────────────────────────────────────────────
+    ImGui::Spacing();
+    if (ImGui::CollapsingHeader("PERFORMANCE", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.60f, 0.90f, 0.60f, 1.0f));
+        ImGui::Text("%.0f FPS", currentFps);
+        ImGui::PopStyleColor();
+
+        if (sceneLoaded)
+        {
+            ImGui::Spacing();
+            for (auto &[name, value] : *textMetricsMap)
+            {
+                ImGui::Text("%-16s %.2f", name.c_str(), value);
+            }
+            for (auto &[name, values] : *metricsMap)
+            {
+                float last = values.data.empty() ? 0.0f : values.data.back().y;
+                ImGui::Text("%-16s %.2f ms", name.c_str(), last);
+            }
+
+            ImGui::Spacing();
+            static float history = 10.0f;
+            static ImPlotAxisFlags axFlags = ImPlotAxisFlags_AutoFit;
+            if (ImPlot::BeginPlot("##gpu", ImVec2(-1, 130)))
+            {
+                ImPlot::SetupAxes("s", "ms", axFlags, axFlags);
+                const float t = (float)ImGui::GetTime();
+                ImPlot::SetupAxisLimits(ImAxis_X1, t - history, t, ImGuiCond_Always);
+                ImPlot::SetupAxisLimits(ImAxis_Y1, 0, 1);
+                for (auto &[name, values] : *metricsMap)
+                {
+                    if (!values.data.empty())
+                        ImPlot::PlotLine(name.c_str(), &values.data[0].x, &values.data[0].y,
+                                         values.data.size(), 0, values.offset, 2 * sizeof(float));
+                }
+                ImPlot::EndPlot();
+            }
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##history", &history, 1.0f, 30.0f, "%.0f s history");
+        }
+    }
+
+    // ── camera ───────────────────────────────────────────────────────────────
+    ImGui::Spacing();
+    sectionLabel("CAMERA");
+    readonlyXYZ("Pos", camPos[0], camPos[1], camPos[2]);
+    readonlyXYZ("Rot", camEuler[0], camEuler[1], camEuler[2], "%.1f");
+
+    // ── scene transform ──────────────────────────────────────────────────────
+    if (sceneLoaded)
+    {
+        ImGui::Spacing();
+        sectionLabel("SCENE TRANSFORM");
+
+        // Gizmo mode selector
+        ImGui::PushStyleColor(ImGuiCol_Button,
+                              gizmoOp == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+        if (ImGui::Button("E (translate)##gop", ImVec2(ImGui::GetContentRegionAvail().x * 0.5f - 2.0f, 0)))
+            gizmoOp = 0;
+        ImGui::PopStyleColor();
+        ImGui::SameLine(0, 4);
+        ImGui::PushStyleColor(ImGuiCol_Button,
+                              gizmoOp == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+        if (ImGui::Button("R (rotate)##gop", ImVec2(-1.0f, 0)))
+            gizmoOp = 1;
+        ImGui::PopStyleColor();
+
+        ImGui::Spacing();
+
+        // Decompose matrix to editable components
+        float t[3], r[3], s[3] = {1.0f, 1.0f, 1.0f};
+        ImGuizmo::DecomposeMatrixToComponents(sceneMatrix, t, r, s);
+
+        ImGui::Text("Position");
+        ImGui::SetNextItemWidth(-1.0f);
+        bool posChanged = ImGui::DragFloat3("##spos", t, 0.05f, -1e6f, 1e6f, "%.2f");
+
+        ImGui::Spacing();
+        ImGui::Text("Rotation (deg)");
+        ImGui::SetNextItemWidth(-1.0f);
+        bool rotChanged = ImGui::DragFloat3("##srot", r, 0.5f, -360.0f, 360.0f, "%.1f");
+
+        if (posChanged || rotChanged)
+            ImGuizmo::RecomposeMatrixFromComponents(t, r, s, sceneMatrix);
+
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.22f, 0.22f, 0.24f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.30f, 0.33f, 1.0f));
+        if (ImGui::Button("Reset Transform", ImVec2(-1.0f, 0.0f)))
+        {
+            static constexpr float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+            memcpy(sceneMatrix, identity, sizeof(identity));
+        }
+        ImGui::PopStyleColor(2);
+    }
+
+    // ── camera controls ───────────────────────────────────────────────────────
+    ImGui::Spacing();
+    sectionLabel("CAMERA CONTROLS");
+
+    // Mode toggle: Orbit / FPS
+    ImGui::PushStyleColor(ImGuiCol_Button,
+                          cameraMode == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+    if (ImGui::Button("Orbit", ImVec2(ImGui::GetContentRegionAvail().x * 0.5f - 2.0f, 0)))
+        cameraMode = 0;
+    ImGui::PopStyleColor();
+    ImGui::SameLine(0, 4);
+    ImGui::PushStyleColor(ImGuiCol_Button,
+                          cameraMode == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+    if (ImGui::Button("FPS", ImVec2(-1.0f, 0)))
+        cameraMode = 1;
+    ImGui::PopStyleColor();
+
+    ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.60f, 0.60f, 0.65f, 1.0f));
+    ImGui::PopStyleColor();
+
+    ImGui::End();
+
+    if (mouseCapture)
+        ImGui::EndDisabled();
+
+    ImGui::PopStyleVar(2);
+
+    // ── menu bar ─────────────────────────────────────────────────────────────
+    if (ImGui::BeginMainMenuBar())
+    {
+        if (ImGui::BeginMenu("File"))
+        {
+            if (ImGui::MenuItem("Open Gaussian File...", "Ctrl+O"))
+            {
+#ifdef _WIN32
+                std::string path = openFileDialog();
+                if (!path.empty())
+                    pendingScenePath = path;
+#endif
+            }
+            ImGui::EndMenu();
+        }
+        ImGui::EndMainMenuBar();
+    }
+}
+
+// ── metric helpers ────────────────────────────────────────────────────────────
+
+void GUIManager::pushTextMetric(const std::string &name, float value)
+{
+    if (!textMetricsMap->contains(name))
+        textMetricsMap->insert({name, value});
+    else
+        textMetricsMap->at(name) = value;
+}
+
+void GUIManager::pushMetric(const std::string &name, float value)
+{
+    if (!metricsMap->contains(name))
+        metricsMap->insert({name, ScrollingBuffer{}});
+    metricsMap->at(name).addPoint((float)ImGui::GetTime(), value);
+}
+
+void GUIManager::pushMetric(const std::unordered_map<std::string, float> &map)
+{
+    for (auto &[n, v] : map)
+        pushMetric(n, v);
+}
+
+bool GUIManager::wantCaptureMouse() { return ImGui::GetIO().WantCaptureMouse || ImGuizmo::IsOver(); }
+bool GUIManager::wantCaptureKeyboard() { return ImGui::GetIO().WantCaptureKeyboard; }

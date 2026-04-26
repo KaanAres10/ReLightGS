@@ -1,0 +1,181 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// R = sum(depth_i * alpha_i * T_i),  G = sum(alpha_i * T_i) = 1 - T_final
+layout(rgba32f, set = 0, binding = 0) uniform readonly image2D depth_accum;
+
+layout(std140, set = 1, binding = 0) uniform Params {
+    vec4  camera_position;
+    mat4  proj_mat;
+    mat4  view_mat;
+    uint  width;
+    uint  height;
+    float tan_fovx;
+    float tan_fovy;
+};
+
+layout(set = 2, binding = 0) uniform writeonly image2D output_image;
+
+layout(push_constant) uniform Constants {
+    uint  normalEstMode;       // 0 = cross-product, 1 = plane fit
+    uint  depthFilterMode;     // 0 = none, 1 = bilateral, 2 = guided
+    float depthFilterSharpness;
+    float depthFilterEpsilon;
+};
+
+layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
+
+const float MIN_WEIGHT = 0.01;
+
+// Returns filtered depth at px (>0) or -1 if the pixel has no valid data.
+float filteredDepth(ivec2 px) {
+    if (px.x < 0 || px.x >= int(width) || px.y < 0 || px.y >= int(height))
+        return -1.0;
+    vec4 a = imageLoad(depth_accum, px);
+    if (a.g < MIN_WEIGHT) return -1.0;
+    float rawD = a.r / a.g;
+    if (rawD <= 0.0) return -1.0;
+
+    if (depthFilterMode == 0u) return rawD;
+
+    if (depthFilterMode == 1u) {
+        // bilateral 5-tap: spatial neighbours weighted by depth similarity
+        float sum = rawD, wsum = 1.0;
+        const ivec2 nb[4] = ivec2[4](ivec2(1,0), ivec2(-1,0), ivec2(0,1), ivec2(0,-1));
+        for (int i = 0; i < 4; i++) {
+            ivec2 np = px + nb[i];
+            if (np.x < 0 || np.x >= int(width) || np.y < 0 || np.y >= int(height)) continue;
+            vec4 na = imageLoad(depth_accum, np);
+            if (na.g < MIN_WEIGHT) continue;
+            float nd = na.r / na.g;
+            if (nd <= 0.0) continue;
+            float diff = nd - rawD;
+            float w = exp(-diff * diff * depthFilterSharpness);
+            sum  += w * nd;
+            wsum += w;
+        }
+        return sum / wsum;
+    }
+
+    // guided filter 3x3: shrinks toward local mean proportionally to variance
+    float s1 = 0.0, s2 = 0.0, cnt = 0.0;
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            ivec2 np = px + ivec2(dx, dy);
+            if (np.x < 0 || np.x >= int(width) || np.y < 0 || np.y >= int(height)) continue;
+            vec4 na = imageLoad(depth_accum, np);
+            if (na.g < MIN_WEIGHT) continue;
+            float nd = na.r / na.g;
+            if (nd <= 0.0) continue;
+            s1  += nd;
+            s2  += nd * nd;
+            cnt += 1.0;
+        }
+    }
+    if (cnt < 1.0) return rawD;
+    float mean = s1 / cnt;
+    float var  = s2 / cnt - mean * mean;
+    float ac   = var / (var + depthFilterEpsilon);
+    return ac * rawD + (1.0 - ac) * mean;
+}
+
+// Reconstruct view-space position from a pixel and its (filtered) depth.
+// Coordinate system: +X right, +Y down (Vulkan), +Z into scene (depth > 0).
+bool sampleViewPos(ivec2 px, out vec3 vp) {
+    float d = filteredDepth(px);
+    if (d <= 0.0) return false;
+    float u = (float(px.x) + 0.5) / float(width);
+    float v = (float(px.y) + 0.5) / float(height);
+    vp = vec3((2.0*u - 1.0) * tan_fovx * d,
+              (2.0*v - 1.0) * tan_fovy * d,
+              d);
+    return true;
+}
+
+vec3 crossNormal(ivec2 px) {
+    vec3 p0;
+    if (!sampleViewPos(px, p0)) return vec3(0.0);
+
+    vec3 pR, pL, pU, pD;
+    bool hR = sampleViewPos(px + ivec2( 1,  0), pR);
+    bool hL = sampleViewPos(px + ivec2(-1,  0), pL);
+    bool hU = sampleViewPos(px + ivec2( 0, -1), pU);
+    bool hD = sampleViewPos(px + ivec2( 0,  1), pD);
+
+    vec3 T, B;
+    if      (hR && hL) T = (length(pR-p0) <= length(pL-p0)) ? pR-p0 : p0-pL;
+    else if (hR)       T = pR - p0;
+    else if (hL)       T = p0 - pL;
+    else               return vec3(0.0);
+
+    if      (hD && hU) B = (length(pD-p0) <= length(pU-p0)) ? pD-p0 : p0-pU;
+    else if (hD)       B = pD - p0;
+    else if (hU)       B = p0 - pU;
+    else               return vec3(0.0);
+
+    float tLen = length(T);
+    float bLen = length(B);
+    if (tLen < 1e-7 || bLen < 1e-7) return vec3(0.0);
+    return cross(T / tLen, B / bLen);
+}
+
+vec3 planeFitNormal(ivec2 px) {
+    vec3 cen = vec3(0.0);
+    float cnt = 0.0;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            vec3 wp;
+            if (sampleViewPos(px + ivec2(dx, dy), wp)) { cen += wp; cnt += 1.0; }
+        }
+    if (cnt < 3.0) return vec3(0.0);
+    cen /= cnt;
+
+    float cxx=0.0,cxy=0.0,cxz=0.0,cyy=0.0,cyz=0.0,czz=0.0;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            vec3 wp;
+            if (sampleViewPos(px + ivec2(dx, dy), wp)) {
+                vec3 d = wp - cen;
+                cxx+=d.x*d.x; cxy+=d.x*d.y; cxz+=d.x*d.z;
+                cyy+=d.y*d.y; cyz+=d.y*d.z; czz+=d.z*d.z;
+            }
+        }
+
+    // Symmetric covariance matrix (column-major in GLSL)
+    mat3 C = mat3(cxx,cxy,cxz, cxy,cyy,cyz, cxz,cyz,czz);
+
+    // Power iteration -> dominant eigenvector v1 (largest tangent direction)
+    vec3 v1 = normalize(vec3(0.577, 0.577, 0.577));
+    for (int i = 0; i < 8; i++) v1 = normalize(C * v1);
+    float lam1 = dot(v1, C * v1);
+
+    // Deflate and iterate -> second tangent direction v2
+    mat3 vvT = mat3(v1.x*v1.x, v1.y*v1.x, v1.z*v1.x,
+                    v1.x*v1.y, v1.y*v1.y, v1.z*v1.y,
+                    v1.x*v1.z, v1.y*v1.z, v1.z*v1.z);
+    mat3 C2 = C - lam1 * vvT;
+    vec3 hint = (abs(v1.x) < 0.9) ? vec3(1,0,0) : vec3(0,1,0);
+    vec3 v2 = normalize(hint - dot(hint, v1) * v1);
+    for (int i = 0; i < 8; i++) v2 = normalize(C2 * v2);
+
+    return cross(v1, v2);
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(width) || px.y >= int(height)) return;
+
+    vec3 n = (normalEstMode == 1u) ? planeFitNormal(px) : crossNormal(px);
+
+    if (dot(n, n) < 0.25) {
+        imageStore(output_image, px, vec4(0.0));
+        return;
+    }
+    n = normalize(n);
+    // In our view space +Z points into the scene, so surface normals
+    // facing the camera have a negative Z component.
+    if (n.z > 0.0) n = -n;
+
+    imageStore(output_image, px, vec4(n * 0.5 + 0.5, 1.0));
+}

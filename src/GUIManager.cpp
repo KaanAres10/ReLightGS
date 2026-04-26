@@ -424,6 +424,69 @@ void GUIManager::buildGui()
 
         ImGui::Spacing();
 
+        // normals toggle
+        ImGui::PushStyleColor(ImGuiCol_Button,
+                              normalVizEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
+                                               : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
+        if (ImGui::Button(normalVizEnabled ? "Normals  [ON]" : "Normals [OFF]", ImVec2(-1.0f, 0.0f)))
+            normalVizEnabled = !normalVizEnabled;
+        ImGui::PopStyleColor(2);
+
+        if (normalVizEnabled)
+        {
+            ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                                  normalEstMode == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
+                                                     : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+            const float modeW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
+            if (ImGui::Button("Cross##nm", ImVec2(modeW, 0.0f))) normalEstMode = 0;
+            ImGui::PopStyleColor();
+            ImGui::SameLine(0, 4);
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                                  normalEstMode == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
+                                                     : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+            if (ImGui::Button("Plane Fit##nm", ImVec2(-1.0f, 0.0f))) normalEstMode = 1;
+            ImGui::PopStyleColor();
+
+            // depth filter mode
+            ImGui::Spacing();
+            ImGui::Text("Depth Filter");
+            const float fmodeW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                depthFilterMode == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+            if (ImGui::Button("None##df", ImVec2(fmodeW, 0))) depthFilterMode = 0;
+            ImGui::PopStyleColor();
+            ImGui::SameLine(0, 4);
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                depthFilterMode == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+            if (ImGui::Button("Bilateral##df", ImVec2(fmodeW, 0))) depthFilterMode = 1;
+            ImGui::PopStyleColor();
+            ImGui::SameLine(0, 4);
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                depthFilterMode == 2 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+            if (ImGui::Button("Guided##df", ImVec2(-1.0f, 0))) depthFilterMode = 2;
+            ImGui::PopStyleColor();
+
+            if (depthFilterMode == 1)
+            {
+                ImGui::Spacing();
+                ImGui::Text("Sharpness");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##dfSharp", &depthFilterSharpness, 0.1f, 200.0f, "%.1f");
+            }
+            else if (depthFilterMode == 2)
+            {
+                ImGui::Spacing();
+                ImGui::Text("Epsilon");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##dfEps", &depthFilterEpsilon, 1e-6f, 0.01f, "%.6f",
+                                   ImGuiSliderFlags_Logarithmic);
+            }
+        }
+
+        ImGui::Spacing();
+
         // grid + axes toggle (single button)
         ImGui::PushStyleColor(ImGuiCol_Button,
                               gridEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)

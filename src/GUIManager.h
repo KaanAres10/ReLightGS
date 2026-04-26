@@ -43,6 +43,12 @@ public:
     bool  gridEnabled     = false;
     float gridSize        = 10.0f;
 
+    bool  normalVizEnabled     = false;
+    int   normalEstMode        = 0;     // 0 = cross-product, 1 = plane fit
+    int   depthFilterMode      = 0;     // 0 = none, 1 = bilateral, 2 = guided
+    float depthFilterSharpness = 10.0f;
+    float depthFilterEpsilon   = 0.0001f;
+
 private:
     float camPos[3]   = {};
     float camEuler[3] = {};

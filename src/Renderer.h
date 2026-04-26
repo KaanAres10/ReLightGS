@@ -16,6 +16,7 @@
 #include "vulkan/ImguiManager.h"
 #include "vulkan/QueryManager.h"
 
+
 class Renderer {
 public:
     struct alignas(16) UniformBuffer {
@@ -47,6 +48,13 @@ public:
         void translate(glm::vec3 translation) {
             position += rotation * translation;
         }
+    };
+
+    struct NormalsPushConstants {
+        uint32_t normalEstMode;
+        uint32_t depthFilterMode;
+        float    depthFilterSharpness;
+        float    depthFilterEpsilon;
     };
 
     struct RenderPushConstants {
@@ -105,6 +113,7 @@ private:
 
     std::shared_ptr<ComputePipeline> preprocessPipeline;
     std::shared_ptr<ComputePipeline> renderPipeline;
+    std::shared_ptr<ComputePipeline> normalsPipeline;
     std::shared_ptr<ComputePipeline> prefixSumPipeline;
     std::shared_ptr<ComputePipeline> preprocessSortPipeline;
     std::shared_ptr<ComputePipeline> sortHistPipeline;
@@ -123,6 +132,9 @@ private:
     std::shared_ptr<Buffer> tileBoundaryBuffer;
     std::shared_ptr<Buffer> sortVBufferEven;
     std::shared_ptr<Buffer> sortVBufferOdd;
+
+    std::shared_ptr<Image> depthAccumImage;
+    VmaAllocation depthAccumAllocation = VK_NULL_HANDLE;
 
     std::shared_ptr<DescriptorSet> inputSet;
 
@@ -173,6 +185,10 @@ private:
     void createTileBoundaryPipeline();
 
     void createRenderPipeline();
+
+    void createDepthAccumImage();
+
+    void createNormalsPipeline();
 
     void recordPreprocessCommandBuffer();
 

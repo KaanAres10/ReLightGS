@@ -18,6 +18,8 @@ layout (std430, set = 0, binding = 2) readonly buffer SortedVertices {
 };
 
 layout (set = 1, binding = 0) uniform writeonly image2D output_image;
+// R = sum(depth_i * alpha_i * T_i),  G = 1 - T_final = sum(alpha_i * T_i)
+layout (set = 1, binding = 1) uniform writeonly image2D depth_accum_image;
 
 layout( push_constant ) uniform Constants
 {
@@ -48,6 +50,7 @@ void main() {
 
     float T = 1.0f;
     vec3 c = vec3(0.0f);
+    float weightedDepth = 0.0f;
 
     float range = max(depthVizFar - depthVizNear, 0.0001f);
 
@@ -98,6 +101,7 @@ void main() {
             splat_color = attr[vertex_key].color_radii.xyz;
         }
         c += splat_color * alpha * T;
+        weightedDepth += attr[vertex_key].depth * alpha * T;
         T = test_T;
     }
 
@@ -109,4 +113,5 @@ void main() {
 //    ivec2 pixel_coords = ivec2(curr_uv);
 //    imageStore(output_image, ivec2(curr_uv), vec4(1.0, 0.0, 0.0, 1.0));
     imageStore(output_image, ivec2(curr_uv), vec4(c, 1.0f));
+    imageStore(depth_accum_image, ivec2(curr_uv), vec4(weightedDepth, 1.0f - T, 0.0f, 0.0f));
 }

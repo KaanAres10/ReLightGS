@@ -49,6 +49,14 @@ public:
         }
     };
 
+    struct RenderPushConstants {
+        uint32_t width;
+        uint32_t height;
+        uint32_t depthVizEnabled;
+        float depthVizNear;
+        float depthVizFar;
+    };
+
     struct RadixSortPushConstants {
         uint32_t g_num_elements; // == NUM_ELEMENTS
         uint32_t g_shift; // (*)

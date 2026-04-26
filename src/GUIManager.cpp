@@ -4,6 +4,8 @@
 #include "implot/implot.h"
 #include "ImGuizmo.h"
 #include <cstring>
+#include <glm/glm.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -116,7 +118,7 @@ void GUIManager::buildGui()
     const ImGuiIO &io = ImGui::GetIO();
     const float menuH = ImGui::GetFrameHeight();
 
-    // ── gizmo overlay (fullscreen, behind all windows) ────────────────────────
+    // ── gizmo + grid overlay (fullscreen, behind all windows) ────────────────
     if (sceneLoaded)
     {
         const float gizmoW = panelOpen ? io.DisplaySize.x - PANEL_W - STRIP_W
@@ -125,6 +127,46 @@ void GUIManager::buildGui()
         ImGuizmo::SetOrthographic(false);
         ImGuizmo::SetRect(0.0f, 0.0f, gizmoW, io.DisplaySize.y);
 
+        ImDrawList* bgList = ImGui::GetBackgroundDrawList();
+
+        // ── grid ──────────────────────────────────────────────────────────────
+        if (gridEnabled)
+        {
+            ImGuizmo::SetDrawlist(bgList);
+            static const float identity[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+            ImGuizmo::DrawGrid(gizmoView, gizmoProj, identity, gridSize);
+        }
+
+        // ── axes ──────────────────────────────────────────────────────────────
+        if (gridEnabled)
+        {
+            const glm::mat4 VP = glm::make_mat4(gizmoProj) * glm::make_mat4(gizmoView);
+            const float W = gizmoW, H = io.DisplaySize.y;
+
+            auto project = [&](float wx, float wy, float wz) -> std::pair<ImVec2, bool> {
+                glm::vec4 clip = VP * glm::vec4(wx, wy, wz, 1.0f);
+                if (clip.w <= 0.0f) return {{0,0}, false};
+                float inv = 1.0f / clip.w;
+                return {ImVec2((clip.x * inv * 0.5f + 0.5f) * W,
+                               (0.5f - clip.y * inv * 0.5f) * H), true};
+            };
+
+            auto [orig, origOk] = project(0.0f, 0.0f, 0.0f);
+            if (origOk)
+            {
+                const float len = gridEnabled ? gridSize : 1.0f;
+                auto [xPt, xOk] = project(len, 0.0f, 0.0f);
+                auto [yPt, yOk] = project(0.0f, len, 0.0f);
+                auto [zPt, zOk] = project(0.0f, 0.0f, len);
+
+                if (xOk) { bgList->AddLine(orig, xPt, IM_COL32(220, 50,  50,  230), 2.0f); bgList->AddText(xPt, IM_COL32(220, 50,  50,  230), "X"); }
+                if (yOk) { bgList->AddLine(orig, yPt, IM_COL32(50,  200, 50,  230), 2.0f); bgList->AddText(yPt, IM_COL32(50,  200, 50,  230), "Y"); }
+                if (zOk) { bgList->AddLine(orig, zPt, IM_COL32(80,  120, 255, 230), 2.0f); bgList->AddText(zPt, IM_COL32(80,  120, 255, 230), "Z"); }
+            }
+        }
+
+        // ── gizmo ─────────────────────────────────────────────────────────────
+        ImGuizmo::SetDrawlist(bgList);
         const auto op = (gizmoOp == 0) ? ImGuizmo::TRANSLATE : ImGuizmo::ROTATE;
         ImGuizmo::Manipulate(gizmoView, gizmoProj, op, ImGuizmo::WORLD, sceneMatrix);
     }
@@ -235,7 +277,7 @@ void GUIManager::buildGui()
 
     // ── performance ──────────────────────────────────────────────────────────
     ImGui::Spacing();
-    if (ImGui::CollapsingHeader("PERFORMANCE", ImGuiTreeNodeFlags_DefaultOpen))
+    if (ImGui::CollapsingHeader("PERFORMANCE"))
     {
         ImGui::Spacing();
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.60f, 0.90f, 0.60f, 1.0f));
@@ -351,6 +393,54 @@ void GUIManager::buildGui()
     ImGui::Spacing();
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.60f, 0.60f, 0.65f, 1.0f));
     ImGui::PopStyleColor();
+
+    // ── visualization ────────────────────────────────────────────────────────
+    if (sceneLoaded)
+    {
+        ImGui::Spacing();
+        sectionLabel("VISUALIZATION");
+
+        // depth toggle
+        ImGui::PushStyleColor(ImGuiCol_Button,
+                              depthVizEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
+                                              : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
+        if (ImGui::Button(depthVizEnabled ? "Depth View  [ON]" : "Depth View [OFF]",
+                          ImVec2(-1.0f, 0.0f)))
+            depthVizEnabled = !depthVizEnabled;
+        ImGui::PopStyleColor(2);
+
+        if (depthVizEnabled)
+        {
+            ImGui::Spacing();
+            ImGui::Text("Near");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##dvNear", &depthVizNear, 0.01f, depthVizFar - 0.01f, "%.2f");
+
+            ImGui::Text("Far");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##dvFar", &depthVizFar, depthVizNear + 0.01f, 500.0f, "%.2f");
+        }
+
+        ImGui::Spacing();
+
+        // grid + axes toggle (single button)
+        ImGui::PushStyleColor(ImGuiCol_Button,
+                              gridEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
+                                          : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
+        if (ImGui::Button(gridEnabled ? "Grid & Axes  [ON]" : "Grid & Axes [OFF]", ImVec2(-1.0f, 0.0f)))
+            gridEnabled = !gridEnabled;
+        ImGui::PopStyleColor(2);
+
+        if (gridEnabled)
+        {
+            ImGui::Spacing();
+            ImGui::Text("Grid size");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##gsize", &gridSize, 1.0f, 100.0f, "%.0f");
+        }
+    }
 
     ImGui::End();
 

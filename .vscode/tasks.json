@@ -1,0 +1,23 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "type": "cmake",
+            "label": "cmake: configure",
+            "command": "configure",
+            "problemMatcher": []
+        },
+        {
+            "type": "cmake",
+            "label": "cmake: build",
+            "command": "build",
+            "targets": ["3dgs_viewer"],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "dependsOn": ["cmake: configure"],
+            "problemMatcher": []
+        }
+    ]
+}

@@ -1,0 +1,12 @@
+buildType:
+  default: debug
+  description: Build type
+  choices:
+    debug:
+      short: Debug
+      long: Debug build (with symbols)
+      buildType: Debug
+    release:
+      short: Release
+      long: Release build (optimized)
+      buildType: Release

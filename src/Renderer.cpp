@@ -432,7 +432,7 @@ void Renderer::createRenderPipeline() {
     outputSet->build();
     renderPipeline->addDescriptorSet(0, inputSet);
     renderPipeline->addDescriptorSet(1, outputSet);
-    renderPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(uint32_t) * 2);
+    renderPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(RenderPushConstants));
     renderPipeline->build();
 }
 
@@ -778,10 +778,15 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame) {
     renderCommandBuffer->writeTimestamp(vk::PipelineStageFlagBits::eComputeShader, context->queryPool.get(),
                                         queryManager->registerQuery("render_start"));
     auto [width, height] = swapchain->swapchainExtent;
-    uint32_t constants[2] = {width, height};
+    RenderPushConstants renderConstants{};
+    renderConstants.width = width;
+    renderConstants.height = height;
+    renderConstants.depthVizEnabled = guiManager.depthVizEnabled ? 1u : 0u;
+    renderConstants.depthVizNear = guiManager.depthVizNear;
+    renderConstants.depthVizFar = guiManager.depthVizFar;
     renderCommandBuffer->pushConstants(renderPipeline->pipelineLayout.get(),
                                        vk::ShaderStageFlagBits::eCompute, 0,
-                                       sizeof(uint32_t) * 2, constants);
+                                       sizeof(RenderPushConstants), &renderConstants);
 
     // image layout transition: undefined -> general
     vk::ImageMemoryBarrier imageMemoryBarrier{};

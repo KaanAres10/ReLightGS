@@ -45,6 +45,4 @@ project.xcconfig
 # Build output and IDE files
 build/
 out/
-.vs/
-.vscode/
 CMakeSettings.json

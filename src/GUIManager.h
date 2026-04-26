@@ -36,6 +36,13 @@ public:
     int   gizmoOp         = 0; // 0=translate, 1=rotate
     int   cameraMode      = 0; // 0=orbit, 1=fps
 
+    bool  depthVizEnabled = false;
+    float depthVizNear    = 0.1f;
+    float depthVizFar     = 50.0f;
+
+    bool  gridEnabled     = false;
+    float gridSize        = 10.0f;
+
 private:
     float camPos[3]   = {};
     float camEuler[3] = {};

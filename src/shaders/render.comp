@@ -23,6 +23,9 @@ layout( push_constant ) uniform Constants
 {
     uint width;
     uint height;
+    uint depthVizEnabled;
+    float depthVizNear;
+    float depthVizFar;
 };
 
 layout (local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
@@ -45,6 +48,8 @@ void main() {
 
     float T = 1.0f;
     vec3 c = vec3(0.0f);
+
+    float range = max(depthVizFar - depthVizNear, 0.0001f);
 
     if (gl_GlobalInvocationID.x == 10000) {
 //        debugPrintfEXT("c %f %f %f\n", attr[vertex_key].color_radii.x, attr[vertex_key].color_radii.y, attr[vertex_key].color_radii.z);
@@ -84,7 +89,15 @@ void main() {
             break;
         }
 
-        c += attr[vertex_key].color_radii.xyz * alpha * T;
+        vec3 splat_color;
+        if (depthVizEnabled != 0u) {
+            float t = clamp((attr[vertex_key].depth - depthVizNear) / range, 0.0f, 1.0f);
+            // grayscale: near=dark, far=bright
+            splat_color = vec3(t);
+        } else {
+            splat_color = attr[vertex_key].color_radii.xyz;
+        }
+        c += splat_color * alpha * T;
         T = test_T;
     }
 

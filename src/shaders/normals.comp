@@ -173,9 +173,13 @@ void main() {
         return;
     }
     n = normalize(n);
-    // In our view space +Z points into the scene, so surface normals
-    // facing the camera have a negative Z component.
+    // Ensure normal faces camera before transforming out of view space.
     if (n.z > 0.0) n = -n;
+
+    // Transform from Vulkan view space to world/scene space so that
+    // encoding is axis-aligned: X=red, Y=green, Z=blue (Z-up floor = blue).
+    // transpose(mat3(view_mat)) is the inverse rotation for an orthonormal matrix.
+    n = transpose(mat3(view_mat)) * n;
 
     imageStore(output_image, px, vec4(n * 0.5 + 0.5, 1.0));
 }

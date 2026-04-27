@@ -1,5 +1,6 @@
 #define TILE_WIDTH 16
 #define TILE_HEIGHT 16
+#define SHADOW_MAP_SIZE 1024
 #define SH_MAX_COEFFS 48
 
 #ifdef DEBUG

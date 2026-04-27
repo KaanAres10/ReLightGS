@@ -19,6 +19,10 @@
 
 class Renderer {
 public:
+    static constexpr uint32_t SHADOW_MAP_SIZE = 1024;
+    static constexpr uint32_t TILE_WIDTH      = 16;
+    static constexpr uint32_t TILE_HEIGHT     = 16;
+
     struct alignas(16) UniformBuffer {
         glm::vec4 camera_position;
         glm::mat4 proj_mat;
@@ -55,6 +59,19 @@ public:
         uint32_t depthFilterMode;
         float    depthFilterSharpness;
         float    depthFilterEpsilon;
+    };
+
+    struct alignas(16) LitUniformBuffer {
+        glm::mat4 lightViewMatrix;
+        glm::mat4 lightProjectionMatrix;
+        glm::vec4 lightPositionWorld;    // xyz=pos,   w=range
+        glm::vec4 lightColorIntensity;   // xyz=color, w=intensity
+        glm::vec4 ambientColorStrength;  // xyz=color, w=strength
+        glm::vec4 lightDirection;        // xyz=ray direction toward scene, w=unused
+        float     specularStrength;
+        uint32_t  lightType;             // 0=point, 1=directional
+        float     shadowBias;
+        float     _pad;
     };
 
     struct RenderPushConstants {
@@ -114,11 +131,19 @@ private:
     std::shared_ptr<ComputePipeline> preprocessPipeline;
     std::shared_ptr<ComputePipeline> renderPipeline;
     std::shared_ptr<ComputePipeline> normalsPipeline;
+    std::shared_ptr<ComputePipeline> litPipeline;
     std::shared_ptr<ComputePipeline> prefixSumPipeline;
     std::shared_ptr<ComputePipeline> preprocessSortPipeline;
     std::shared_ptr<ComputePipeline> sortHistPipeline;
     std::shared_ptr<ComputePipeline> sortPipeline;
     std::shared_ptr<ComputePipeline> tileBoundaryPipeline;
+
+    // Shadow pipelines
+    std::shared_ptr<ComputePipeline> shadowPreprocessPipeline;
+    std::shared_ptr<ComputePipeline> shadowPrefixSumPipeline;
+    std::shared_ptr<ComputePipeline> shadowPreprocessSortPipeline;
+    std::shared_ptr<ComputePipeline> shadowTileBoundaryPipeline;
+    std::shared_ptr<ComputePipeline> shadowRenderPipeline;
 
     std::shared_ptr<Buffer> uniformBuffer;
     std::shared_ptr<Buffer> vertexAttributeBuffer;
@@ -136,6 +161,22 @@ private:
     std::shared_ptr<Image> depthAccumImage;
     VmaAllocation depthAccumAllocation = VK_NULL_HANDLE;
 
+    std::shared_ptr<Image> colorAccumImage;
+    VmaAllocation colorAccumAllocation = VK_NULL_HANDLE;
+
+    std::shared_ptr<Image> shadowDepthAccumImage;
+    VmaAllocation shadowDepthAccumAllocation = VK_NULL_HANDLE;
+
+    // Shadow-specific buffers
+    std::shared_ptr<Buffer> shadowVertexAttributeBuffer;
+    std::shared_ptr<Buffer> shadowTileOverlapBuffer;
+    std::shared_ptr<Buffer> shadowPrefixSumPingBuffer;
+    std::shared_ptr<Buffer> shadowPrefixSumPongBuffer;
+    std::shared_ptr<Buffer> shadowTotalSumBufferHost;
+    std::shared_ptr<Buffer> shadowTileBoundaryBuffer;
+    std::shared_ptr<Buffer> shadowUniformBuffer;  // UniformBuffer layout, light camera params
+    std::shared_ptr<Buffer> litUniformBuffer;     // LitUniformBuffer layout, for lit.comp
+
     std::shared_ptr<DescriptorSet> inputSet;
 
     std::atomic<bool> running = true;
@@ -148,6 +189,7 @@ private:
     vk::UniqueCommandPool commandPool;
 
     vk::UniqueCommandBuffer preprocessCommandBuffer;
+    vk::UniqueCommandBuffer shadowPreprocessCommandBuffer;
     vk::UniqueCommandBuffer renderCommandBuffer;
 
     uint32_t currentImageIndex;
@@ -188,7 +230,19 @@ private:
 
     void createDepthAccumImage();
 
+    void createColorAccumImage();
+
     void createNormalsPipeline();
+
+    void createLitPipeline();
+
+    void createShadowDepthAccumImage();
+
+    void createShadowPipelines();
+
+    void updateLitUniforms();
+
+    void recordShadowPreprocessCommandBuffer();
 
     void recordPreprocessCommandBuffer();
 

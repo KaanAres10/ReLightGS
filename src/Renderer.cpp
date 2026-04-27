@@ -31,9 +31,14 @@ void Renderer::initialize() {
         createPreprocessSortPipeline();
         createTileBoundaryPipeline();
         createDepthAccumImage();
+        createColorAccumImage();
+        createShadowDepthAccumImage();
         createRenderPipeline();
         createNormalsPipeline();
+        createShadowPipelines();
+        createLitPipeline();
         recordPreprocessCommandBuffer();
+        recordShadowPreprocessCommandBuffer();
         sceneLoaded = true;
         guiManager.sceneLoaded = true;
         auto sep = configuration.scene.find_last_of("\\/");
@@ -170,9 +175,12 @@ void Renderer::recreateSwapchain() {
     tileBoundaryBuffer->realloc(tileX * tileY * sizeof(uint32_t) * 2);
 
     createDepthAccumImage();
+    createColorAccumImage();
     recordPreprocessCommandBuffer();
     createRenderPipeline();
     createNormalsPipeline();
+    createLitPipeline();
+    recordShadowPreprocessCommandBuffer();
 }
 
 void Renderer::initializeVulkan() {
@@ -198,7 +206,7 @@ void Renderer::initializeVulkan() {
 #endif
 
     context->createLogicalDevice(pdf, pdf11, pdf12);
-    context->createDescriptorPool(4);
+    context->createDescriptorPool(8);
 
     swapchain = std::make_shared<Swapchain>(context, window, configuration.immediateSwapchain);
 
@@ -261,6 +269,26 @@ void Renderer::loadScene(const std::string& path) {
     context->device->waitIdle();
     configuration.scene = path;
     sortBufferSizeMultiplier = 1;
+
+    // Destroy all pipelines (and their UniqueDescriptorSets) before resetDescriptorPool.
+    // resetDescriptorPool invalidates existing VkDescriptorSet handles; if UniqueDescriptorSet
+    // destructors fire afterwards they call vkFreeDescriptorSets on dead handles → crash.
+    inputSet.reset();
+    preprocessPipeline.reset();
+    prefixSumPipeline.reset();
+    preprocessSortPipeline.reset();
+    sortHistPipeline.reset();
+    sortPipeline.reset();
+    tileBoundaryPipeline.reset();
+    renderPipeline.reset();
+    normalsPipeline.reset();
+    litPipeline.reset();
+    shadowPreprocessPipeline.reset();
+    shadowPrefixSumPipeline.reset();
+    shadowPreprocessSortPipeline.reset();
+    shadowTileBoundaryPipeline.reset();
+    shadowRenderPipeline.reset();
+
     loadSceneToGPU();
     createPreprocessPipeline();
     createPrefixSumPipeline();
@@ -268,9 +296,14 @@ void Renderer::loadScene(const std::string& path) {
     createPreprocessSortPipeline();
     createTileBoundaryPipeline();
     createDepthAccumImage();
+    createColorAccumImage();
+    createShadowDepthAccumImage();
     createRenderPipeline();
     createNormalsPipeline();
+    createShadowPipelines();
+    createLitPipeline();
     recordPreprocessCommandBuffer();
+    recordShadowPreprocessCommandBuffer();
     sceneLoaded = true;
     guiManager.sceneLoaded = true;
     auto sep = path.find_last_of("\\/");
@@ -437,6 +470,8 @@ void Renderer::createRenderPipeline() {
     }
     outputSet->bindImageToDescriptorSet(1, vk::DescriptorType::eStorageImage, vk::ShaderStageFlagBits::eCompute,
                                         depthAccumImage);
+    outputSet->bindImageToDescriptorSet(2, vk::DescriptorType::eStorageImage, vk::ShaderStageFlagBits::eCompute,
+                                        colorAccumImage);
     outputSet->build();
     renderPipeline->addDescriptorSet(0, inputSet);
     renderPipeline->addDescriptorSet(1, outputSet);
@@ -504,6 +539,65 @@ void Renderer::createDepthAccumImage() {
     context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
 }
 
+void Renderer::createColorAccumImage() {
+    auto [width, height] = swapchain->swapchainExtent;
+
+    if (colorAccumAllocation != VK_NULL_HANDLE) {
+        auto rawImage = static_cast<VkImage>(colorAccumImage->image);
+        colorAccumImage.reset();
+        vmaDestroyImage(context->allocator, rawImage, colorAccumAllocation);
+        colorAccumAllocation = VK_NULL_HANDLE;
+    }
+
+    VkImageCreateInfo imageInfo{};
+    imageInfo.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.imageType     = VK_IMAGE_TYPE_2D;
+    imageInfo.format        = VK_FORMAT_R32G32B32A32_SFLOAT;
+    imageInfo.extent        = {width, height, 1};
+    imageInfo.mipLevels     = 1;
+    imageInfo.arrayLayers   = 1;
+    imageInfo.samples       = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.tiling        = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.usage         = VK_IMAGE_USAGE_STORAGE_BIT;
+    imageInfo.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    VmaAllocationCreateInfo allocInfo{};
+    allocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+
+    VkImage vkImage = VK_NULL_HANDLE;
+    if (vmaCreateImage(context->allocator, &imageInfo, &allocInfo,
+                       &vkImage, &colorAccumAllocation, nullptr) != VK_SUCCESS) {
+        throw std::runtime_error("Failed to create color accum image");
+    }
+
+    auto imageView = context->device->createImageViewUnique(vk::ImageViewCreateInfo{
+        {}, vk::Image(vkImage), vk::ImageViewType::e2D,
+        vk::Format::eR32G32B32A32Sfloat, {},
+        {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}
+    });
+
+    colorAccumImage = std::make_shared<Image>(
+        vk::Image(vkImage), std::move(imageView),
+        vk::Format::eR32G32B32A32Sfloat, vk::Extent2D{width, height}
+    );
+
+    auto cmd = context->beginOneTimeCommandBuffer();
+    vk::ImageMemoryBarrier barrier{};
+    barrier.oldLayout           = vk::ImageLayout::eUndefined;
+    barrier.newLayout           = vk::ImageLayout::eGeneral;
+    barrier.image               = vk::Image(vkImage);
+    barrier.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    barrier.srcAccessMask       = vk::AccessFlagBits::eNoneKHR;
+    barrier.dstAccessMask       = vk::AccessFlagBits::eShaderWrite;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                         vk::PipelineStageFlagBits::eComputeShader,
+                         {}, nullptr, nullptr, barrier);
+    context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+}
+
 void Renderer::createNormalsPipeline() {
     normalsPipeline = std::make_shared<ComputePipeline>(
         context, std::make_shared<Shader>(context, "normals", SPV_NORMALS, SPV_NORMALS_len));
@@ -530,6 +624,358 @@ void Renderer::createNormalsPipeline() {
 
     normalsPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(NormalsPushConstants));
     normalsPipeline->build();
+}
+
+void Renderer::createLitPipeline() {
+    litPipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "lit", SPV_LIT, SPV_LIT_len));
+
+    // set 0: main depth accum
+    auto depthSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    depthSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                       vk::ShaderStageFlagBits::eCompute, depthAccumImage);
+    depthSet->build();
+    litPipeline->addDescriptorSet(0, depthSet);
+
+    // set 1: main camera Params UBO
+    auto litParamsSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    litParamsSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
+                                             vk::ShaderStageFlagBits::eCompute, uniformBuffer);
+    litParamsSet->build();
+    litPipeline->addDescriptorSet(1, litParamsSet);
+
+    // set 2: raw colour accum
+    auto colorSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    colorSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                        vk::ShaderStageFlagBits::eCompute, colorAccumImage);
+    colorSet->build();
+    litPipeline->addDescriptorSet(2, colorSet);
+
+    // set 3: shadow depth accum
+    auto shadowDepthSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    shadowDepthSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                              vk::ShaderStageFlagBits::eCompute, shadowDepthAccumImage);
+    shadowDepthSet->build();
+    litPipeline->addDescriptorSet(3, shadowDepthSet);
+
+    // set 4: LitUniformBuffer
+    auto litUBOSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    litUBOSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
+                                          vk::ShaderStageFlagBits::eCompute, litUniformBuffer);
+    litUBOSet->build();
+    litPipeline->addDescriptorSet(4, litUBOSet);
+
+    // set 5: per-swapchain-image output
+    auto litOutputSet = std::make_shared<DescriptorSet>(context, 1);
+    for (auto& image : swapchain->swapchainImages) {
+        litOutputSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                               vk::ShaderStageFlagBits::eCompute, image);
+    }
+    litOutputSet->build();
+    litPipeline->addDescriptorSet(5, litOutputSet);
+
+    litPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(NormalsPushConstants));
+    litPipeline->build();
+}
+
+void Renderer::createShadowDepthAccumImage() {
+    if (shadowDepthAccumAllocation != VK_NULL_HANDLE) {
+        auto rawImage = static_cast<VkImage>(shadowDepthAccumImage->image);
+        shadowDepthAccumImage.reset();
+        vmaDestroyImage(context->allocator, rawImage, shadowDepthAccumAllocation);
+        shadowDepthAccumAllocation = VK_NULL_HANDLE;
+    }
+
+    VkImageCreateInfo imageInfo{};
+    imageInfo.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.imageType     = VK_IMAGE_TYPE_2D;
+    imageInfo.format        = VK_FORMAT_R32G32B32A32_SFLOAT;
+    imageInfo.extent        = {SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 1};
+    imageInfo.mipLevels     = 1;
+    imageInfo.arrayLayers   = 1;
+    imageInfo.samples       = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.tiling        = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.usage         = VK_IMAGE_USAGE_STORAGE_BIT;
+    imageInfo.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    VmaAllocationCreateInfo allocInfo{};
+    allocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+
+    VkImage vkImage = VK_NULL_HANDLE;
+    if (vmaCreateImage(context->allocator, &imageInfo, &allocInfo,
+                       &vkImage, &shadowDepthAccumAllocation, nullptr) != VK_SUCCESS)
+        throw std::runtime_error("Failed to create shadow depth accum image");
+
+    auto imageView = context->device->createImageViewUnique(vk::ImageViewCreateInfo{
+        {}, vk::Image(vkImage), vk::ImageViewType::e2D,
+        vk::Format::eR32G32B32A32Sfloat, {},
+        {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}
+    });
+
+    shadowDepthAccumImage = std::make_shared<Image>(
+        vk::Image(vkImage), std::move(imageView),
+        vk::Format::eR32G32B32A32Sfloat, vk::Extent2D{SHADOW_MAP_SIZE, SHADOW_MAP_SIZE}
+    );
+
+    auto cmd = context->beginOneTimeCommandBuffer();
+    vk::ImageMemoryBarrier barrier{};
+    barrier.oldLayout           = vk::ImageLayout::eUndefined;
+    barrier.newLayout           = vk::ImageLayout::eGeneral;
+    barrier.image               = vk::Image(vkImage);
+    barrier.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    barrier.srcAccessMask       = vk::AccessFlagBits::eNoneKHR;
+    barrier.dstAccessMask       = vk::AccessFlagBits::eShaderWrite;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                         vk::PipelineStageFlagBits::eComputeShader,
+                         {}, nullptr, nullptr, barrier);
+    context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+}
+
+void Renderer::createShadowPipelines() {
+    constexpr uint32_t shadowTileCount = (SHADOW_MAP_SIZE / 16) * (SHADOW_MAP_SIZE / 16);
+
+    shadowVertexAttributeBuffer = Buffer::storage(context, scene->getNumVertices() * sizeof(VertexAttributeBuffer), false);
+    shadowTileOverlapBuffer     = Buffer::storage(context, scene->getNumVertices() * sizeof(uint32_t), false);
+    shadowPrefixSumPingBuffer   = Buffer::storage(context, scene->getNumVertices() * sizeof(uint32_t), false);
+    shadowPrefixSumPongBuffer   = Buffer::storage(context, scene->getNumVertices() * sizeof(uint32_t), false);
+    shadowTotalSumBufferHost    = Buffer::staging(context, sizeof(uint32_t));
+    shadowTileBoundaryBuffer    = Buffer::storage(context, shadowTileCount * sizeof(uint32_t) * 2, false);
+    shadowUniformBuffer         = Buffer::uniform(context, sizeof(UniformBuffer));
+    litUniformBuffer            = Buffer::uniform(context, sizeof(LitUniformBuffer));
+
+    // Shadow preprocess: same shader as main, but set 1 → shadow buffers
+    shadowPreprocessPipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "preprocess", SPV_PREPROCESS, SPV_PREPROCESS_len));
+    shadowPreprocessPipeline->addDescriptorSet(0, inputSet);  // shared vertex data
+    auto shadowUniformOutputSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    shadowUniformOutputSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
+                                                       vk::ShaderStageFlagBits::eCompute, shadowUniformBuffer);
+    shadowUniformOutputSet->bindBufferToDescriptorSet(1, vk::DescriptorType::eStorageBuffer,
+                                                       vk::ShaderStageFlagBits::eCompute, shadowVertexAttributeBuffer);
+    shadowUniformOutputSet->bindBufferToDescriptorSet(2, vk::DescriptorType::eStorageBuffer,
+                                                       vk::ShaderStageFlagBits::eCompute, shadowTileOverlapBuffer);
+    shadowUniformOutputSet->build();
+    shadowPreprocessPipeline->addDescriptorSet(1, shadowUniformOutputSet);
+    shadowPreprocessPipeline->build();
+
+    // Shadow prefix sum
+    shadowPrefixSumPipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "prefix_sum", SPV_PREFIX_SUM, SPV_PREFIX_SUM_len));
+    auto shadowPrefixSumDescSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    shadowPrefixSumDescSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                                       vk::ShaderStageFlagBits::eCompute, shadowPrefixSumPingBuffer);
+    shadowPrefixSumDescSet->bindBufferToDescriptorSet(1, vk::DescriptorType::eStorageBuffer,
+                                                       vk::ShaderStageFlagBits::eCompute, shadowPrefixSumPongBuffer);
+    shadowPrefixSumDescSet->build();
+    shadowPrefixSumPipeline->addDescriptorSet(0, shadowPrefixSumDescSet);
+    shadowPrefixSumPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(uint32_t));
+    shadowPrefixSumPipeline->build();
+
+    // Shadow preprocess sort (writes into shared sortKBufferEven / sortVBufferEven)
+    shadowPreprocessSortPipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "preprocess_sort", SPV_PREPROCESS_SORT, SPV_PREPROCESS_SORT_len));
+    auto shadowPreprocessSortDescSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    shadowPreprocessSortDescSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                                            vk::ShaderStageFlagBits::eCompute, shadowVertexAttributeBuffer);
+    shadowPreprocessSortDescSet->bindBufferToDescriptorSet(1, vk::DescriptorType::eStorageBuffer,
+                                                            vk::ShaderStageFlagBits::eCompute, shadowPrefixSumPingBuffer);
+    shadowPreprocessSortDescSet->bindBufferToDescriptorSet(1, vk::DescriptorType::eStorageBuffer,
+                                                            vk::ShaderStageFlagBits::eCompute, shadowPrefixSumPongBuffer);
+    shadowPreprocessSortDescSet->bindBufferToDescriptorSet(2, vk::DescriptorType::eStorageBuffer,
+                                                            vk::ShaderStageFlagBits::eCompute, sortKBufferEven);
+    shadowPreprocessSortDescSet->bindBufferToDescriptorSet(3, vk::DescriptorType::eStorageBuffer,
+                                                            vk::ShaderStageFlagBits::eCompute, sortVBufferEven);
+    shadowPreprocessSortDescSet->build();
+    shadowPreprocessSortPipeline->addDescriptorSet(0, shadowPreprocessSortDescSet);
+    shadowPreprocessSortPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(uint32_t));
+    shadowPreprocessSortPipeline->build();
+
+    // Shadow tile boundary (reads shared sortKBufferEven, writes shadowTileBoundaryBuffer)
+    shadowTileBoundaryPipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "tile_boundary", SPV_TILE_BOUNDARY, SPV_TILE_BOUNDARY_len));
+    auto shadowTileBoundaryDescSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    shadowTileBoundaryDescSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                                          vk::ShaderStageFlagBits::eCompute, sortKBufferEven);
+    shadowTileBoundaryDescSet->bindBufferToDescriptorSet(1, vk::DescriptorType::eStorageBuffer,
+                                                          vk::ShaderStageFlagBits::eCompute, shadowTileBoundaryBuffer);
+    shadowTileBoundaryDescSet->build();
+    shadowTileBoundaryPipeline->addDescriptorSet(0, shadowTileBoundaryDescSet);
+    shadowTileBoundaryPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(uint32_t));
+    shadowTileBoundaryPipeline->build();
+
+    // Shadow render pipeline
+    shadowRenderPipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "shadow_render", SPV_SHADOW_RENDER, SPV_SHADOW_RENDER_len));
+    auto shadowRenderInputSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    shadowRenderInputSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                                     vk::ShaderStageFlagBits::eCompute, shadowVertexAttributeBuffer);
+    shadowRenderInputSet->bindBufferToDescriptorSet(1, vk::DescriptorType::eStorageBuffer,
+                                                     vk::ShaderStageFlagBits::eCompute, shadowTileBoundaryBuffer);
+    shadowRenderInputSet->bindBufferToDescriptorSet(2, vk::DescriptorType::eStorageBuffer,
+                                                     vk::ShaderStageFlagBits::eCompute, sortVBufferEven);
+    shadowRenderInputSet->build();
+    auto shadowRenderOutputSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    shadowRenderOutputSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                                     vk::ShaderStageFlagBits::eCompute, shadowDepthAccumImage);
+    shadowRenderOutputSet->build();
+    shadowRenderPipeline->addDescriptorSet(0, shadowRenderInputSet);
+    shadowRenderPipeline->addDescriptorSet(1, shadowRenderOutputSet);
+    shadowRenderPipeline->build();
+}
+
+void Renderer::updateLitUniforms() {
+    glm::mat4 modelMat = glm::make_mat4(guiManager.sceneMatrix);
+    glm::mat4 modelInv = glm::inverse(modelMat);
+
+    // JS: splat.getWorldPosition(tempSplatWorldPosition)
+    //     shadowTarget = tempSplatWorldPosition + vec3(0, 1, 0)
+    glm::vec3 sceneOriginWorld = glm::vec3(modelMat * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+    glm::vec3 targetWorld      = sceneOriginWorld + glm::vec3(0.0f, 1.0f, 0.0f);
+
+    constexpr float shadowFocusRadius = 6.5f;
+    constexpr float shadowNear        = 0.1f;
+
+    glm::vec3 lightDirWorld = glm::normalize(glm::vec3(
+        guiManager.lightDirection[0],
+        guiManager.lightDirection[1],
+        guiManager.lightDirection[2]
+    ));
+
+    glm::vec3 lightPosWorld;
+    float shadowFovDeg;
+    float shadowFar;
+
+    if (guiManager.lightType == 0) {
+        // JS: shadowCamera.position.copy(lightPositionWorld)
+        lightPosWorld = glm::vec3(
+            guiManager.lightPositionWorld[0],
+            guiManager.lightPositionWorld[1],
+            guiManager.lightPositionWorld[2]
+        );
+
+        // JS: 2 * atan(shadowFocusRadius / max(distanceToTarget, 0.25))
+        float distanceToTarget = glm::length(lightPosWorld - targetWorld);
+        shadowFovDeg = glm::clamp(
+            glm::degrees(2.0f * std::atan(shadowFocusRadius / std::max(distanceToTarget, 0.25f))),
+            35.0f, 140.0f);
+
+        // JS: far = max(10.0, distanceToTarget + shadowFocusRadius + 4.0)
+        shadowFar = std::max(10.0f, distanceToTarget + shadowFocusRadius + 4.0f);
+    } else {
+        // Directional: anchor behind scene center instead of world origin
+        lightPosWorld = targetWorld - lightDirWorld * 20.0f;
+        shadowFovDeg  = 30.0f;
+        shadowFar     = 100.0f;
+    }
+
+    glm::vec3 up       = glm::vec3(0.0f, 1.0f, 0.0f);
+    glm::vec3 toTarget = glm::normalize(targetWorld - lightPosWorld);
+    if (std::abs(glm::dot(toTarget, up)) > 0.99f)
+        up = glm::vec3(0.0f, 0.0f, 1.0f);
+
+    // JS: shadowCamera.position.copy(lightPositionWorld); shadowCamera.lookAt(shadowTarget)
+    glm::mat4 lightCamView   = glm::lookAt(lightPosWorld, targetWorld, up);
+    glm::mat4 lightViewWorld = lightCamView * modelMat;
+    float     shadowTanFov   = std::tan(glm::radians(shadowFovDeg) * 0.5f);
+    glm::mat4 lightProj      = glm::perspective(glm::radians(shadowFovDeg), 1.0f, shadowNear, shadowFar);
+
+    // Vulkan Y/Z flip (same convention as main camera)
+    for (int c = 0; c < 4; c++) {
+        lightViewWorld[c][1] *= -1.0f;
+        lightViewWorld[c][2] *= -1.0f;
+        lightProj[c][1]      *= -1.0f;
+    }
+
+    // Shadow pass camera data
+    UniformBuffer shadowData{};
+    shadowData.width           = SHADOW_MAP_SIZE;
+    shadowData.height          = SHADOW_MAP_SIZE;
+    shadowData.camera_position = modelInv * glm::vec4(lightPosWorld, 1.0f);
+    shadowData.view_mat        = lightViewWorld;
+    shadowData.proj_mat        = lightProj * lightViewWorld;
+    shadowData.tan_fovx        = shadowTanFov;
+    shadowData.tan_fovy        = shadowTanFov;
+    shadowUniformBuffer->upload(&shadowData, sizeof(UniformBuffer), 0);
+
+    // lit.comp reconstructs model-space positions, so convert light data to model space
+    glm::vec3 lightPosModel = glm::vec3(modelInv * glm::vec4(lightPosWorld, 1.0f));
+    glm::vec3 lightDirModel = glm::normalize(glm::mat3(modelInv) * lightDirWorld);
+
+    // Scale light range by average model scale so attenuation is correct in model space
+    float sx = glm::length(glm::vec3(modelMat[0]));
+    float sy = glm::length(glm::vec3(modelMat[1]));
+    float sz = glm::length(glm::vec3(modelMat[2]));
+    float lightRangeModel = guiManager.lightRange / std::max((sx + sy + sz) / 3.0f, 1e-6f);
+
+    LitUniformBuffer litData{};
+    litData.lightViewMatrix       = lightViewWorld;
+    litData.lightProjectionMatrix = lightProj;
+    litData.lightPositionWorld    = glm::vec4(lightPosModel, lightRangeModel);
+    litData.lightColorIntensity   = glm::vec4(
+        guiManager.lightColor[0], guiManager.lightColor[1],
+        guiManager.lightColor[2], guiManager.lightIntensity);
+    litData.ambientColorStrength  = glm::vec4(
+        guiManager.lightAmbientColor[0], guiManager.lightAmbientColor[1],
+        guiManager.lightAmbientColor[2], guiManager.lightAmbientStrength);
+    litData.lightDirection   = glm::vec4(lightDirModel, 0.0f);
+    litData.specularStrength = guiManager.lightSpecularStrength;
+    litData.lightType        = static_cast<uint32_t>(guiManager.lightType);
+    litData.shadowBias       = guiManager.shadowBias;
+    litData._pad             = 0.0f;
+    litUniformBuffer->upload(&litData, sizeof(LitUniformBuffer), 0);
+}
+
+void Renderer::recordShadowPreprocessCommandBuffer() {
+    if (!shadowPreprocessCommandBuffer) {
+        vk::CommandBufferAllocateInfo allocInfo{commandPool.get(), vk::CommandBufferLevel::ePrimary, 1};
+        shadowPreprocessCommandBuffer = std::move(
+            context->device->allocateCommandBuffersUnique(allocInfo)[0]);
+    }
+    shadowPreprocessCommandBuffer->reset();
+
+    auto numGroups = (scene->getNumVertices() + 255) / 256;
+    const auto iters = static_cast<uint32_t>(
+        std::ceil(std::log2(static_cast<float>(scene->getNumVertices()))));
+
+    shadowPreprocessCommandBuffer->begin(vk::CommandBufferBeginInfo{});
+
+    shadowPreprocessPipeline->bind(shadowPreprocessCommandBuffer, 0, 0);
+    shadowPreprocessCommandBuffer->dispatch(numGroups, 1, 1);
+    shadowTileOverlapBuffer->computeWriteReadBarrier(shadowPreprocessCommandBuffer.get());
+
+    vk::BufferCopy copyRegion = {0, 0, shadowTileOverlapBuffer->size};
+    shadowPreprocessCommandBuffer->copyBuffer(
+        shadowTileOverlapBuffer->buffer, shadowPrefixSumPingBuffer->buffer, 1, &copyRegion);
+    shadowPrefixSumPingBuffer->computeWriteReadBarrier(shadowPreprocessCommandBuffer.get());
+
+    shadowPrefixSumPipeline->bind(shadowPreprocessCommandBuffer, 0, 0);
+    for (uint32_t timestep = 0; timestep <= iters; timestep++) {
+        shadowPreprocessCommandBuffer->pushConstants(
+            shadowPrefixSumPipeline->pipelineLayout.get(),
+            vk::ShaderStageFlagBits::eCompute, 0, sizeof(uint32_t), &timestep);
+        shadowPreprocessCommandBuffer->dispatch(numGroups, 1, 1);
+
+        if (timestep % 2 == 0) {
+            shadowPrefixSumPongBuffer->computeWriteReadBarrier(shadowPreprocessCommandBuffer.get());
+            shadowPrefixSumPingBuffer->computeReadWriteBarrier(shadowPreprocessCommandBuffer.get());
+        } else {
+            shadowPrefixSumPingBuffer->computeWriteReadBarrier(shadowPreprocessCommandBuffer.get());
+            shadowPrefixSumPongBuffer->computeReadWriteBarrier(shadowPreprocessCommandBuffer.get());
+        }
+    }
+
+    auto totalSumRegion = vk::BufferCopy{(scene->getNumVertices() - 1) * sizeof(uint32_t), 0, sizeof(uint32_t)};
+    if (iters % 2 == 0)
+        shadowPreprocessCommandBuffer->copyBuffer(
+            shadowPrefixSumPingBuffer->buffer, shadowTotalSumBufferHost->buffer, 1, &totalSumRegion);
+    else
+        shadowPreprocessCommandBuffer->copyBuffer(
+            shadowPrefixSumPongBuffer->buffer, shadowTotalSumBufferHost->buffer, 1, &totalSumRegion);
+
+    shadowPreprocessCommandBuffer->end();
 }
 
 void Renderer::draw() {
@@ -566,10 +1012,20 @@ startOfRenderLoop:
         context->queues[VulkanContext::Queue::COMPUTE].queue.submit(submitInfo, inflightFences[0].get());
 
         ret = context->device->waitForFences(inflightFences[0].get(), VK_TRUE, UINT64_MAX);
-        if (ret != vk::Result::eSuccess) {
+        if (ret != vk::Result::eSuccess)
             throw std::runtime_error("Failed to wait for fence");
-        }
         context->device->resetFences(inflightFences[0].get());
+
+        if (guiManager.litVizEnabled) {
+            updateLitUniforms();
+            auto shadowSubmitInfo = vk::SubmitInfo{}.setCommandBuffers(shadowPreprocessCommandBuffer.get());
+            context->queues[VulkanContext::Queue::COMPUTE].queue.submit(shadowSubmitInfo, inflightFences[0].get());
+
+            ret = context->device->waitForFences(inflightFences[0].get(), VK_TRUE, UINT64_MAX);
+            if (ret != vk::Result::eSuccess)
+                throw std::runtime_error("Failed to wait for shadow preprocess fence");
+            context->device->resetFences(inflightFences[0].get());
+        }
     }
 
     if (!recordRenderCommandBuffer(0)) {
@@ -795,6 +1251,93 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame) {
 
     const auto iters = static_cast<uint32_t>(std::ceil(std::log2(static_cast<float>(scene->getNumVertices()))));
     auto numGroups = (scene->getNumVertices() + 255) / 256;
+
+    // ── shadow pass (runs first, uses shared sort buffers) ───────────────────
+    if (guiManager.litVizEnabled) {
+        uint32_t shadowNumInstances = shadowTotalSumBufferHost->readOne<uint32_t>();
+
+        // Ensure shadow vertex attributes (written by shadowPreprocessCommandBuffer) are visible
+        shadowVertexAttributeBuffer->computeWriteReadBarrier(renderCommandBuffer.get());
+
+        // Shadow preprocess sort → sortKBufferEven / sortVBufferEven
+        shadowPreprocessSortPipeline->bind(renderCommandBuffer, 0, iters % 2 == 0 ? 0 : 1);
+        const uint32_t shadowTileX = SHADOW_MAP_SIZE / 16;
+        renderCommandBuffer->pushConstants(shadowPreprocessSortPipeline->pipelineLayout.get(),
+                                            vk::ShaderStageFlagBits::eCompute, 0,
+                                            sizeof(uint32_t), &shadowTileX);
+        renderCommandBuffer->dispatch(numGroups, 1, 1);
+        sortKBufferEven->computeWriteReadBarrier(renderCommandBuffer.get());
+
+        // Shadow radix sort
+        for (int i = 0; i < 8; i++) {
+            sortHistPipeline->bind(renderCommandBuffer, 0, i % 2 == 0 ? 0 : 1);
+            auto invSize = (shadowNumInstances + numRadixSortBlocksPerWorkgroup - 1) / numRadixSortBlocksPerWorkgroup;
+            invSize = (invSize + 255) / 256;
+            if (invSize == 0) invSize = 1;
+
+            RadixSortPushConstants spc{};
+            spc.g_num_elements             = shadowNumInstances;
+            spc.g_num_blocks_per_workgroup = numRadixSortBlocksPerWorkgroup;
+            spc.g_shift                    = static_cast<uint32_t>(i) * 8;
+            spc.g_num_workgroups           = invSize;
+
+            renderCommandBuffer->pushConstants(sortHistPipeline->pipelineLayout.get(),
+                                               vk::ShaderStageFlagBits::eCompute, 0,
+                                               sizeof(RadixSortPushConstants), &spc);
+            renderCommandBuffer->dispatch(invSize, 1, 1);
+            sortHistBuffer->computeWriteReadBarrier(renderCommandBuffer.get());
+
+            sortPipeline->bind(renderCommandBuffer, 0, i % 2 == 0 ? 0 : 1);
+            renderCommandBuffer->pushConstants(sortPipeline->pipelineLayout.get(),
+                                               vk::ShaderStageFlagBits::eCompute, 0,
+                                               sizeof(RadixSortPushConstants), &spc);
+            renderCommandBuffer->dispatch(invSize, 1, 1);
+
+            if (i % 2 == 0) {
+                sortKBufferOdd->computeWriteReadBarrier(renderCommandBuffer.get());
+                sortVBufferOdd->computeWriteReadBarrier(renderCommandBuffer.get());
+            } else {
+                sortKBufferEven->computeWriteReadBarrier(renderCommandBuffer.get());
+                sortVBufferEven->computeWriteReadBarrier(renderCommandBuffer.get());
+            }
+        }
+
+        // Shadow tile boundary
+        renderCommandBuffer->fillBuffer(shadowTileBoundaryBuffer->buffer, 0, VK_WHOLE_SIZE, 0);
+        Utils::BarrierBuilder()
+            .queueFamilyIndex(context->queues[VulkanContext::Queue::COMPUTE].queueFamily)
+            .addBufferBarrier(shadowTileBoundaryBuffer, vk::AccessFlagBits::eTransferWrite,
+                              vk::AccessFlagBits::eShaderWrite)
+            .build(renderCommandBuffer.get(), vk::PipelineStageFlagBits::eTransfer,
+                   vk::PipelineStageFlagBits::eComputeShader);
+
+        shadowTileBoundaryPipeline->bind(renderCommandBuffer, 0, 0);
+        renderCommandBuffer->pushConstants(shadowTileBoundaryPipeline->pipelineLayout.get(),
+                                            vk::ShaderStageFlagBits::eCompute, 0,
+                                            sizeof(uint32_t), &shadowNumInstances);
+        renderCommandBuffer->dispatch((shadowNumInstances + 255) / 256, 1, 1);
+        shadowTileBoundaryBuffer->computeWriteReadBarrier(renderCommandBuffer.get());
+
+        // Shadow render → shadowDepthAccumImage
+        shadowRenderPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0});
+        renderCommandBuffer->dispatch(SHADOW_MAP_SIZE / TILE_WIDTH, SHADOW_MAP_SIZE / TILE_HEIGHT, 1);
+
+        // Barrier: shadow render write → lit pass read
+        vk::ImageMemoryBarrier shadowBarrier{};
+        shadowBarrier.oldLayout           = vk::ImageLayout::eGeneral;
+        shadowBarrier.newLayout           = vk::ImageLayout::eGeneral;
+        shadowBarrier.image               = shadowDepthAccumImage->image;
+        shadowBarrier.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+        shadowBarrier.srcAccessMask       = vk::AccessFlagBits::eShaderWrite;
+        shadowBarrier.dstAccessMask       = vk::AccessFlagBits::eShaderRead;
+        shadowBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        shadowBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        renderCommandBuffer->pipelineBarrier(
+            vk::PipelineStageFlagBits::eComputeShader,
+            vk::PipelineStageFlagBits::eComputeShader,
+            {}, nullptr, nullptr, shadowBarrier);
+    }
+
     preprocessSortPipeline->bind(renderCommandBuffer, 0, iters % 2 == 0 ? 0 : 1);
     renderCommandBuffer->writeTimestamp(vk::PipelineStageFlagBits::eComputeShader, context->queryPool.get(),
                                             queryManager->registerQuery("preprocess_sort_start"));
@@ -900,9 +1443,9 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame) {
 
     renderCommandBuffer->dispatch((width + 15) / 16, (height + 15) / 16, 1);
 
-    // ── normals pass ─────────────────────────────────────────────────────────
-    if (guiManager.normalVizEnabled) {
-        // depth_accum write->read + swapchain write->write barrier
+    // ── normals / lit pass ───────────────────────────────────────────────────
+    if (guiManager.normalVizEnabled || guiManager.litVizEnabled) {
+        // depth_accum: write → read
         vk::ImageMemoryBarrier depthBarrier{};
         depthBarrier.oldLayout           = vk::ImageLayout::eGeneral;
         depthBarrier.newLayout           = vk::ImageLayout::eGeneral;
@@ -912,22 +1455,50 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame) {
         depthBarrier.dstAccessMask       = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
         depthBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         depthBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+
+        // color_accum: write → read (needed for lit pass)
+        vk::ImageMemoryBarrier colorBarrier{};
+        colorBarrier.oldLayout           = vk::ImageLayout::eGeneral;
+        colorBarrier.newLayout           = vk::ImageLayout::eGeneral;
+        colorBarrier.image               = colorAccumImage->image;
+        colorBarrier.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+        colorBarrier.srcAccessMask       = vk::AccessFlagBits::eShaderWrite;
+        colorBarrier.dstAccessMask       = vk::AccessFlagBits::eShaderRead;
+        colorBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        colorBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+
+        std::array<vk::ImageMemoryBarrier, 2> barriers = {depthBarrier, colorBarrier};
         renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
                                              vk::PipelineStageFlagBits::eComputeShader,
                                              vk::DependencyFlagBits::eByRegion,
-                                             nullptr, nullptr, depthBarrier);
+                                             nullptr, nullptr, barriers);
 
-        normalsPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0, currentImageIndex});
-        NormalsPushConstants npc{
-            static_cast<uint32_t>(guiManager.normalEstMode),
-            static_cast<uint32_t>(guiManager.depthFilterMode),
-            guiManager.depthFilterSharpness,
-            guiManager.depthFilterEpsilon
-        };
-        renderCommandBuffer->pushConstants(normalsPipeline->pipelineLayout.get(),
-                                           vk::ShaderStageFlagBits::eCompute, 0,
-                                           sizeof(NormalsPushConstants), &npc);
-        renderCommandBuffer->dispatch((width + 15) / 16, (height + 15) / 16, 1);
+        if (guiManager.litVizEnabled) {
+            litPipeline->bind(renderCommandBuffer, 0,
+                              std::vector<uint32_t>{0, 0, 0, 0, 0, currentImageIndex});
+            NormalsPushConstants npc{
+                static_cast<uint32_t>(guiManager.normalEstMode),
+                static_cast<uint32_t>(guiManager.depthFilterMode),
+                guiManager.depthFilterSharpness,
+                guiManager.depthFilterEpsilon
+            };
+            renderCommandBuffer->pushConstants(litPipeline->pipelineLayout.get(),
+                                               vk::ShaderStageFlagBits::eCompute, 0,
+                                               sizeof(NormalsPushConstants), &npc);
+            renderCommandBuffer->dispatch((width + 15) / 16, (height + 15) / 16, 1);
+        } else {
+            normalsPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0, currentImageIndex});
+            NormalsPushConstants npc{
+                static_cast<uint32_t>(guiManager.normalEstMode),
+                static_cast<uint32_t>(guiManager.depthFilterMode),
+                guiManager.depthFilterSharpness,
+                guiManager.depthFilterEpsilon
+            };
+            renderCommandBuffer->pushConstants(normalsPipeline->pipelineLayout.get(),
+                                               vk::ShaderStageFlagBits::eCompute, 0,
+                                               sizeof(NormalsPushConstants), &npc);
+            renderCommandBuffer->dispatch((width + 15) / 16, (height + 15) / 16, 1);
+        }
     }
 
     // image layout transition: general -> present
@@ -1019,5 +1590,17 @@ Renderer::~Renderer() {
         depthAccumImage.reset();
         vmaDestroyImage(context->allocator, rawImage, depthAccumAllocation);
         depthAccumAllocation = VK_NULL_HANDLE;
+    }
+    if (colorAccumAllocation != VK_NULL_HANDLE) {
+        auto rawImage = static_cast<VkImage>(colorAccumImage->image);
+        colorAccumImage.reset();
+        vmaDestroyImage(context->allocator, rawImage, colorAccumAllocation);
+        colorAccumAllocation = VK_NULL_HANDLE;
+    }
+    if (shadowDepthAccumAllocation != VK_NULL_HANDLE) {
+        auto rawImage = static_cast<VkImage>(shadowDepthAccumImage->image);
+        shadowDepthAccumImage.reset();
+        vmaDestroyImage(context->allocator, rawImage, shadowDepthAccumAllocation);
+        shadowDepthAccumAllocation = VK_NULL_HANDLE;
     }
 }

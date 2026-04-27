@@ -20,6 +20,8 @@ layout (std430, set = 0, binding = 2) readonly buffer SortedVertices {
 layout (set = 1, binding = 0) uniform writeonly image2D output_image;
 // R = sum(depth_i * alpha_i * T_i),  G = 1 - T_final = sum(alpha_i * T_i)
 layout (set = 1, binding = 1) uniform writeonly image2D depth_accum_image;
+// Raw Gaussian color for the lit pass.
+layout (rgba32f, set = 1, binding = 2) uniform writeonly image2D color_accum;
 
 layout( push_constant ) uniform Constants
 {
@@ -50,6 +52,7 @@ void main() {
 
     float T = 1.0f;
     vec3 c = vec3(0.0f);
+    vec3 c_raw = vec3(0.0f);
     float weightedDepth = 0.0f;
 
     float range = max(depthVizFar - depthVizNear, 0.0001f);
@@ -92,13 +95,16 @@ void main() {
             break;
         }
 
+        vec3 raw_color = attr[vertex_key].color_radii.xyz;
+        c_raw += raw_color * alpha * T;
+
         vec3 splat_color;
         if (depthVizEnabled != 0u) {
             float t = clamp((attr[vertex_key].depth - depthVizNear) / range, 0.0f, 1.0f);
             // grayscale: near=dark, far=bright
             splat_color = vec3(t);
         } else {
-            splat_color = attr[vertex_key].color_radii.xyz;
+            splat_color = raw_color;
         }
         c += splat_color * alpha * T;
         weightedDepth += attr[vertex_key].depth * alpha * T;
@@ -114,4 +120,5 @@ void main() {
 //    imageStore(output_image, ivec2(curr_uv), vec4(1.0, 0.0, 0.0, 1.0));
     imageStore(output_image, ivec2(curr_uv), vec4(c, 1.0f));
     imageStore(depth_accum_image, ivec2(curr_uv), vec4(weightedDepth, 1.0f - T, 0.0f, 0.0f));
+    imageStore(color_accum, ivec2(curr_uv), vec4(c_raw, 1.0f));
 }

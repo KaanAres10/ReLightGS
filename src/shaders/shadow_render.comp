@@ -1,0 +1,45 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+layout(std430, set = 0, binding = 0) readonly buffer Vertices    { VertexAttribute attr[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Boundaries  { uint boundaries[]; };
+layout(std430, set = 0, binding = 2) readonly buffer SortedVerts { uint sorted_vertices[]; };
+
+layout(rgba32f, set = 1, binding = 0) uniform writeonly image2D shadow_depth_accum;
+
+layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
+
+void main() {
+    const uint SH_W     = SHADOW_MAP_SIZE;
+    const uint SH_H     = SHADOW_MAP_SIZE;
+    const uint TILES_W  = SHADOW_MAP_SIZE / TILE_WIDTH;
+
+    uint tileX  = gl_WorkGroupID.x;
+    uint tileY  = gl_WorkGroupID.y;
+    uvec2 px    = uvec2(tileX * TILE_WIDTH  + gl_LocalInvocationID.x,
+                        tileY * TILE_HEIGHT + gl_LocalInvocationID.y);
+    if (px.x >= SH_W || px.y >= SH_H) return;
+
+    uint start = boundaries[(tileX + tileY * TILES_W) * 2];
+    uint end   = boundaries[(tileX + tileY * TILES_W) * 2 + 1];
+
+    float T            = 1.0;
+    float weightedDepth = 0.0;
+
+    for (uint i = start; i < end; i++) {
+        uint vi    = sorted_vertices[i];
+        vec4 co    = attr[vi].conic_opacity;
+        vec2 dist  = attr[vi].uv - vec2(px);
+        float power = -0.5 * (co.x * dist.x * dist.x + co.z * dist.y * dist.y) - co.y * dist.x * dist.y;
+        if (power > 0.0) continue;
+        float alpha = min(0.99, co.w * exp(power));
+        if (alpha < 1.0 / 255.0) continue;
+        float test_T = T * (1.0 - alpha);
+        if (test_T < 0.0001) break;
+        weightedDepth += attr[vi].depth * alpha * T;
+        T = test_T;
+    }
+
+    imageStore(shadow_depth_accum, ivec2(px), vec4(weightedDepth, 1.0 - T, 0.0, 0.0));
+}

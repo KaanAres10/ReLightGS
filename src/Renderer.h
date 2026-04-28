@@ -204,6 +204,8 @@ private:
 
     glm::vec3 orbitTarget   = {0.0f, 0.0f, 0.0f};
     float     orbitDistance = 5.0f;
+    float     orbitYaw      = 0.0f;
+    float     orbitPitch    = 0.0f;
     bool      prevKeyT      = false;
     bool      prevKeyR      = false;
 
@@ -215,6 +217,14 @@ private:
     void initializeVulkan();
 
     void loadSceneToGPU();
+
+    void resetSceneView();
+
+    void updateCameraFromOrbit();
+
+    void syncOrbitFromCamera();
+
+    void updateCameraLookAt();
 
     void createPreprocessPipeline();
 
@@ -247,6 +257,8 @@ private:
     void recordPreprocessCommandBuffer();
 
     bool recordRenderCommandBuffer(uint32_t currentFrame);
+
+    vk::Extent2D getRenderExtent() const;
 
     void createCommandPool();
 

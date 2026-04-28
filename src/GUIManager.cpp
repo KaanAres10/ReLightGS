@@ -3,6 +3,8 @@
 #include "imgui.h"
 #include "implot/implot.h"
 #include "ImGuizmo.h"
+#include <algorithm>
+#include <array>
 #include <cstring>
 #include <cmath>
 #include <glm/glm.hpp>
@@ -77,6 +79,12 @@ void GUIManager::pushFps(float fps)
     currentFps = fps;
 }
 
+float GUIManager::viewportWidth(float displayWidth) const
+{
+    const float reservedWidth = panelOpen ? PANEL_W : 0.0f;
+    return (std::max)(1.0f, displayWidth - reservedWidth);
+}
+
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 static void sectionLabel(const char *text)
@@ -111,25 +119,71 @@ static void readonlyXYZ(const char *label, float x, float y, float z, const char
     ImGui::PopStyleColor(2);
 }
 
+static void drawOrientationAxis(ImDrawList* drawList, const glm::mat4& view, ImVec2 pos, float size)
+{
+    struct AxisArrow {
+        glm::vec3 axis;
+        ImU32 color;
+        float z;
+    };
+
+    std::array<AxisArrow, 3> arrows = {{
+        {glm::vec3(1, 0, 0), IM_COL32(200, 0, 0, 255), 0.0f},
+        {glm::vec3(0, 1, 0), IM_COL32(0, 200, 0, 255), 0.0f},
+        {glm::vec3(0, 0, 1), IM_COL32(0, 0, 200, 255), 0.0f}
+    }};
+
+    for (auto& arrow : arrows) {
+        glm::vec3 v = glm::vec3(view * glm::vec4(arrow.axis, 0.0f));
+        arrow.axis = v;
+        arrow.z = v.z;
+    }
+
+    std::sort(arrows.begin(), arrows.end(), [](const AxisArrow& a, const AxisArrow& b) {
+        return a.z < b.z;
+    });
+
+    drawList->AddCircleFilled(pos, 3.0f, IM_COL32(230, 230, 230, 255));
+
+    for (const auto& arrow : arrows) {
+        ImVec2 tip(pos.x + arrow.axis.x * size, pos.y - arrow.axis.y * size);
+        drawList->AddLine(pos, tip, arrow.color, 2.0f);
+
+        ImVec2 dir(tip.x - pos.x, tip.y - pos.y);
+        float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+        if (len < 1.0f) {
+            continue;
+        }
+        dir.x /= len;
+        dir.y /= len;
+        ImVec2 perp(-dir.y, dir.x);
+        float headLen = size * 0.24f;
+        float headW = size * 0.11f;
+        drawList->AddTriangleFilled(
+            tip,
+            ImVec2(tip.x - dir.x * headLen + perp.x * headW, tip.y - dir.y * headLen + perp.y * headW),
+            ImVec2(tip.x - dir.x * headLen - perp.x * headW, tip.y - dir.y * headLen - perp.y * headW),
+            arrow.color);
+    }
+}
+
 // ── buildGui ─────────────────────────────────────────────────────────────────
 
 void GUIManager::buildGui()
 {
-    constexpr float PANEL_W = 380.0f;
-    constexpr float STRIP_W = 28.0f;
     const ImGuiIO &io = ImGui::GetIO();
     const float menuH = ImGui::GetFrameHeight();
 
     // ── gizmo + grid overlay (fullscreen, behind all windows) ────────────────
     if (sceneLoaded)
     {
-        const float gizmoW = panelOpen ? io.DisplaySize.x - PANEL_W - STRIP_W
-                                       : io.DisplaySize.x - STRIP_W;
+        const float gizmoW = viewportWidth(io.DisplaySize.x);
         ImGuizmo::Enable(!mouseCapture);
         ImGuizmo::SetOrthographic(false);
         ImGuizmo::SetRect(0.0f, 0.0f, gizmoW, io.DisplaySize.y);
 
         ImDrawList* bgList = ImGui::GetBackgroundDrawList();
+        bgList->PushClipRect(ImVec2(0.0f, 0.0f), ImVec2(gizmoW, io.DisplaySize.y), true);
 
         // ── grid ──────────────────────────────────────────────────────────────
         if (gridEnabled)
@@ -161,10 +215,16 @@ void GUIManager::buildGui()
                 auto [yPt, yOk] = project(0.0f, len, 0.0f);
                 auto [zPt, zOk] = project(0.0f, 0.0f, len);
 
-                if (xOk) { bgList->AddLine(orig, xPt, IM_COL32(220, 50,  50,  230), 2.0f); bgList->AddText(xPt, IM_COL32(220, 50,  50,  230), "X"); }
-                if (yOk) { bgList->AddLine(orig, yPt, IM_COL32(50,  200, 50,  230), 2.0f); bgList->AddText(yPt, IM_COL32(50,  200, 50,  230), "Y"); }
-                if (zOk) { bgList->AddLine(orig, zPt, IM_COL32(80,  120, 255, 230), 2.0f); bgList->AddText(zPt, IM_COL32(80,  120, 255, 230), "Z"); }
+                if (xOk) bgList->AddLine(orig, xPt, IM_COL32(220, 50,  50,  230), 2.0f);
+                if (yOk) bgList->AddLine(orig, yPt, IM_COL32(50,  200, 50,  230), 2.0f);
+                if (zOk) bgList->AddLine(orig, zPt, IM_COL32(80,  120, 255, 230), 2.0f);
             }
+        }
+
+        {
+            const float axisSize = 26.0f;
+            ImVec2 pos(axisSize * 1.15f, io.DisplaySize.y - axisSize * 1.15f);
+            drawOrientationAxis(bgList, glm::make_mat4(gizmoView), pos, axisSize);
         }
 
         // ── light visualization + gizmo ──────────────────────────────────────
@@ -284,13 +344,15 @@ void GUIManager::buildGui()
         // ── gizmo ─────────────────────────────────────────────────────────────
         ImGuizmo::SetDrawlist(bgList);
         const auto op = (gizmoOp == 0) ? ImGuizmo::TRANSLATE : ImGuizmo::ROTATE;
-        if (!lightGizmoEnabled || !litVizEnabled)
+        if (sceneGizmoEnabled && !cameraOrbiting && (!lightGizmoEnabled || !litVizEnabled))
             ImGuizmo::Manipulate(gizmoView, gizmoProj, op, ImGuizmo::WORLD, sceneMatrix);
+
+        bgList->PopClipRect();
     }
 
     // ── collapse toggle strip ─────────────────────────────────────────────────
     {
-        const float stripX = io.DisplaySize.x - (panelOpen ? PANEL_W + STRIP_W : STRIP_W);
+        const float stripX = viewportWidth(io.DisplaySize.x) - STRIP_W;
         ImGui::SetNextWindowPos(ImVec2(stripX, menuH + 6.0f));
         ImGui::SetNextWindowSize(ImVec2(STRIP_W, 32.0f));
         ImGui::SetNextWindowBgAlpha(0.80f);
@@ -331,7 +393,7 @@ void GUIManager::buildGui()
     // ── right panel ──────────────────────────────────────────────────────────
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - PANEL_W, menuH));
     ImGui::SetNextWindowSize(ImVec2(PANEL_W, io.DisplaySize.y - menuH));
-    ImGui::SetNextWindowBgAlpha(0.94f);
+    ImGui::SetNextWindowBgAlpha(1.0f);
 
     ImGuiWindowFlags panelFlags =
         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
@@ -451,14 +513,24 @@ void GUIManager::buildGui()
         // Gizmo mode selector
         ImGui::PushStyleColor(ImGuiCol_Button,
                               gizmoOp == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-        if (ImGui::Button("E (translate)##gop", ImVec2(ImGui::GetContentRegionAvail().x * 0.5f - 2.0f, 0)))
+        if (ImGui::Button("E (translate)##gop", ImVec2(ImGui::GetContentRegionAvail().x * 0.5f - 2.0f, 0))) {
             gizmoOp = 0;
+            sceneGizmoEnabled = true;
+        }
         ImGui::PopStyleColor();
         ImGui::SameLine(0, 4);
         ImGui::PushStyleColor(ImGuiCol_Button,
                               gizmoOp == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-        if (ImGui::Button("R (rotate)##gop", ImVec2(-1.0f, 0)))
+        if (ImGui::Button("R (rotate)##gop", ImVec2(-1.0f, 0))) {
             gizmoOp = 1;
+            sceneGizmoEnabled = true;
+        }
+        ImGui::PopStyleColor();
+
+        ImGui::PushStyleColor(ImGuiCol_Button,
+                              sceneGizmoEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+        if (ImGui::Button(sceneGizmoEnabled ? "Scene Gizmo [ON]" : "Scene Gizmo [OFF]", ImVec2(-1.0f, 0)))
+            sceneGizmoEnabled = !sceneGizmoEnabled;
         ImGui::PopStyleColor();
 
         ImGui::Spacing();
@@ -515,6 +587,8 @@ void GUIManager::buildGui()
         ImGui::Spacing();
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.22f, 0.22f, 0.24f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.30f, 0.33f, 1.0f));
+        if (ImGui::Button("Reference View", ImVec2(-1.0f, 0.0f)))
+            pendingReferenceView = true;
         if (ImGui::Button("Reset Transform", ImVec2(-1.0f, 0.0f)))
         {
             static constexpr float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};

@@ -14,8 +14,8 @@ struct PlyProperty {
 
 struct PlyHeader {
     std::string format;
-    int numVertices;
-    int numFaces;
+    int numVertices = 0;
+    int numFaces = 0;
     std::vector<PlyProperty> vertexProperties;
     std::vector<PlyProperty> faceProperties;
 };
@@ -38,6 +38,18 @@ public:
         return header.numVertices;
     }
 
+    glm::vec3 getBoundsMin() const {
+        return boundsMin;
+    }
+
+    glm::vec3 getBoundsMax() const {
+        return boundsMax;
+    }
+
+    glm::vec3 getCenter() const {
+        return center;
+    }
+
     struct Vertex {
         glm::vec4 position;
         glm::vec4 scale_opacity;
@@ -54,6 +66,9 @@ public:
 private:
     std::string filename;
     PlyHeader header;
+    glm::vec3 boundsMin = glm::vec3(0.0f);
+    glm::vec3 boundsMax = glm::vec3(0.0f);
+    glm::vec3 center = glm::vec3(0.0f);
 
     std::shared_ptr<Buffer> createStagingBuffer(const std::shared_ptr<VulkanContext>& sharedPtr, unsigned long i);
 

@@ -9,6 +9,9 @@ class GUIManager {
 public:
     GUIManager();
 
+    static constexpr float PANEL_W = 380.0f;
+    static constexpr float STRIP_W = 28.0f;
+
     static void init();
 
     void buildGui();
@@ -19,11 +22,14 @@ public:
     static bool wantCaptureMouse();
     static bool wantCaptureKeyboard();
 
+    float viewportWidth(float displayWidth) const;
+
     void pushCameraInfo(float x, float y, float z, float rx, float ry, float rz);
     void pushFps(float fps);
 
     bool mouseCapture = false;
     std::string pendingScenePath;
+    bool pendingReferenceView = false;
     bool sceneLoaded = false;
     std::string sceneName;
     uint32_t gaussianCount = 0;
@@ -34,13 +40,15 @@ public:
     float gizmoView[16]   = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
     float gizmoProj[16]   = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
     int   gizmoOp         = 0; // 0=translate, 1=rotate
+    bool  sceneGizmoEnabled = false;
+    bool  cameraOrbiting    = false;
     int   cameraMode      = 0; // 0=orbit, 1=fps
 
     bool  depthVizEnabled = false;
     float depthVizNear    = 0.1f;
     float depthVizFar     = 50.0f;
 
-    bool  gridEnabled     = false;
+    bool  gridEnabled     = true;
     float gridSize        = 10.0f;
 
     bool  normalVizEnabled     = false;

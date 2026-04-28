@@ -14,6 +14,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <cstring>
 #include <algorithm>
+#include <cmath>
 
 #include "vulkan/Utils.h"
 
@@ -25,6 +26,7 @@ void Renderer::initialize() {
     createCommandPool();
     if (!configuration.scene.empty()) {
         loadSceneToGPU();
+        resetSceneView();
         createPreprocessPipeline();
         createPrefixSumPipeline();
         createRadixSortPipeline();
@@ -58,8 +60,14 @@ void Renderer::handleInput() {
 
     // T / R gizmo shortcut (rising-edge only, not while typing in a text field)
     if (!guiWantsKeyboard && guiManager.sceneLoaded) {
-        if (keys[7] && !prevKeyT) guiManager.gizmoOp = 0;  // E = translate
-        if (keys[8] && !prevKeyR) guiManager.gizmoOp = 1;  // R = rotate
+        if (keys[7] && !prevKeyT) {
+            guiManager.gizmoOp = 0;  // E = translate
+            guiManager.sceneGizmoEnabled = true;
+        }
+        if (keys[8] && !prevKeyR) {
+            guiManager.gizmoOp = 1;  // R = rotate
+            guiManager.sceneGizmoEnabled = true;
+        }
     }
     prevKeyT = keys[7];
     prevKeyR = keys[8];
@@ -69,9 +77,10 @@ void Renderer::handleInput() {
         guiManager.cameraMode = 0;
         window->mouseCapture(false);
         guiManager.mouseCapture = false;
-        // re-anchor orbit from current camera position/direction
+        // Re-anchor examine/orbit mode from the current free camera.
         auto fwd = glm::mat3_cast(camera.rotation) * glm::vec3(0.0f, 0.0f, -1.0f);
         orbitTarget = camera.position + fwd * orbitDistance;
+        syncOrbitFromCamera();
     }
 
     if (guiManager.cameraMode == 1) {
@@ -111,33 +120,73 @@ void Renderer::handleInput() {
         if (!guiWantsMouse) {
             const float dx = static_cast<float>(delta[0]);
             const float dy = static_cast<float>(delta[1]);
+            const auto viewportExtent = getRenderExtent();
+            const auto width  = viewportExtent.width;
+            const auto height = viewportExtent.height;
+            const float invWidth  = width > 0 ? 1.0f / static_cast<float>(width) : 0.0f;
+            const float invHeight = height > 0 ? 1.0f / static_cast<float>(height) : 0.0f;
+            constexpr float fullTurn = 6.283185307179586f;
+            guiManager.cameraOrbiting = buttons[0];
 
-            // Left drag → orbit
+            // Left drag: NVIDIA-style examine orbit around a fixed Y-up center.
             if (buttons[0] && (dx != 0.0f || dy != 0.0f)) {
-                camera.rotation = glm::rotate(camera.rotation, dx * 0.005f, glm::vec3(0.0f, -1.0f, 0.0f));
-                camera.rotation = glm::rotate(camera.rotation, dy * 0.005f, glm::vec3(-1.0f, 0.0f, 0.0f));
-                camera.position = orbitTarget
-                    + glm::mat3_cast(camera.rotation) * glm::vec3(0.0f, 0.0f, orbitDistance);
+                guiManager.sceneGizmoEnabled = false;
+
+                glm::vec2 displacement(dx * invWidth, dy * invHeight);
+                displacement *= fullTurn;
+
+                const glm::vec3 up(0.0f, 1.0f, 0.0f);
+                glm::vec3 centerToEye = camera.position - orbitTarget;
+                float radius = glm::length(centerToEye);
+                if (radius > 1e-6f) {
+                    centerToEye = glm::normalize(centerToEye);
+
+                    glm::mat4 rotY = glm::rotate(glm::mat4(1.0f), -displacement.x, up);
+                    centerToEye = glm::vec3(rotY * glm::vec4(centerToEye, 0.0f));
+
+                    glm::vec3 axisX = glm::cross(up, centerToEye);
+                    if (glm::dot(axisX, axisX) > 1e-6f) {
+                        axisX = glm::normalize(axisX);
+                        glm::mat4 rotX = glm::rotate(glm::mat4(1.0f), -displacement.y, axisX);
+                        glm::vec3 rotated = glm::vec3(rotX * glm::vec4(centerToEye, 0.0f));
+                        if (glm::sign(rotated.x) == glm::sign(centerToEye.x)) {
+                            centerToEye = rotated;
+                        }
+                    }
+
+                    camera.position = orbitTarget + centerToEye * radius;
+                    updateCameraLookAt();
+                    syncOrbitFromCamera();
+                }
             }
 
-            // Right drag → pan target
+            // Right drag: pan the examine center in the camera plane.
             if (buttons[2] && (dx != 0.0f || dy != 0.0f)) {
-                const float speed = orbitDistance * 0.002f;
+                float viewHeight = 2.0f * orbitDistance * std::tan(glm::radians(camera.fov) * 0.5f);
+                float viewWidth  = viewHeight * (height > 0 ? static_cast<float>(width) / static_cast<float>(height) : 1.0f);
                 auto right = glm::mat3_cast(camera.rotation) * glm::vec3(1.0f, 0.0f, 0.0f);
                 auto up    = glm::mat3_cast(camera.rotation) * glm::vec3(0.0f, 1.0f, 0.0f);
-                orbitTarget -= right * dx * speed;
-                orbitTarget += up    * dy * speed;
-                camera.position = orbitTarget
-                    + glm::mat3_cast(camera.rotation) * glm::vec3(0.0f, 0.0f, orbitDistance);
+                glm::vec3 panOffset = (-dx * invWidth * viewWidth) * right
+                                    + ( dy * invHeight * viewHeight) * up;
+                orbitTarget += panOffset;
+                camera.position += panOffset;
+                updateCameraLookAt();
+                syncOrbitFromCamera();
             }
 
-            // Scroll → zoom
+            // Scroll: dolly along the orbit radius.
             if (scroll != 0.0) {
                 orbitDistance = std::max(0.05f,
                     orbitDistance - static_cast<float>(scroll) * orbitDistance * 0.1f);
-                camera.position = orbitTarget
-                    + glm::mat3_cast(camera.rotation) * glm::vec3(0.0f, 0.0f, orbitDistance);
+                glm::vec3 centerToEye = camera.position - orbitTarget;
+                if (glm::dot(centerToEye, centerToEye) > 1e-12f) {
+                    camera.position = orbitTarget + glm::normalize(centerToEye) * orbitDistance;
+                    updateCameraLookAt();
+                    syncOrbitFromCamera();
+                }
             }
+        } else {
+            guiManager.cameraOrbiting = false;
         }
     }
 }
@@ -157,6 +206,16 @@ void Renderer::retrieveTimestamps() {
         if (configuration.enableGui)
             guiManager.pushMetric(metric.first, metric.second / 1000000.0);
     }
+}
+
+vk::Extent2D Renderer::getRenderExtent() const {
+    auto extent = swapchain->swapchainExtent;
+    if (configuration.enableGui) {
+        const float visibleWidth = guiManager.viewportWidth(static_cast<float>(extent.width));
+        const auto clampedWidth = static_cast<uint32_t>(std::max(1.0f, std::floor(visibleWidth)));
+        extent.width = std::min(extent.width, clampedWidth);
+    }
+    return extent;
 }
 
 void Renderer::recreateSwapchain() {
@@ -230,6 +289,68 @@ void Renderer::loadSceneToGPU() {
     context->device->resetDescriptorPool(context->descriptorPool.get());
 }
 
+void Renderer::resetSceneView() {
+    camera.fov = 60.0f;
+    camera.nearPlane = 0.1f;
+    camera.farPlane = 2000.0f;
+
+    glm::vec3 boundsMin = scene ? scene->getBoundsMin() : glm::vec3(-1.0f);
+    glm::vec3 boundsMax = scene ? scene->getBoundsMax() : glm::vec3(1.0f);
+    glm::vec3 sceneCenter = scene ? scene->getCenter() : (boundsMin + boundsMax) * 0.5f;
+
+    glm::mat4 scenePlacement = glm::translate(glm::mat4(1.0f), -sceneCenter);
+    memcpy(guiManager.sceneMatrix, glm::value_ptr(scenePlacement), sizeof(guiManager.sceneMatrix));
+    orbitTarget = glm::vec3(0.0f);
+
+    glm::vec3 extent = boundsMax - boundsMin;
+    float radius = glm::length(extent) * 0.5f;
+    if (!std::isfinite(radius) || radius < 0.001f) {
+        radius = 1.0f;
+    }
+
+    glm::vec3 nvidiaEyeOffset = glm::vec3(1.7f, 1.5f, 1.7f);
+    float referenceDistance = glm::length(nvidiaEyeOffset);
+    float fitDistance = std::max(referenceDistance, radius * 2.0f);
+    camera.position = orbitTarget + glm::normalize(nvidiaEyeOffset) * fitDistance;
+    syncOrbitFromCamera();
+    updateCameraFromOrbit();
+
+    guiManager.gridEnabled = true;
+    guiManager.gridSize = 10.0f;
+    guiManager.sceneGizmoEnabled = false;
+}
+
+void Renderer::updateCameraFromOrbit() {
+    const float cosPitch = std::cos(orbitPitch);
+    glm::vec3 offset(
+        std::sin(orbitYaw) * cosPitch,
+        std::sin(orbitPitch),
+        std::cos(orbitYaw) * cosPitch
+    );
+
+    camera.position = orbitTarget + offset * orbitDistance;
+
+    updateCameraLookAt();
+}
+
+void Renderer::syncOrbitFromCamera() {
+    glm::vec3 offset = camera.position - orbitTarget;
+    orbitDistance = glm::length(offset);
+    if (!std::isfinite(orbitDistance) || orbitDistance < 0.001f) {
+        orbitDistance = 1.0f;
+        offset = glm::vec3(0.0f, 0.0f, orbitDistance);
+    }
+
+    glm::vec3 dir = offset / orbitDistance;
+    orbitPitch = std::asin(glm::clamp(dir.y, -1.0f, 1.0f));
+    orbitYaw = std::atan2(dir.x, dir.z);
+}
+
+void Renderer::updateCameraLookAt() {
+    glm::mat4 view = glm::lookAt(camera.position, orbitTarget, glm::vec3(0.0f, 1.0f, 0.0f));
+    camera.rotation = glm::normalize(glm::quat_cast(glm::mat3(glm::inverse(view))));
+}
+
 void Renderer::createPreprocessPipeline() {
     spdlog::debug("Creating preprocess pipeline");
     uniformBuffer = Buffer::uniform(context, sizeof(UniformBuffer));
@@ -290,6 +411,7 @@ void Renderer::loadScene(const std::string& path) {
     shadowRenderPipeline.reset();
 
     loadSceneToGPU();
+    resetSceneView();
     createPreprocessPipeline();
     createPrefixSumPipeline();
     createRadixSortPipeline();
@@ -985,6 +1107,12 @@ void Renderer::draw() {
         guiManager.pendingScenePath.clear();
         loadScene(path);
     }
+    if (guiManager.pendingReferenceView) {
+        guiManager.pendingReferenceView = false;
+        if (sceneLoaded) {
+            resetSceneView();
+        }
+    }
 
     auto ret = context->device->waitForFences(inflightFences[0].get(), VK_TRUE, UINT64_MAX);
     if (ret != vk::Result::eSuccess) {
@@ -1341,7 +1469,8 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame) {
     preprocessSortPipeline->bind(renderCommandBuffer, 0, iters % 2 == 0 ? 0 : 1);
     renderCommandBuffer->writeTimestamp(vk::PipelineStageFlagBits::eComputeShader, context->queryPool.get(),
                                             queryManager->registerQuery("preprocess_sort_start"));
-    uint32_t tileX = (swapchain->swapchainExtent.width + 16 - 1) / 16;
+    const auto renderExtent = getRenderExtent();
+    uint32_t tileX = (renderExtent.width + TILE_WIDTH - 1) / TILE_WIDTH;
     // assert(tileX == 50);
     renderCommandBuffer->pushConstants(preprocessSortPipeline->pipelineLayout.get(),
                                            vk::ShaderStageFlagBits::eCompute, 0,
@@ -1416,7 +1545,8 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame) {
     renderPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, currentImageIndex});
     renderCommandBuffer->writeTimestamp(vk::PipelineStageFlagBits::eComputeShader, context->queryPool.get(),
                                         queryManager->registerQuery("render_start"));
-    auto [width, height] = swapchain->swapchainExtent;
+    const uint32_t width  = renderExtent.width;
+    const uint32_t height = renderExtent.height;
     RenderPushConstants renderConstants{};
     renderConstants.width = width;
     renderConstants.height = height;
@@ -1441,7 +1571,8 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame) {
                                          vk::PipelineStageFlagBits::eComputeShader,
                                          vk::DependencyFlagBits::eByRegion, nullptr, nullptr, imageMemoryBarrier);
 
-    renderCommandBuffer->dispatch((width + 15) / 16, (height + 15) / 16, 1);
+    renderCommandBuffer->dispatch((width + TILE_WIDTH - 1) / TILE_WIDTH,
+                                  (height + TILE_HEIGHT - 1) / TILE_HEIGHT, 1);
 
     // ── normals / lit pass ───────────────────────────────────────────────────
     if (guiManager.normalVizEnabled || guiManager.litVizEnabled) {
@@ -1543,7 +1674,9 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame) {
 
 void Renderer::updateUniforms() {
     UniformBuffer data{};
-    auto [width, height] = swapchain->swapchainExtent;
+    const auto viewportExtent = getRenderExtent();
+    const auto width  = viewportExtent.width;
+    const auto height = viewportExtent.height;
     data.width = width;
     data.height = height;
 
@@ -1554,7 +1687,9 @@ void Renderer::updateUniforms() {
 
     auto rotation    = glm::mat4_cast(camera.rotation);
     auto translation = glm::translate(glm::mat4(1.0f), camera.position);
-    auto camView     = glm::inverse(translation * rotation);
+    auto camView     = (guiManager.cameraMode == 0)
+        ? glm::lookAt(camera.position, orbitTarget, glm::vec3(0.0f, 1.0f, 0.0f))
+        : glm::inverse(translation * rotation);
     auto view        = camView * modelMat;
 
     float tan_fovx = std::tan(glm::radians(camera.fov) / 2.0);

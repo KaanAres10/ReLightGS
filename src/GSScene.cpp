@@ -5,6 +5,7 @@
 #include <fstream>
 #include "GSScene.h"
 
+#include <limits>
 #include <random>
 #include "shaders.h"
 
@@ -33,6 +34,11 @@ void GSScene::load(const std::shared_ptr<VulkanContext>&context) {
     auto vertexStagingBuffer = Buffer::staging(context, header.numVertices * sizeof(Vertex));
     auto* verteces = static_cast<Vertex *>(vertexStagingBuffer->allocation_info.pMappedData);
 
+    boundsMin = glm::vec3(std::numeric_limits<float>::max());
+    boundsMax = glm::vec3(std::numeric_limits<float>::lowest());
+    glm::dvec3 weightedCenterSum(0.0);
+    double weightedCenterTotal = 0.0;
+
     for (auto i = 0; i < header.numVertices; i++) {
         static_assert(sizeof(VertexStorage) == 62 * sizeof(float));
         assert(plyFile.is_open());
@@ -40,8 +46,13 @@ void GSScene::load(const std::shared_ptr<VulkanContext>&context) {
         VertexStorage vertexStorage;
         plyFile.read(reinterpret_cast<char *>(&vertexStorage), sizeof(VertexStorage));
         verteces[i].position = glm::vec4(vertexStorage.position, 1.0f);
+        boundsMin = glm::min(boundsMin, vertexStorage.position);
+        boundsMax = glm::max(boundsMax, vertexStorage.position);
         // verteces[i].normal = glm::vec4(vertexStorage.normal, 0.0f);
-        verteces[i].scale_opacity = glm::vec4(glm::exp(vertexStorage.scale), 1.0f / (1.0f + std::exp(-vertexStorage.opacity)));
+        float opacity = 1.0f / (1.0f + std::exp(-vertexStorage.opacity));
+        verteces[i].scale_opacity = glm::vec4(glm::exp(vertexStorage.scale), opacity);
+        weightedCenterSum += glm::dvec3(vertexStorage.position) * static_cast<double>(opacity);
+        weightedCenterTotal += static_cast<double>(opacity);
         verteces[i].rotation = normalize(vertexStorage.rotation);
         // memcpy(verteces[i].shs, vertexStorage.shs, 48 * sizeof(float));
         verteces[i].shs[0] = vertexStorage.shs[0];
@@ -57,6 +68,13 @@ void GSScene::load(const std::shared_ptr<VulkanContext>&context) {
         assert(vertexStorage.normal.y == 0.0f);
         assert(vertexStorage.normal.z == 0.0f);
     }
+    if (header.numVertices == 0) {
+        boundsMin = glm::vec3(0.0f);
+        boundsMax = glm::vec3(0.0f);
+    }
+    center = weightedCenterTotal > 1e-12
+        ? glm::vec3(weightedCenterSum / weightedCenterTotal)
+        : (boundsMin + boundsMax) * 0.5f;
 
     vertexBuffer->uploadFrom(vertexStagingBuffer);
 
@@ -90,6 +108,9 @@ void GSScene::loadTestScene(const std::shared_ptr<VulkanContext>&context) {
             verteces[i].shs[j] = shsgen(gen);
         }
     }
+    boundsMin = glm::vec3(-3.0f);
+    boundsMax = glm::vec3(3.0f);
+    center = glm::vec3(0.0f);
 
     vertexBuffer->uploadFrom(vertexStagingBuffer);
 

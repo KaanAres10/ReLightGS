@@ -15,6 +15,7 @@
 #include <cstring>
 #include <algorithm>
 #include <cmath>
+#include <array>
 
 #include "vulkan/Utils.h"
 
@@ -1542,6 +1543,58 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame) {
     renderCommandBuffer->writeTimestamp(vk::PipelineStageFlagBits::eComputeShader, context->queryPool.get(),
                                         queryManager->registerQuery("tile_boundary_end"));
 
+    if (configuration.enableGui) {
+        imguiManager->buildFrame(std::bind(&GUIManager::buildGui, &guiManager));
+    }
+
+    vk::ImageMemoryBarrier imageMemoryBarrier{};
+    imageMemoryBarrier.image = swapchain->swapchainImages[currentImageIndex]->image;
+    imageMemoryBarrier.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+
+    imageMemoryBarrier.oldLayout = vk::ImageLayout::eUndefined;
+    imageMemoryBarrier.newLayout = vk::ImageLayout::eTransferDstOptimal;
+    imageMemoryBarrier.srcAccessMask = vk::AccessFlagBits::eNoneKHR;
+    imageMemoryBarrier.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
+    renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                                         vk::PipelineStageFlagBits::eTransfer,
+                                         vk::DependencyFlagBits::eByRegion, nullptr, nullptr, imageMemoryBarrier);
+
+    const vk::ClearColorValue clearColor(std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f});
+    const vk::ImageSubresourceRange colorRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    renderCommandBuffer->clearColorImage(swapchain->swapchainImages[currentImageIndex]->image,
+                                         vk::ImageLayout::eTransferDstOptimal,
+                                         clearColor, colorRange);
+
+    const bool drawSceneGrid = configuration.enableGui && guiManager.gridEnabled;
+    imageMemoryBarrier.oldLayout = vk::ImageLayout::eTransferDstOptimal;
+    imageMemoryBarrier.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
+
+    if (drawSceneGrid) {
+        imageMemoryBarrier.newLayout = vk::ImageLayout::eColorAttachmentOptimal;
+        imageMemoryBarrier.dstAccessMask = vk::AccessFlagBits::eColorAttachmentWrite;
+        renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+                                             vk::PipelineStageFlagBits::eColorAttachmentOutput,
+                                             vk::DependencyFlagBits::eByRegion, nullptr, nullptr, imageMemoryBarrier);
+
+        imguiManager->render(renderCommandBuffer.get(), currentImageIndex, ImguiManager::DrawLayer::Background);
+
+        imageMemoryBarrier.oldLayout = vk::ImageLayout::eColorAttachmentOptimal;
+        imageMemoryBarrier.newLayout = vk::ImageLayout::eGeneral;
+        imageMemoryBarrier.srcAccessMask = vk::AccessFlagBits::eColorAttachmentWrite;
+        imageMemoryBarrier.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
+        renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eColorAttachmentOutput,
+                                             vk::PipelineStageFlagBits::eComputeShader,
+                                             vk::DependencyFlagBits::eByRegion, nullptr, nullptr, imageMemoryBarrier);
+    } else {
+        imageMemoryBarrier.newLayout = vk::ImageLayout::eGeneral;
+        imageMemoryBarrier.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
+        renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+                                             vk::PipelineStageFlagBits::eComputeShader,
+                                             vk::DependencyFlagBits::eByRegion, nullptr, nullptr, imageMemoryBarrier);
+    }
+
     renderPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, currentImageIndex});
     renderCommandBuffer->writeTimestamp(vk::PipelineStageFlagBits::eComputeShader, context->queryPool.get(),
                                         queryManager->registerQuery("render_start"));
@@ -1556,20 +1609,6 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame) {
     renderCommandBuffer->pushConstants(renderPipeline->pipelineLayout.get(),
                                        vk::ShaderStageFlagBits::eCompute, 0,
                                        sizeof(RenderPushConstants), &renderConstants);
-
-    // image layout transition: undefined -> general
-    vk::ImageMemoryBarrier imageMemoryBarrier{};
-    imageMemoryBarrier.oldLayout = vk::ImageLayout::eUndefined;
-    imageMemoryBarrier.newLayout = vk::ImageLayout::eGeneral;
-    imageMemoryBarrier.image = swapchain->swapchainImages[currentImageIndex]->image;
-    imageMemoryBarrier.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-    imageMemoryBarrier.srcAccessMask = vk::AccessFlagBits::eNoneKHR;
-    imageMemoryBarrier.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
-    imageMemoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    imageMemoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
-                                         vk::PipelineStageFlagBits::eComputeShader,
-                                         vk::DependencyFlagBits::eByRegion, nullptr, nullptr, imageMemoryBarrier);
 
     renderCommandBuffer->dispatch((width + TILE_WIDTH - 1) / TILE_WIDTH,
                                   (height + TILE_HEIGHT - 1) / TILE_HEIGHT, 1);
@@ -1655,7 +1694,7 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame) {
                                         queryManager->registerQuery("render_end"));
 
     if (configuration.enableGui) {
-        imguiManager->draw(renderCommandBuffer.get(), currentImageIndex, std::bind(&GUIManager::buildGui, &guiManager));
+        imguiManager->render(renderCommandBuffer.get(), currentImageIndex, ImguiManager::DrawLayer::Foreground);
 
         imageMemoryBarrier.oldLayout = vk::ImageLayout::eColorAttachmentOptimal;
         imageMemoryBarrier.srcAccessMask = vk::AccessFlagBits::eColorAttachmentWrite;

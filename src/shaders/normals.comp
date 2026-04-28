@@ -165,6 +165,7 @@ vec3 planeFitNormal(ivec2 px) {
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     if (px.x >= int(width) || px.y >= int(height)) return;
+    if (imageLoad(depth_accum, px).g < MIN_WEIGHT) return;
 
     vec3 n = (normalEstMode == 1u) ? planeFitNormal(px) : crossNormal(px);
 

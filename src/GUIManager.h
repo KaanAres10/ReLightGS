@@ -15,6 +15,7 @@ public:
     static void init();
 
     void buildGui();
+    void buildSceneGridAndAxes();
 
     static void pushTextMetric(const std::string& name, float value);
     static void pushMetric(const std::string& name, float value);

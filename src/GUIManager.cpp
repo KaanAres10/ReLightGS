@@ -167,6 +167,51 @@ static void drawOrientationAxis(ImDrawList* drawList, const glm::mat4& view, ImV
     }
 }
 
+void GUIManager::buildSceneGridAndAxes()
+{
+    if (!sceneLoaded || !gridEnabled) {
+        return;
+    }
+
+    const ImGuiIO& io = ImGui::GetIO();
+    const float gizmoW = viewportWidth(io.DisplaySize.x);
+
+    ImGuizmo::SetOrthographic(false);
+    ImGuizmo::SetRect(0.0f, 0.0f, gizmoW, io.DisplaySize.y);
+
+    ImDrawList* bgList = ImGui::GetBackgroundDrawList();
+    bgList->PushClipRect(ImVec2(0.0f, 0.0f), ImVec2(gizmoW, io.DisplaySize.y), true);
+
+    ImGuizmo::SetDrawlist(bgList);
+    static const float identity[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+    ImGuizmo::DrawGrid(gizmoView, gizmoProj, identity, gridSize);
+
+    const glm::mat4 VP = glm::make_mat4(gizmoProj) * glm::make_mat4(gizmoView);
+    const float W = gizmoW, H = io.DisplaySize.y;
+
+    auto project = [&](float wx, float wy, float wz) -> std::pair<ImVec2, bool> {
+        glm::vec4 clip = VP * glm::vec4(wx, wy, wz, 1.0f);
+        if (clip.w <= 0.0f) return {{0,0}, false};
+        float inv = 1.0f / clip.w;
+        return {ImVec2((clip.x * inv * 0.5f + 0.5f) * W,
+                       (0.5f - clip.y * inv * 0.5f) * H), true};
+    };
+
+    auto [orig, origOk] = project(0.0f, 0.0f, 0.0f);
+    if (origOk)
+    {
+        auto [xPt, xOk] = project(gridSize, 0.0f, 0.0f);
+        auto [yPt, yOk] = project(0.0f, gridSize, 0.0f);
+        auto [zPt, zOk] = project(0.0f, 0.0f, gridSize);
+
+        if (xOk) bgList->AddLine(orig, xPt, IM_COL32(220, 50,  50,  230), 2.0f);
+        if (yOk) bgList->AddLine(orig, yPt, IM_COL32(50,  200, 50,  230), 2.0f);
+        if (zOk) bgList->AddLine(orig, zPt, IM_COL32(80,  120, 255, 230), 2.0f);
+    }
+
+    bgList->PopClipRect();
+}
+
 // ── buildGui ─────────────────────────────────────────────────────────────────
 
 void GUIManager::buildGui()
@@ -182,44 +227,10 @@ void GUIManager::buildGui()
         ImGuizmo::SetOrthographic(false);
         ImGuizmo::SetRect(0.0f, 0.0f, gizmoW, io.DisplaySize.y);
 
-        ImDrawList* bgList = ImGui::GetBackgroundDrawList();
+        buildSceneGridAndAxes();
+
+        ImDrawList* bgList = ImGui::GetForegroundDrawList();
         bgList->PushClipRect(ImVec2(0.0f, 0.0f), ImVec2(gizmoW, io.DisplaySize.y), true);
-
-        // ── grid ──────────────────────────────────────────────────────────────
-        if (gridEnabled)
-        {
-            ImGuizmo::SetDrawlist(bgList);
-            static const float identity[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
-            ImGuizmo::DrawGrid(gizmoView, gizmoProj, identity, gridSize);
-        }
-
-        // ── axes ──────────────────────────────────────────────────────────────
-        if (gridEnabled)
-        {
-            const glm::mat4 VP = glm::make_mat4(gizmoProj) * glm::make_mat4(gizmoView);
-            const float W = gizmoW, H = io.DisplaySize.y;
-
-            auto project = [&](float wx, float wy, float wz) -> std::pair<ImVec2, bool> {
-                glm::vec4 clip = VP * glm::vec4(wx, wy, wz, 1.0f);
-                if (clip.w <= 0.0f) return {{0,0}, false};
-                float inv = 1.0f / clip.w;
-                return {ImVec2((clip.x * inv * 0.5f + 0.5f) * W,
-                               (0.5f - clip.y * inv * 0.5f) * H), true};
-            };
-
-            auto [orig, origOk] = project(0.0f, 0.0f, 0.0f);
-            if (origOk)
-            {
-                const float len = gridEnabled ? gridSize : 1.0f;
-                auto [xPt, xOk] = project(len, 0.0f, 0.0f);
-                auto [yPt, yOk] = project(0.0f, len, 0.0f);
-                auto [zPt, zOk] = project(0.0f, 0.0f, len);
-
-                if (xOk) bgList->AddLine(orig, xPt, IM_COL32(220, 50,  50,  230), 2.0f);
-                if (yOk) bgList->AddLine(orig, yPt, IM_COL32(50,  200, 50,  230), 2.0f);
-                if (zOk) bgList->AddLine(orig, zPt, IM_COL32(80,  120, 255, 230), 2.0f);
-            }
-        }
 
         {
             const float axisSize = 26.0f;

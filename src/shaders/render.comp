@@ -118,7 +118,10 @@ void main() {
     // set pixel to red
 //    ivec2 pixel_coords = ivec2(curr_uv);
 //    imageStore(output_image, ivec2(curr_uv), vec4(1.0, 0.0, 0.0, 1.0));
-    imageStore(output_image, ivec2(curr_uv), vec4(c, 1.0f));
+    float coverage = 1.0f - T;
+    if (coverage > 1.0f / 255.0f) {
+        imageStore(output_image, ivec2(curr_uv), vec4(c, 1.0f));
+    }
     imageStore(depth_accum_image, ivec2(curr_uv), vec4(weightedDepth, 1.0f - T, 0.0f, 0.0f));
     imageStore(color_accum, ivec2(curr_uv), vec4(c_raw, 1.0f));
 }

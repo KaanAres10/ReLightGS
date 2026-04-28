@@ -6,6 +6,7 @@
 #include "ImGuizmo.h"
 
 #include "windowing/GLFWWindow.h"
+#include <vector>
 
 ImguiManager::ImguiManager(std::shared_ptr<VulkanContext> context, std::shared_ptr<Swapchain> swapchain,
                            std::shared_ptr<Window> window) : context(context), swapchain(swapchain), window(window) {
@@ -184,21 +185,65 @@ void ImguiManager::immediateSubmit(std::function<void(VkCommandBuffer cmd)>&& fu
     }
 }
 
-void ImguiManager::draw(vk::CommandBuffer commandBuffer, uint32_t currentImageIndex, std::function<void(void)> imguiFunction) {
+void ImguiManager::buildFrame(std::function<void(void)> imguiFunction) {
+    backgroundDrawList = nullptr;
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
     ImGuizmo::BeginFrame();
     imguiFunction();
+    backgroundDrawList = ImGui::GetBackgroundDrawList();
     ImGui::Render();
+}
+
+void ImguiManager::render(vk::CommandBuffer commandBuffer, uint32_t currentImageIndex, DrawLayer layer) {
+    ImDrawData* drawData = ImGui::GetDrawData();
+    if (drawData == nullptr || !drawData->Valid) {
+        return;
+    }
+
+    ImDrawData splitDrawData;
+    std::vector<ImDrawList*> selectedLists;
+    ImDrawData* drawDataToRender = drawData;
+
+    if (layer != DrawLayer::All) {
+        selectedLists.reserve(drawData->CmdListsCount);
+        for (int i = 0; i < drawData->CmdListsCount; i++) {
+            const bool isBackground = drawData->CmdLists[i] == backgroundDrawList;
+            if ((layer == DrawLayer::Background && isBackground) ||
+                (layer == DrawLayer::Foreground && !isBackground)) {
+                selectedLists.push_back(drawData->CmdLists[i]);
+            }
+        }
+
+        if (selectedLists.empty()) {
+            return;
+        }
+
+        splitDrawData.Clear();
+        splitDrawData.Valid = true;
+        splitDrawData.DisplayPos = drawData->DisplayPos;
+        splitDrawData.DisplaySize = drawData->DisplaySize;
+        splitDrawData.FramebufferScale = drawData->FramebufferScale;
+        splitDrawData.OwnerViewport = drawData->OwnerViewport;
+        for (ImDrawList* list : selectedLists) {
+            splitDrawData.AddDrawList(list);
+        }
+        drawDataToRender = &splitDrawData;
+    }
 
     vk::RenderingAttachmentInfoKHR attachment_info{
         swapchain->swapchainImages[currentImageIndex]->imageView.get(), vk::ImageLayout::eColorAttachmentOptimal
     };
     vk::RenderingInfoKHR rendering_info{{}, vk::Rect2D{{0, 0}, swapchain->swapchainExtent}, 1, {}, 1, &attachment_info};
     commandBuffer.beginRenderingKHR(rendering_info);
-    ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
+    ImGui_ImplVulkan_RenderDrawData(drawDataToRender, commandBuffer);
     commandBuffer.endRenderingKHR();
+}
+
+void ImguiManager::draw(vk::CommandBuffer commandBuffer, uint32_t currentImageIndex, std::function<void(void)> imguiFunction) {
+    buildFrame(std::move(imguiFunction));
+    render(commandBuffer, currentImageIndex);
 }
 
 ImguiManager::~ImguiManager() {

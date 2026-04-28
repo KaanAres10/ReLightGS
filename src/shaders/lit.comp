@@ -217,7 +217,6 @@ void main() {
 
     vec3 worldPos;
     if (!sampleWorldPos(px, viewInv, worldPos)) {
-        imageStore(output_image, px, vec4(0.0));
         return;
     }
 

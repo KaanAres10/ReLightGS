@@ -112,8 +112,8 @@ public:
     ~Renderer();
 
     Camera camera {
-        .position = glm::vec3(0.0f, 0.0f, 5.0f),
-        .rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+        .position = glm::vec3(5.60f, 1.55f, 2.11f),
+        .rotation = glm::quat(0.6653047f, -0.0500245f, 0.7427973f, 0.0558512f),
         .fov = 45.0f,
         .nearPlane = 0.1f,
         .farPlane = 1000.0f

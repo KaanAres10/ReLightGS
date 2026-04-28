@@ -261,6 +261,9 @@ void GUIManager::buildGui()
         // ── light visualization + gizmo ──────────────────────────────────────
         if (litVizEnabled)
         {
+            constexpr int LIGHT_GIZMO_ID = 1;
+            ImGuizmo::SetID(LIGHT_GIZMO_ID);
+
             const glm::mat4 VP = glm::make_mat4(gizmoProj) * glm::make_mat4(gizmoView);
             const float W = gizmoW, H = io.DisplaySize.y;
             auto project = [&](float wx, float wy, float wz) -> std::pair<ImVec2, bool> {
@@ -350,6 +353,7 @@ void GUIManager::buildGui()
 
             if (lightGizmoEnabled)
             {
+                ImGuizmo::SetID(LIGHT_GIZMO_ID);
                 ImGuizmo::SetDrawlist(bgList);
                 const auto lop = (lightType == 0) ? ImGuizmo::TRANSLATE : ImGuizmo::ROTATE;
                 ImGuizmo::Manipulate(gizmoView, gizmoProj, lop, ImGuizmo::WORLD, lightMatrix);
@@ -373,9 +377,10 @@ void GUIManager::buildGui()
         }
 
         // ── gizmo ─────────────────────────────────────────────────────────────
+        ImGuizmo::SetID(2);
         ImGuizmo::SetDrawlist(bgList);
         const auto op = (gizmoOp == 0) ? ImGuizmo::TRANSLATE : ImGuizmo::ROTATE;
-        if (sceneGizmoEnabled && !cameraOrbiting && (!lightGizmoEnabled || !litVizEnabled))
+        if (sceneGizmoEnabled)
             ImGuizmo::Manipulate(gizmoView, gizmoProj, op, ImGuizmo::WORLD, sceneMatrix);
 
         bgList->PopClipRect();
@@ -896,5 +901,5 @@ void GUIManager::pushMetric(const std::unordered_map<std::string, float> &map)
         pushMetric(n, v);
 }
 
-bool GUIManager::wantCaptureMouse() { return ImGui::GetIO().WantCaptureMouse || ImGuizmo::IsOver(); }
+bool GUIManager::wantCaptureMouse() { return ImGui::GetIO().WantCaptureMouse || ImGuizmo::IsOver() || ImGuizmo::IsUsingAny(); }
 bool GUIManager::wantCaptureKeyboard() { return ImGui::GetIO().WantCaptureKeyboard; }

@@ -41,7 +41,7 @@ public:
     float gizmoView[16]   = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
     float gizmoProj[16]   = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
     int   gizmoOp         = 0; // 0=translate, 1=rotate
-    bool  sceneGizmoEnabled = false;
+    bool  sceneGizmoEnabled = true;
     bool  cameraOrbiting    = false;
     int   cameraMode      = 0; // 0=orbit, 1=fps
 
@@ -53,24 +53,24 @@ public:
     float gridSize        = 10.0f;
 
     bool  normalVizEnabled     = false;
-    int   normalEstMode        = 0;     // 0 = cross-product, 1 = plane fit
-    int   depthFilterMode      = 0;     // 0 = none, 1 = bilateral, 2 = guided
+    int   normalEstMode        = 1;     // 0 = cross-product, 1 = plane fit
+    int   depthFilterMode      = 2;     // 0 = none, 1 = bilateral, 2 = guided
     float depthFilterSharpness = 10.0f;
     float depthFilterEpsilon   = 0.0001f;
 
-    bool  litVizEnabled        = false;
+    bool  litVizEnabled        = true;
     int   lightType            = 0;     // 0 = point, 1 = directional
-    bool  lightGizmoEnabled    = false;
+    bool  lightGizmoEnabled    = true;
     float lightMatrix[16]      = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
-    float lightPositionWorld[3] = {0.0f, 2.0f, 2.0f};
+    float lightPositionWorld[3] = {0.11f, 1.49f, -0.90f};
     float lightDirection[3]     = {0.0f, -1.0f, -1.0f};
     float lightRange            = 20.0f;
-    float lightColor[3]         = {1.0f, 0.9f, 0.75f};
+    float lightColor[3]         = {1.0f, 1.0f, 1.0f};
     float lightIntensity        = 2.0f;
     float lightAmbientColor[3]  = {1.0f, 1.0f, 1.0f};
-    float lightAmbientStrength  = 0.15f;
+    float lightAmbientStrength  = 0.20f;
     float lightSpecularStrength = 0.35f;
-    float shadowBias            = 0.001f;
+    float shadowBias            = 0.020f;
 
 private:
     float camPos[3]   = {};

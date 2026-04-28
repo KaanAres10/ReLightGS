@@ -179,5 +179,61 @@ void main() {
     attr[index].color_radii.xyz = compute_sh();
     attr[index].uv = uv;
     attr[index].magic = MAGIC;
+
+    // RaDe-GS: compute per-pixel depth plane coefficients without calling inverse().
+    // depth(u,v) = pz + q_x*(uc-u) + q_y*(vc-v)
+    // Uses cofactor expansion on world-space Sigma3D to avoid NaN on degenerate Gaussians.
+    {
+        float focal_x = float(width) / (2.0 * tan_fovx);
+        float focal_y = float(height) / (2.0 * tan_fovy);
+        float pz = p_view.z;
+
+        // Raw world-space covariance elements (upper triangle)
+        float a = cov3ds[index * 6 + 0];
+        float b = cov3ds[index * 6 + 1];
+        float c = cov3ds[index * 6 + 2];
+        float d = cov3ds[index * 6 + 3];
+        float e = cov3ds[index * 6 + 4];
+        float f = cov3ds[index * 6 + 5];
+        // Sigma3D = [[a,b,c],[b,d,e],[c,e,f]]
+
+        // Cofactors of Sigma3D (adjugate rows)
+        float C00 = d * f - e * e;
+        float C01 = -(b * f - e * c);
+        float C02 = b * e - d * c;
+        float C11 = a * f - c * c;
+        float C12 = -(a * e - b * c);
+        float C22 = a * d - b * b;
+
+        float det = a * C00 + b * C01 + c * C02;
+
+        vec2 q = vec2(0.0);
+        if (abs(det) > 1e-20) {
+            // W = R^T = transpose(mat3(view_mat)); rotate d_c to world space
+            mat3 R  = mat3(view_mat);   // camera-from-world rotation
+            mat3 W  = transpose(R);     // world-from-camera
+
+            vec3 d_c     = vec3(p_view.x / pz, p_view.y / pz, 1.0);
+            vec3 d_world = W * d_c;
+            float dx = d_world.x, dy = d_world.y, dz = d_world.z;
+
+            // v2 = Sigma3D_inv * d_world  (using adjugate / det)
+            vec3 v2 = vec3(
+                C00 * dx + C01 * dy + C02 * dz,
+                C01 * dx + C11 * dy + C12 * dz,
+                C02 * dx + C12 * dy + C22 * dz
+            ) / det;
+
+            // Rotate back: Sinv_dc = R * v2
+            vec3 Sinv_dc = R * v2;
+            float denom  = dot(d_world, v2);   // == dot(d_c, Sinv_dc)
+
+            if (abs(denom) > 1e-10) {
+                q.x = -pz * Sinv_dc.x / (focal_x * denom);
+                q.y = -pz * Sinv_dc.y / (focal_y * denom);
+            }
+        }
+        attr[index].ray_plane = vec4(q, pz, 0.0);
+    }
 //    attr[index*2].magic = MAGIC;
 }

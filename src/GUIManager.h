@@ -5,7 +5,8 @@
 #include <string>
 #include <memory>
 
-class GUIManager {
+class GUIManager
+{
 public:
     GUIManager();
 
@@ -17,9 +18,9 @@ public:
     void buildGui();
     void buildSceneGridAndAxes();
 
-    static void pushTextMetric(const std::string& name, float value);
-    static void pushMetric(const std::string& name, float value);
-    static void pushMetric(const std::unordered_map<std::string, float>& name);
+    static void pushTextMetric(const std::string &name, float value);
+    static void pushMetric(const std::string &name, float value);
+    static void pushMetric(const std::unordered_map<std::string, float> &name);
     static bool wantCaptureMouse();
     static bool wantCaptureKeyboard();
 
@@ -36,47 +37,49 @@ public:
     uint32_t gaussianCount = 0;
 
     // column-major 4x4 scene model matrix (identity by default)
-    float sceneMatrix[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+    float sceneMatrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     // camera matrices passed from renderer each frame (pre-Vulkan-flip, OpenGL convention)
-    float gizmoView[16]   = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
-    float gizmoProj[16]   = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
-    int   gizmoOp         = 0; // 0=translate, 1=rotate
-    bool  sceneGizmoEnabled = true;
-    bool  cameraOrbiting    = false;
-    int   cameraMode      = 0; // 0=orbit, 1=fps
+    float gizmoView[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    float gizmoProj[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    int gizmoOp = 0; // 0=translate, 1=rotate
+    bool sceneGizmoEnabled = true;
+    bool cameraOrbiting = false;
+    int cameraMode = 0; // 0=orbit, 1=fps
 
-    bool  depthVizEnabled = false;
-    float depthVizNear    = 0.1f;
-    float depthVizFar     = 50.0f;
+    bool depthVizEnabled = false;
+    float depthVizNear = 0.1f;
+    float depthVizFar = 50.0f;
 
-    bool  gridEnabled     = true;
-    float gridSize        = 10.0f;
+    bool radeDepthEnabled = false;
 
-    bool  normalVizEnabled     = false;
-    int   normalEstMode        = 1;     // 0 = cross-product, 1 = plane fit
-    int   depthFilterMode      = 2;     // 0 = none, 1 = bilateral, 2 = guided
+    bool gridEnabled = true;
+    float gridSize = 10.0f;
+
+    bool normalVizEnabled = false;
+    int normalEstMode = 1;   // 0 = cross-product, 1 = plane fit
+    int depthFilterMode = 2; // 0 = none, 1 = bilateral, 2 = guided
     float depthFilterSharpness = 10.0f;
-    float depthFilterEpsilon   = 0.0001f;
+    float depthFilterEpsilon = 0.0001f;
 
-    bool  litVizEnabled        = true;
-    int   lightType            = 0;     // 0 = point, 1 = directional
-    bool  lightGizmoEnabled    = true;
-    float lightMatrix[16]      = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+    bool litVizEnabled = false;
+    int lightType = 0; // 0 = point, 1 = directional
+    bool lightGizmoEnabled = true;
+    float lightMatrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     float lightPositionWorld[3] = {0.11f, 1.49f, -0.90f};
-    float lightDirection[3]     = {0.0f, -1.0f, -1.0f};
-    float lightRange            = 20.0f;
-    float lightColor[3]         = {1.0f, 1.0f, 1.0f};
-    float lightIntensity        = 2.0f;
-    float lightAmbientColor[3]  = {1.0f, 1.0f, 1.0f};
-    float lightAmbientStrength  = 0.20f;
+    float lightDirection[3] = {0.0f, -1.0f, -1.0f};
+    float lightRange = 20.0f;
+    float lightColor[3] = {1.0f, 1.0f, 1.0f};
+    float lightIntensity = 2.0f;
+    float lightAmbientColor[3] = {1.0f, 1.0f, 1.0f};
+    float lightAmbientStrength = 0.20f;
     float lightSpecularStrength = 0.35f;
-    float shadowBias            = 0.020f;
+    float shadowBias = 0.020f;
 
 private:
-    float camPos[3]   = {};
+    float camPos[3] = {};
     float camEuler[3] = {};
-    float currentFps  = 0.0f;
-    bool  panelOpen   = true;
+    float currentFps = 0.0f;
+    bool panelOpen = true;
 };
 
-#endif //GUIMANAGER_H
+#endif // GUIMANAGER_H

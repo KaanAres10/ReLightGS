@@ -18,7 +18,7 @@ layout(std140, set = 1, binding = 0) uniform Params {
 layout(set = 2, binding = 0) uniform writeonly image2D output_image;
 
 layout(push_constant) uniform Constants {
-    uint  normalEstMode;       // 0 = cross-product, 1 = plane fit
+    uint  normalEstMode;       // 0 = cross-product, 1 = plane fit, 2 = RaDe-GS analytical
     uint  depthFilterMode;     // 0 = none, 1 = bilateral, 2 = guided
     float depthFilterSharpness;
     float depthFilterEpsilon;
@@ -162,12 +162,37 @@ vec3 planeFitNormal(ivec2 px) {
     return cross(v1, v2);
 }
 
+// RaDe-GS analytical normals: uses q_x, q_y accumulated in depth_accum B/A channels.
+// depth(u,v) = depth_c + q_x*(uc-u) + q_y*(vc-v), so the plane gradient in view space is:
+//   dz/dx_view = q_x * focal_x / depth,  dz/dy_view = q_y * focal_y / depth
+// Normal of z = f(x,y): n = normalize(-df/dx, -df/dy, -1) (pointing toward camera, z<0)
+vec3 radeNormal(ivec2 px) {
+    vec4 a = imageLoad(depth_accum, px);
+    if (a.g < MIN_WEIGHT) return vec3(0.0);
+    float d = a.r / a.g;
+    if (d <= 0.0) return vec3(0.0);
+
+    float focal_x = float(width) / (2.0 * tan_fovx);
+    float focal_y = float(height) / (2.0 * tan_fovy);
+    float avg_qx = a.b / a.g;
+    float avg_qy = a.a / a.g;
+
+    return normalize(vec3(-avg_qx * focal_x / d, -avg_qy * focal_y / d, -1.0));
+}
+
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     if (px.x >= int(width) || px.y >= int(height)) return;
     if (imageLoad(depth_accum, px).g < MIN_WEIGHT) return;
 
-    vec3 n = (normalEstMode == 1u) ? planeFitNormal(px) : crossNormal(px);
+    vec3 n;
+    if (normalEstMode == 2u) {
+        n = radeNormal(px);
+    } else if (normalEstMode == 1u) {
+        n = planeFitNormal(px);
+    } else {
+        n = crossNormal(px);
+    }
 
     if (dot(n, n) < 0.25) {
         imageStore(output_image, px, vec4(0.0));

@@ -723,19 +723,50 @@ void GUIManager::buildGui()
         {
             ImGui::Spacing();
             ImGui::Text("Normal Method");
+
+            const float modeW = radeDepthEnabled
+                ? (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f
+                : (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
+
             ImGui::PushStyleColor(ImGuiCol_Button,
                                   normalEstMode == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
                                                      : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-            const float modeW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
             if (ImGui::Button("Cross##nm", ImVec2(modeW, 0.0f))) normalEstMode = 0;
             ImGui::PopStyleColor();
             ImGui::SameLine(0, 4);
             ImGui::PushStyleColor(ImGuiCol_Button,
                                   normalEstMode == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
                                                      : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-            if (ImGui::Button("Plane Fit##nm", ImVec2(-1.0f, 0.0f))) normalEstMode = 1;
-            ImGui::PopStyleColor();
+            if (radeDepthEnabled)
+            {
+                if (ImGui::Button("Plane Fit##nm", ImVec2(modeW, 0.0f))) normalEstMode = 1;
+                ImGui::PopStyleColor();
+                ImGui::SameLine(0, 4);
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                                      normalEstMode == 2 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
+                                                         : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                if (ImGui::Button("Analytical##nm", ImVec2(-1.0f, 0.0f))) normalEstMode = 2;
+                ImGui::PopStyleColor();
+            }
+            else
+            {
+                if (normalEstMode == 2) normalEstMode = 1;  // fallback if RaDe-GS disabled
+                if (ImGui::Button("Plane Fit##nm", ImVec2(-1.0f, 0.0f))) normalEstMode = 1;
+                ImGui::PopStyleColor();
+            }
         }
+
+        ImGui::Spacing();
+
+        // RaDe-GS depth toggle
+        ImGui::PushStyleColor(ImGuiCol_Button,
+                              radeDepthEnabled ? ImVec4(0.22f, 0.55f, 0.40f, 1.0f)
+                                               : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.28f, 0.68f, 0.50f, 1.0f));
+        if (ImGui::Button(radeDepthEnabled ? "RaDe-GS Depth  [ON]" : "RaDe-GS Depth [OFF]",
+                          ImVec2(-1.0f, 0.0f)))
+            radeDepthEnabled = !radeDepthEnabled;
+        ImGui::PopStyleColor(2);
 
         if (depthVizEnabled || normalVizEnabled || litVizEnabled)
         {

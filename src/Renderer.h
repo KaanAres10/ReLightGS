@@ -39,7 +39,8 @@ public:
         glm::uvec4 aabb;
         glm::vec2 uv;
         float depth;
-        uint32_t __padding[1];
+        uint32_t __padding[1];  // magic sentinel slot
+        glm::vec4 ray_plane;    // RaDe-GS: (q_x, q_y, depth_center, 0)
     };
 
     struct Camera {
@@ -90,6 +91,7 @@ public:
         uint32_t depthVizEnabled;
         float depthVizNear;
         float depthVizFar;
+        uint32_t radeDepthMode;  // 0 = standard, 1 = RaDe-GS per-pixel depth
     };
 
     struct RadixSortPushConstants {

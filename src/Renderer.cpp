@@ -1739,6 +1739,7 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
     renderConstants.depthVizEnabled = 0u;
     renderConstants.depthVizNear = guiManager.depthVizNear;
     renderConstants.depthVizFar = guiManager.depthVizFar;
+    renderConstants.radeDepthMode = guiManager.radeDepthEnabled ? 1u : 0u;
     renderCommandBuffer->pushConstants(renderPipeline->pipelineLayout.get(),
                                        vk::ShaderStageFlagBits::eCompute, 0,
                                        sizeof(RenderPushConstants), &renderConstants);

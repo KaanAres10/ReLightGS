@@ -30,6 +30,7 @@ layout( push_constant ) uniform Constants
     uint depthVizEnabled;
     float depthVizNear;
     float depthVizFar;
+    uint radeDepthMode;   // 0 = standard center-depth, 1 = RaDe-GS per-pixel depth
 };
 
 layout (local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
@@ -54,6 +55,8 @@ void main() {
     vec3 c = vec3(0.0f);
     vec3 c_raw = vec3(0.0f);
     float weightedDepth = 0.0f;
+    float accumulated_qx = 0.0f;
+    float accumulated_qy = 0.0f;
 
     if (gl_GlobalInvocationID.x == 10000) {
 //        debugPrintfEXT("c %f %f %f\n", attr[vertex_key].color_radii.x, attr[vertex_key].color_radii.y, attr[vertex_key].color_radii.z);
@@ -95,9 +98,23 @@ void main() {
 
         vec3 raw_color = attr[vertex_key].color_radii.xyz;
         c_raw += raw_color * alpha * T;
-
         c += raw_color * alpha * T;
-        weightedDepth += attr[vertex_key].depth * alpha * T;
+
+        float gsDepth;
+        if (radeDepthMode != 0u) {
+            // RaDe-GS: spatially varying depth within each Gaussian's footprint.
+            // q = dz/du, so depth(u,v) = pz + q*(u-uc, v-vc) = pz - q*distance
+            // (distance = uv - curr_uv = (uc-u, vc-v), hence the minus).
+            // Clamp so depth stays in [0.5*pz, 2*pz] — linear approx breaks at large footprints.
+            vec4 rp = attr[vertex_key].ray_plane;
+            float perturb = clamp(rp.x * distance.x + rp.y * distance.y, -rp.z, rp.z * 0.5);
+            gsDepth = rp.z - perturb;
+            accumulated_qx += rp.x * alpha * T;
+            accumulated_qy += rp.y * alpha * T;
+        } else {
+            gsDepth = attr[vertex_key].depth;
+        }
+        weightedDepth += gsDepth * alpha * T;
         T = test_T;
     }
 
@@ -112,6 +129,6 @@ void main() {
     if (coverage > 1.0f / 255.0f) {
         imageStore(output_image, ivec2(curr_uv), vec4(c, 1.0f));
     }
-    imageStore(depth_accum_image, ivec2(curr_uv), vec4(weightedDepth, 1.0f - T, 0.0f, 0.0f));
+    imageStore(depth_accum_image, ivec2(curr_uv), vec4(weightedDepth, 1.0f - T, accumulated_qx, accumulated_qy));
     imageStore(color_accum, ivec2(curr_uv), vec4(c_raw, 1.0f));
 }

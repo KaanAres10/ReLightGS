@@ -167,6 +167,9 @@ static void drawOrientationAxis(ImDrawList* drawList, const glm::mat4& view, ImV
     }
 }
 
+static void drawWorldAxes(ImDrawList* drawList, const float* view, const float* proj,
+                          float gridSize, float viewportWidth, float viewportHeight);
+
 void GUIManager::buildSceneGridAndAxes()
 {
     if (!sceneLoaded || !gridEnabled) {
@@ -185,31 +188,48 @@ void GUIManager::buildSceneGridAndAxes()
     ImGuizmo::SetDrawlist(bgList);
     static const float identity[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
     ImGuizmo::DrawGrid(gizmoView, gizmoProj, identity, gridSize);
-
-    const glm::mat4 VP = glm::make_mat4(gizmoProj) * glm::make_mat4(gizmoView);
-    const float W = gizmoW, H = io.DisplaySize.y;
-
-    auto project = [&](float wx, float wy, float wz) -> std::pair<ImVec2, bool> {
-        glm::vec4 clip = VP * glm::vec4(wx, wy, wz, 1.0f);
-        if (clip.w <= 0.0f) return {{0,0}, false};
-        float inv = 1.0f / clip.w;
-        return {ImVec2((clip.x * inv * 0.5f + 0.5f) * W,
-                       (0.5f - clip.y * inv * 0.5f) * H), true};
-    };
-
-    auto [orig, origOk] = project(0.0f, 0.0f, 0.0f);
-    if (origOk)
-    {
-        auto [xPt, xOk] = project(gridSize, 0.0f, 0.0f);
-        auto [yPt, yOk] = project(0.0f, gridSize, 0.0f);
-        auto [zPt, zOk] = project(0.0f, 0.0f, gridSize);
-
-        if (xOk) bgList->AddLine(orig, xPt, IM_COL32(220, 50,  50,  230), 2.0f);
-        if (yOk) bgList->AddLine(orig, yPt, IM_COL32(50,  200, 50,  230), 2.0f);
-        if (zOk) bgList->AddLine(orig, zPt, IM_COL32(80,  120, 255, 230), 2.0f);
-    }
+    drawWorldAxes(bgList, gizmoView, gizmoProj, gridSize, gizmoW, io.DisplaySize.y);
 
     bgList->PopClipRect();
+}
+
+static void drawWorldAxes(ImDrawList* drawList, const float* view, const float* proj,
+                          float gridSize, float viewportWidth, float viewportHeight)
+{
+    const glm::mat4 VP = glm::make_mat4(proj) * glm::make_mat4(view);
+
+    auto projectClip = [&](const glm::vec4& clip) -> ImVec2 {
+        float inv = 1.0f / clip.w;
+        return ImVec2((clip.x * inv * 0.5f + 0.5f) * viewportWidth,
+                      (0.5f - clip.y * inv * 0.5f) * viewportHeight);
+    };
+
+    auto drawAxis = [&](const glm::vec3& end, ImU32 color) {
+        glm::vec4 a = VP * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+        glm::vec4 b = VP * glm::vec4(end, 1.0f);
+        constexpr float minW = 0.001f;
+
+        if (a.w <= minW && b.w <= minW) {
+            return;
+        }
+
+        if (a.w <= minW || b.w <= minW) {
+            float t = (minW - a.w) / (b.w - a.w);
+            t = (std::max)(0.0f, (std::min)(1.0f, t));
+            glm::vec4 clipped = a + (b - a) * t;
+            if (a.w <= minW) {
+                a = clipped;
+            } else {
+                b = clipped;
+            }
+        }
+
+        drawList->AddLine(projectClip(a), projectClip(b), color, 2.0f);
+    };
+
+    drawAxis(glm::vec3(gridSize, 0.0f, 0.0f), IM_COL32(220, 50,  50,  230));
+    drawAxis(glm::vec3(0.0f, gridSize, 0.0f), IM_COL32(50,  200, 50,  230));
+    drawAxis(glm::vec3(0.0f, 0.0f, gridSize), IM_COL32(80,  120, 255, 230));
 }
 
 // ── buildGui ─────────────────────────────────────────────────────────────────

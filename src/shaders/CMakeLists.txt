@@ -3,7 +3,7 @@ project(shaders)
 
 add_executable(embedfile ${CMAKE_SOURCE_DIR}/cmake/embedfile.c)
 
-file(GLOB_RECURSE GLSL_SOURCE_FILES "*.frag" "*.vert" "*.comp")
+file(GLOB_RECURSE GLSL_SOURCE_FILES CONFIGURE_DEPENDS "*.frag" "*.vert" "*.comp")
 
 if (CMAKE_BUILD_TYPE MATCHES Debug)
     list(APPEND GLSLC_DEFINE "-DDEBUG")

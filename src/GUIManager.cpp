@@ -667,7 +667,14 @@ void GUIManager::buildGui()
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
         if (ImGui::Button(depthVizEnabled ? "Depth View  [ON]" : "Depth View [OFF]",
                           ImVec2(-1.0f, 0.0f)))
+        {
             depthVizEnabled = !depthVizEnabled;
+            if (depthVizEnabled)
+            {
+                normalVizEnabled = false;
+                litVizEnabled = false;
+            }
+        }
         ImGui::PopStyleColor(2);
 
         if (depthVizEnabled)
@@ -692,7 +699,10 @@ void GUIManager::buildGui()
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
             if (ImGui::Button(normalVizEnabled ? "Normals  [ON]" : "Normals [OFF]", ImVec2(halfW, 0.0f))) {
                 normalVizEnabled = !normalVizEnabled;
-                if (normalVizEnabled) litVizEnabled = false;
+                if (normalVizEnabled) {
+                    depthVizEnabled = false;
+                    litVizEnabled = false;
+                }
             }
             ImGui::PopStyleColor(2);
             ImGui::SameLine(0, 4);
@@ -701,7 +711,10 @@ void GUIManager::buildGui()
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.70f, 0.45f, 0.15f, 1.0f));
             if (ImGui::Button(litVizEnabled ? "Lit  [ON]" : "Lit [OFF]", ImVec2(-1.0f, 0.0f))) {
                 litVizEnabled = !litVizEnabled;
-                if (litVizEnabled) normalVizEnabled = false;
+                if (litVizEnabled) {
+                    depthVizEnabled = false;
+                    normalVizEnabled = false;
+                }
             }
             ImGui::PopStyleColor(2);
         }
@@ -722,7 +735,10 @@ void GUIManager::buildGui()
                                                      : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
             if (ImGui::Button("Plane Fit##nm", ImVec2(-1.0f, 0.0f))) normalEstMode = 1;
             ImGui::PopStyleColor();
+        }
 
+        if (depthVizEnabled || normalVizEnabled || litVizEnabled)
+        {
             ImGui::Spacing();
             ImGui::Text("Depth Filter");
             const float fmodeW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;

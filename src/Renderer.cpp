@@ -39,6 +39,7 @@ void Renderer::initialize()
         createColorAccumImage();
         createShadowDepthAccumImage();
         createRenderPipeline();
+        createDepthVisualizePipeline();
         createNormalsPipeline();
         createShadowPipelines();
         createLitPipeline();
@@ -275,6 +276,7 @@ void Renderer::recreateSwapchain()
     createColorAccumImage();
     recordPreprocessCommandBuffer();
     createRenderPipeline();
+    createDepthVisualizePipeline();
     createNormalsPipeline();
     createLitPipeline();
     recordShadowPreprocessCommandBuffer();
@@ -441,6 +443,7 @@ void Renderer::loadScene(const std::string &path)
     sortPipeline.reset();
     tileBoundaryPipeline.reset();
     renderPipeline.reset();
+    depthVisualizePipeline.reset();
     normalsPipeline.reset();
     litPipeline.reset();
     shadowPreprocessPipeline.reset();
@@ -460,6 +463,7 @@ void Renderer::loadScene(const std::string &path)
     createColorAccumImage();
     createShadowDepthAccumImage();
     createRenderPipeline();
+    createDepthVisualizePipeline();
     createNormalsPipeline();
     createShadowPipelines();
     createLitPipeline();
@@ -763,6 +767,31 @@ void Renderer::createColorAccumImage()
                          vk::PipelineStageFlagBits::eComputeShader,
                          {}, nullptr, nullptr, barrier);
     context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+}
+
+void Renderer::createDepthVisualizePipeline()
+{
+    depthVisualizePipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "depth_visualize", SPV_DEPTH_VISUALIZE, SPV_DEPTH_VISUALIZE_len));
+
+    auto depthSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    depthSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                       vk::ShaderStageFlagBits::eCompute, depthAccumImage);
+    depthSet->build();
+    depthVisualizePipeline->addDescriptorSet(0, depthSet);
+
+    auto outputSet = std::make_shared<DescriptorSet>(context, 1);
+    for (auto &image : swapchain->swapchainImages)
+    {
+        outputSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                            vk::ShaderStageFlagBits::eCompute, image);
+    }
+    outputSet->build();
+    depthVisualizePipeline->addDescriptorSet(1, outputSet);
+
+    depthVisualizePipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0,
+                                            sizeof(DepthVisualizePushConstants));
+    depthVisualizePipeline->build();
 }
 
 void Renderer::createNormalsPipeline()
@@ -1476,7 +1505,7 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
     auto numGroups = (scene->getNumVertices() + 255) / 256;
 
     // ── shadow pass (runs first, uses shared sort buffers) ───────────────────
-    if (guiManager.litVizEnabled)
+    if (guiManager.litVizEnabled && !guiManager.depthVizEnabled)
     {
         uint32_t shadowNumInstances = shadowTotalSumBufferHost->readOne<uint32_t>();
 
@@ -1707,7 +1736,7 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
     RenderPushConstants renderConstants{};
     renderConstants.width = width;
     renderConstants.height = height;
-    renderConstants.depthVizEnabled = guiManager.depthVizEnabled ? 1u : 0u;
+    renderConstants.depthVizEnabled = 0u;
     renderConstants.depthVizNear = guiManager.depthVizNear;
     renderConstants.depthVizFar = guiManager.depthVizFar;
     renderCommandBuffer->pushConstants(renderPipeline->pipelineLayout.get(),
@@ -1717,8 +1746,8 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
     renderCommandBuffer->dispatch((width + TILE_WIDTH - 1) / TILE_WIDTH,
                                   (height + TILE_HEIGHT - 1) / TILE_HEIGHT, 1);
 
-    // ── normals / lit pass ───────────────────────────────────────────────────
-    if (guiManager.normalVizEnabled || guiManager.litVizEnabled)
+    // ── filtered depth / normals / lit pass ─────────────────────────────────
+    if (guiManager.depthVizEnabled || guiManager.normalVizEnabled || guiManager.litVizEnabled)
     {
         // depth_accum: write → read
         vk::ImageMemoryBarrier depthBarrier{};
@@ -1731,6 +1760,10 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         depthBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         depthBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 
+        const bool runDepthViz = guiManager.depthVizEnabled;
+        const bool runLitViz = !runDepthViz && guiManager.litVizEnabled;
+        const bool runNormalViz = !runDepthViz && guiManager.normalVizEnabled;
+
         // color_accum: write → read (needed for lit pass)
         vk::ImageMemoryBarrier colorBarrier{};
         colorBarrier.oldLayout = vk::ImageLayout::eGeneral;
@@ -1742,13 +1775,39 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         colorBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         colorBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 
-        std::array<vk::ImageMemoryBarrier, 2> barriers = {depthBarrier, colorBarrier};
-        renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
-                                             vk::PipelineStageFlagBits::eComputeShader,
-                                             vk::DependencyFlagBits::eByRegion,
-                                             nullptr, nullptr, barriers);
+        if (runLitViz)
+        {
+            std::array<vk::ImageMemoryBarrier, 2> barriers = {depthBarrier, colorBarrier};
+            renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                                                 vk::PipelineStageFlagBits::eComputeShader,
+                                                 vk::DependencyFlagBits::eByRegion,
+                                                 nullptr, nullptr, barriers);
+        }
+        else
+        {
+            renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                                                 vk::PipelineStageFlagBits::eComputeShader,
+                                                 vk::DependencyFlagBits::eByRegion,
+                                                 nullptr, nullptr, depthBarrier);
+        }
 
-        if (guiManager.litVizEnabled)
+        if (runDepthViz)
+        {
+            depthVisualizePipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, currentImageIndex});
+            DepthVisualizePushConstants dpc{
+                width,
+                height,
+                static_cast<uint32_t>(guiManager.depthFilterMode),
+                guiManager.depthFilterSharpness,
+                guiManager.depthFilterEpsilon,
+                guiManager.depthVizNear,
+                guiManager.depthVizFar};
+            renderCommandBuffer->pushConstants(depthVisualizePipeline->pipelineLayout.get(),
+                                               vk::ShaderStageFlagBits::eCompute, 0,
+                                               sizeof(DepthVisualizePushConstants), &dpc);
+            renderCommandBuffer->dispatch((width + 15) / 16, (height + 15) / 16, 1);
+        }
+        else if (runLitViz)
         {
             litPipeline->bind(renderCommandBuffer, 0,
                               std::vector<uint32_t>{0, 0, 0, 0, 0, currentImageIndex});
@@ -1762,7 +1821,7 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
                                                sizeof(NormalsPushConstants), &npc);
             renderCommandBuffer->dispatch((width + 15) / 16, (height + 15) / 16, 1);
         }
-        else
+        else if (runNormalViz)
         {
             normalsPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0, currentImageIndex});
             NormalsPushConstants npc{

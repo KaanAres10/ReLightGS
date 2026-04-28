@@ -61,6 +61,16 @@ public:
         float    depthFilterEpsilon;
     };
 
+    struct DepthVisualizePushConstants {
+        uint32_t width;
+        uint32_t height;
+        uint32_t depthFilterMode;
+        float    depthFilterSharpness;
+        float    depthFilterEpsilon;
+        float    depthVizNear;
+        float    depthVizFar;
+    };
+
     struct alignas(16) LitUniformBuffer {
         glm::mat4 lightViewMatrix;
         glm::mat4 lightProjectionMatrix;
@@ -137,6 +147,7 @@ private:
     std::shared_ptr<ComputePipeline> sortHistPipeline;
     std::shared_ptr<ComputePipeline> sortPipeline;
     std::shared_ptr<ComputePipeline> tileBoundaryPipeline;
+    std::shared_ptr<ComputePipeline> depthVisualizePipeline;
 
     // Shadow pipelines
     std::shared_ptr<ComputePipeline> shadowPreprocessPipeline;
@@ -241,6 +252,8 @@ private:
     void createDepthAccumImage();
 
     void createColorAccumImage();
+
+    void createDepthVisualizePipeline();
 
     void createNormalsPipeline();
 

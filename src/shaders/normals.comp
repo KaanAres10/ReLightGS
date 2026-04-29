@@ -103,6 +103,15 @@ vec3 crossNormal(ivec2 px) {
     bool hU = sampleViewPos(px + ivec2( 0, -1), pU);
     bool hD = sampleViewPos(px + ivec2( 0,  1), pD);
 
+    // Discard neighbours that cross a depth discontinuity; otherwise both
+    // sides of a silhouette edge end up contributing to T or B, making the
+    // cross product near-zero (black line) or wildly wrong.
+    const float DEPTH_BREAK = 0.15;
+    if (hR && abs(pR.z - p0.z) >= DEPTH_BREAK * p0.z) hR = false;
+    if (hL && abs(pL.z - p0.z) >= DEPTH_BREAK * p0.z) hL = false;
+    if (hU && abs(pU.z - p0.z) >= DEPTH_BREAK * p0.z) hU = false;
+    if (hD && abs(pD.z - p0.z) >= DEPTH_BREAK * p0.z) hD = false;
+
     vec3 T, B;
     if      (hR && hL) T = (length(pR-p0) <= length(pL-p0)) ? pR-p0 : p0-pL;
     else if (hR)       T = pR - p0;
@@ -163,9 +172,9 @@ vec3 planeFitNormal(ivec2 px) {
 }
 
 // RaDe-GS analytical normals: uses q_x, q_y accumulated in depth_accum B/A channels.
-// depth(u,v) = depth_c + q_x*(uc-u) + q_y*(vc-v), so the plane gradient in view space is:
-//   dz/dx_view = q_x * focal_x / depth,  dz/dy_view = q_y * focal_y / depth
-// Normal of z = f(x,y): n = normalize(-df/dx, -df/dy, -1) (pointing toward camera, z<0)
+// render.comp convention: depth(u,v) = pz + q_x*(u-uc) + q_y*(v-vc), so dz/du = q_x.
+// View-space tangents: T_u = (d/fx, 0, q_x), T_v = (0, d/fy, q_y).
+// Outward normal = T_u x T_v ∝ (-q_x*fx, -q_y*fy, d). Camera-facing (flip): (q_x*fx/d, q_y*fy/d, -1).
 vec3 radeNormal(ivec2 px) {
     vec4 a = imageLoad(depth_accum, px);
     if (a.g < MIN_WEIGHT) return vec3(0.0);
@@ -177,7 +186,7 @@ vec3 radeNormal(ivec2 px) {
     float avg_qx = a.b / a.g;
     float avg_qy = a.a / a.g;
 
-    return normalize(vec3(-avg_qx * focal_x / d, -avg_qy * focal_y / d, -1.0));
+    return normalize(vec3(avg_qx * focal_x / d, avg_qy * focal_y / d, -1.0));
 }
 
 void main() {

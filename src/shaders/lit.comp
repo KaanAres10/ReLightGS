@@ -114,12 +114,20 @@ bool sampleWorldPos(ivec2 px, mat4 viewInv, out vec3 worldPos) {
 
 vec3 crossNormal(ivec2 px, mat4 viewInv) {
     vec3 p0; if (!sampleWorldPos(px, viewInv, p0)) return vec3(0.0);
+    float d0 = filteredDepth(px);
 
     vec3 pR, pL, pU, pD;
     bool hR = sampleWorldPos(px + ivec2( 1,  0), viewInv, pR);
     bool hL = sampleWorldPos(px + ivec2(-1,  0), viewInv, pL);
     bool hU = sampleWorldPos(px + ivec2( 0, -1), viewInv, pU);
     bool hD = sampleWorldPos(px + ivec2( 0,  1), viewInv, pD);
+
+    // Reject neighbours that cross a depth discontinuity to avoid edge-detector normals.
+    const float DEPTH_BREAK = 0.15;
+    if (hR) { float nd = filteredDepth(px + ivec2( 1,  0)); if (nd < 0.0 || abs(nd - d0) >= DEPTH_BREAK * d0) hR = false; }
+    if (hL) { float nd = filteredDepth(px + ivec2(-1,  0)); if (nd < 0.0 || abs(nd - d0) >= DEPTH_BREAK * d0) hL = false; }
+    if (hU) { float nd = filteredDepth(px + ivec2( 0, -1)); if (nd < 0.0 || abs(nd - d0) >= DEPTH_BREAK * d0) hU = false; }
+    if (hD) { float nd = filteredDepth(px + ivec2( 0,  1)); if (nd < 0.0 || abs(nd - d0) >= DEPTH_BREAK * d0) hD = false; }
 
     vec3 T, B;
     if      (hR && hL) T = (length(pR-p0) <= length(pL-p0)) ? pR-p0 : p0-pL;
@@ -167,6 +175,24 @@ vec3 planeFitNormal(ivec2 px, mat4 viewInv) {
     vec3 v2 = normalize(hint - dot(hint, v1) * v1);
     for (int i = 0; i < 8; i++) v2 = normalize(C2 * v2);
     return cross(v1, v2);
+}
+
+// RaDe-GS analytical normal in world space.
+// q values (dz/du, dz/dv in screen-pixel space) are stored in depth_accum B/A channels.
+// View-space camera-facing normal: (q_x*fx/d, q_y*fy/d, -1), then rotate to world space.
+vec3 radeNormal(ivec2 px, mat4 viewInv) {
+    vec4 a = imageLoad(depth_accum, px);
+    if (a.g < MIN_WEIGHT) return vec3(0.0);
+    float d = a.r / a.g;
+    if (d <= 0.0) return vec3(0.0);
+
+    float focal_x = float(width) / (2.0 * tan_fovx);
+    float focal_y = float(height) / (2.0 * tan_fovy);
+    float avg_qx  = a.b / a.g;
+    float avg_qy  = a.a / a.g;
+
+    vec3 n_view = normalize(vec3(avg_qx * focal_x / d, avg_qy * focal_y / d, -1.0));
+    return normalize(mat3(viewInv) * n_view);
 }
 
 // ── shadow sampling ───────────────────────────────────────────────────────────
@@ -221,9 +247,13 @@ void main() {
     }
 
     // Estimate normal directly in world space (avoids Vulkan view-space handedness)
-    vec3 worldNormal = (normalEstMode == 1u)
-        ? planeFitNormal(px, viewInv)
-        : crossNormal(px, viewInv);
+    vec3 worldNormal;
+    if (normalEstMode == 2u)
+        worldNormal = radeNormal(px, viewInv);
+    else if (normalEstMode == 1u)
+        worldNormal = planeFitNormal(px, viewInv);
+    else
+        worldNormal = crossNormal(px, viewInv);
 
     if (dot(worldNormal, worldNormal) < 0.25) {
         imageStore(output_image, px, imageLoad(color_accum, px));

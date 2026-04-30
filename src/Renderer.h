@@ -39,8 +39,9 @@ public:
         glm::uvec4 aabb;
         glm::vec2 uv;
         float depth;
-        uint32_t __padding[1];  // magic sentinel slot
-        glm::vec4 ray_plane;    // RaDe-GS: (q_x, q_y, depth_center, 0)
+        uint32_t __padding[1];       // magic sentinel slot
+        glm::vec4 ray_plane;         // RaDe-GS: (q_x, q_y, depth_center, 0)
+        glm::vec4 analytic_normal_pad; // (nx, ny, nz, 0) — max-density plane normal
     };
 
     struct Camera {
@@ -60,6 +61,7 @@ public:
         uint32_t depthFilterMode;
         float    depthFilterSharpness;
         float    depthFilterEpsilon;
+        uint32_t isoDepthMode;   // 0 = weighted average, 1 = iso-opacity surface depth
     };
 
     struct DepthVisualizePushConstants {
@@ -70,6 +72,7 @@ public:
         float    depthFilterEpsilon;
         float    depthVizNear;
         float    depthVizFar;
+        uint32_t isoDepthMode;
     };
 
     struct alignas(16) LitUniformBuffer {
@@ -89,9 +92,12 @@ public:
         uint32_t width;
         uint32_t height;
         uint32_t depthVizEnabled;
-        float depthVizNear;
-        float depthVizFar;
-        uint32_t radeDepthMode;  // 0 = standard, 1 = RaDe-GS per-pixel depth
+        float    depthVizNear;
+        float    depthVizFar;
+        uint32_t radeDepthMode;      // 0 = standard, 1 = RaDe-GS per-pixel depth
+        uint32_t isoDepthEnabled;    // 1 = iso-opacity surface depth picking
+        float    isoDepthThreshold;  // transmittance threshold (default 0.7)
+        uint32_t accumulateNormals;  // 1 = accumulate analytic (max-density plane) normals
     };
 
     struct RadixSortPushConstants {
@@ -177,6 +183,9 @@ private:
     std::shared_ptr<Image> colorAccumImage;
     VmaAllocation colorAccumAllocation = VK_NULL_HANDLE;
 
+    std::shared_ptr<Image> normalAccumImage;
+    VmaAllocation normalAccumAllocation = VK_NULL_HANDLE;
+
     std::shared_ptr<Image> shadowDepthAccumImage;
     VmaAllocation shadowDepthAccumAllocation = VK_NULL_HANDLE;
 
@@ -254,6 +263,8 @@ private:
     void createDepthAccumImage();
 
     void createColorAccumImage();
+
+    void createNormalAccumImage();
 
     void createDepthVisualizePipeline();
 

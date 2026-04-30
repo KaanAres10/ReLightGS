@@ -39,11 +39,15 @@ layout(std140, set = 4, binding = 0) uniform LitParams {
 // set 5 – swapchain output (per-image binding)
 layout(set = 5, binding = 0) uniform writeonly image2D output_image;
 
+// set 6 – accumulated analytic normals from render.comp (max-density plane mode)
+layout(rgba32f, set = 6, binding = 0) uniform readonly image2D normal_accum;
+
 layout(push_constant) uniform Constants {
-    uint  normalEstMode;
+    uint  normalEstMode;        // 0=cross, 1=plane fit, 2=RaDe-GS analytical, 3=Σ⁻¹ plane
     uint  depthFilterMode;
     float depthFilterSharpness;
     float depthFilterEpsilon;
+    uint  isoDepthMode;         // 0=weighted average depth, 1=iso-opacity surface depth
 };
 
 layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
@@ -57,7 +61,9 @@ float rawDepth(ivec2 px) {
         return -1.0;
     vec4 a = imageLoad(depth_accum, px);
     if (a.g < MIN_WEIGHT) return -1.0;
-    float d = a.r / a.g;
+    // iso-depth: R holds the picked surface depth directly (0 = not picked).
+    // weighted: R holds sum(d*alpha*T), divide by G = sum(alpha*T) for the average.
+    float d = (isoDepthMode == 1u) ? a.r : (a.r / a.g);
     return (d > 0.0) ? d : -1.0;
 }
 
@@ -177,6 +183,15 @@ vec3 planeFitNormal(ivec2 px, mat4 viewInv) {
     return cross(v1, v2);
 }
 
+// Σ⁻¹ plane normal: reads accumulated per-splat normals from normal_accum.
+// These are already in model/world space (computed in preprocess.comp).
+vec3 analyticNormalWorld(ivec2 px) {
+    vec3 n_raw = imageLoad(normal_accum, px).xyz;
+    float n_len = length(n_raw);
+    if (n_len < 0.01) return vec3(0.0);
+    return n_raw / n_len;
+}
+
 // RaDe-GS analytical normal in world space.
 // q values (dz/du, dz/dv in screen-pixel space) are stored in depth_accum B/A channels.
 // View-space camera-facing normal: (q_x*fx/d, q_y*fy/d, -1), then rotate to world space.
@@ -248,7 +263,9 @@ void main() {
 
     // Estimate normal directly in world space (avoids Vulkan view-space handedness)
     vec3 worldNormal;
-    if (normalEstMode == 2u)
+    if (normalEstMode == 3u)
+        worldNormal = analyticNormalWorld(px);
+    else if (normalEstMode == 2u)
         worldNormal = radeNormal(px, viewInv);
     else if (normalEstMode == 1u)
         worldNormal = planeFitNormal(px, viewInv);

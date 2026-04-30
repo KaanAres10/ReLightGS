@@ -234,6 +234,20 @@ void main() {
             }
         }
         attr[index].ray_plane = vec4(q, pz, 0.0);
+
+        // Max-density plane normal: n = Σ⁻¹(μ - o), using adjugate (no division by det needed after normalize).
+        // to_gaussian = μ - o (model space: Gaussian center minus camera position)
+        vec3 to_gaussian = vertices[index].position.xyz - camera_position.xyz;
+        vec3 n_unnorm = vec3(
+            C00 * to_gaussian.x + C01 * to_gaussian.y + C02 * to_gaussian.z,
+            C01 * to_gaussian.x + C11 * to_gaussian.y + C12 * to_gaussian.z,
+            C02 * to_gaussian.x + C12 * to_gaussian.y + C22 * to_gaussian.z
+        );
+        float n_len = length(n_unnorm);
+        attr[index].analytic_normal_pad = vec4(
+            n_len > 1e-10 ? n_unnorm / n_len : vec3(0.0),
+            0.0
+        );
     }
 //    attr[index*2].magic = MAGIC;
 }

@@ -50,7 +50,9 @@ public:
     float depthVizNear = 0.1f;
     float depthVizFar = 50.0f;
 
-    bool radeDepthEnabled = false;
+    bool  radeDepthEnabled    = false;
+    bool  isoDepthEnabled     = false;
+    float isoDepthThreshold   = 0.7f;
 
     bool gridEnabled = true;
     float gridSize = 10.0f;

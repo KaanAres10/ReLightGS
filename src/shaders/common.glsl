@@ -48,7 +48,8 @@ struct VertexAttribute {
     float depth;
     uint magic;
     // RaDe-GS: per-pixel depth plane: depth(u,v) = ray_plane.z + ray_plane.x*(uc-u) + ray_plane.y*(vc-v)
-    vec4 ray_plane;  // (q_x, q_y, depth_center, 0)
+    vec4 ray_plane;          // (q_x, q_y, depth_center, 0)
+    vec4 analytic_normal_pad; // (nx, ny, nz, 0) — max-density plane normal in model space
 };
 
 mat3 rotationFromQuaternion(vec4 q) {

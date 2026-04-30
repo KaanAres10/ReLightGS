@@ -18,19 +18,24 @@ layout (std430, set = 0, binding = 2) readonly buffer SortedVertices {
 };
 
 layout (set = 1, binding = 0) uniform writeonly image2D output_image;
-// R = sum(depth_i * alpha_i * T_i),  G = 1 - T_final = sum(alpha_i * T_i)
+// R = sum(depth_i * alpha_i * T_i) or iso-depth,  G = 1 - T_final = sum(alpha_i * T_i)
 layout (set = 1, binding = 1) uniform writeonly image2D depth_accum_image;
 // Raw Gaussian color for the lit pass.
 layout (rgba32f, set = 1, binding = 2) uniform writeonly image2D color_accum;
+// Accumulated analytic normals: sum(n_i * alpha_i * T_i) for max-density plane mode.
+layout (rgba32f, set = 1, binding = 3) uniform writeonly image2D normal_accum;
 
 layout( push_constant ) uniform Constants
 {
-    uint width;
-    uint height;
-    uint depthVizEnabled;
+    uint  width;
+    uint  height;
+    uint  depthVizEnabled;
     float depthVizNear;
     float depthVizFar;
-    uint radeDepthMode;   // 0 = standard center-depth, 1 = RaDe-GS per-pixel depth
+    uint  radeDepthMode;      // 0 = standard center-depth, 1 = RaDe-GS per-pixel depth
+    uint  isoDepthEnabled;    // 1 = pick iso-opacity surface depth
+    float isoDepthThreshold;  // transmittance threshold for iso-depth (default 0.7)
+    uint  accumulateNormals;  // 1 = accumulate max-density plane normals into normal_accum
 };
 
 layout (local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
@@ -57,6 +62,8 @@ void main() {
     float weightedDepth = 0.0f;
     float accumulated_qx = 0.0f;
     float accumulated_qy = 0.0f;
+    vec3  n_acc = vec3(0.0f);   // accumulated analytic normals (mode 3)
+    float iso_d = 0.0f;         // iso-opacity picked depth (0 = not yet picked)
 
     if (gl_GlobalInvocationID.x == 10000) {
 //        debugPrintfEXT("c %f %f %f\n", attr[vertex_key].color_radii.x, attr[vertex_key].color_radii.y, attr[vertex_key].color_radii.z);
@@ -114,6 +121,17 @@ void main() {
         } else {
             gsDepth = attr[vertex_key].depth;
         }
+        // Analytic normal accumulation (max-density plane, mode 3).
+        // Uses T before update so closer splats get higher transmittance weight.
+        if (accumulateNormals == 1u) {
+            n_acc += alpha * T * attr[vertex_key].analytic_normal_pad.xyz;
+        }
+
+        // ISO-opacity depth picking: record depth of first splat that drives T below threshold.
+        if (isoDepthEnabled == 1u && iso_d == 0.0 && test_T < isoDepthThreshold) {
+            iso_d = attr[vertex_key].depth;
+        }
+
         weightedDepth += gsDepth * alpha * T;
         T = test_T;
     }
@@ -129,6 +147,15 @@ void main() {
     if (coverage > 1.0f / 255.0f) {
         imageStore(output_image, ivec2(curr_uv), vec4(c, 1.0f));
     }
-    imageStore(depth_accum_image, ivec2(curr_uv), vec4(weightedDepth, 1.0f - T, accumulated_qx, accumulated_qy));
+
+    // ISO-depth stores the picked surface depth in R; weighted mode stores the weighted average.
+    if (isoDepthEnabled == 1u) {
+        imageStore(depth_accum_image, ivec2(curr_uv), vec4(iso_d, 1.0f - T, 0.0, 0.0));
+    } else {
+        imageStore(depth_accum_image, ivec2(curr_uv), vec4(weightedDepth, 1.0f - T, accumulated_qx, accumulated_qy));
+    }
+
+    // Always write normal_accum; zero when analytic mode is inactive (normals.comp checks length).
+    imageStore(normal_accum, ivec2(curr_uv), vec4(n_acc, 0.0));
     imageStore(color_accum, ivec2(curr_uv), vec4(c_raw, 1.0f));
 }

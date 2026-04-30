@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : enable
 #include "./common.glsl"
 
-// R = sum(depth_i * alpha_i * T_i),  G = sum(alpha_i * T_i) = 1 - T_final
+// R = weighted depth or iso-depth,  G = 1 - T_final = coverage
 layout(rgba32f, set = 0, binding = 0) uniform readonly image2D depth_accum;
 
 layout(std140, set = 1, binding = 0) uniform Params {
@@ -17,11 +17,15 @@ layout(std140, set = 1, binding = 0) uniform Params {
 
 layout(set = 2, binding = 0) uniform writeonly image2D output_image;
 
+// Accumulated analytic normals from render.comp (max-density plane mode)
+layout(rgba32f, set = 3, binding = 0) uniform readonly image2D normal_accum;
+
 layout(push_constant) uniform Constants {
-    uint  normalEstMode;       // 0 = cross-product, 1 = plane fit, 2 = RaDe-GS analytical
-    uint  depthFilterMode;     // 0 = none, 1 = bilateral, 2 = guided
+    uint  normalEstMode;        // 0=cross, 1=plane fit, 2=RaDe-GS analytical, 3=Σ⁻¹ plane
+    uint  depthFilterMode;      // 0=none, 1=bilateral, 2=guided
     float depthFilterSharpness;
     float depthFilterEpsilon;
+    uint  isoDepthMode;         // 0=weighted average depth, 1=iso-opacity surface depth
 };
 
 layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
@@ -34,7 +38,9 @@ float filteredDepth(ivec2 px) {
         return -1.0;
     vec4 a = imageLoad(depth_accum, px);
     if (a.g < MIN_WEIGHT) return -1.0;
-    float rawD = a.r / a.g;
+    // iso-depth: R holds the picked surface depth directly (0 = not picked).
+    // weighted: R holds sum(d*alpha*T), divide by G = sum(alpha*T) for the average.
+    float rawD = (isoDepthMode == 1u) ? a.r : (a.r / a.g);
     if (rawD <= 0.0) return -1.0;
 
     if (depthFilterMode == 0u) return rawD;
@@ -171,6 +177,18 @@ vec3 planeFitNormal(ivec2 px) {
     return cross(v1, v2);
 }
 
+// Σ⁻¹ plane normals: reads accumulated per-splat normals from normal_accum.
+// Returns a view-space normal (consistent with other modes) so the main pass can
+// apply the camera-facing flip and model-space transform uniformly.
+vec3 analyticNormal(ivec2 px) {
+    vec3 n_raw = imageLoad(normal_accum, px).xyz;
+    float n_len = length(n_raw);
+    if (n_len < 0.01) return vec3(0.0);
+    vec3 n_model = n_raw / n_len;
+    // Transform model space → view space (mat3(view_mat) = camView * modelMat rotation).
+    return mat3(view_mat) * n_model;
+}
+
 // RaDe-GS analytical normals: uses q_x, q_y accumulated in depth_accum B/A channels.
 // render.comp convention: depth(u,v) = pz + q_x*(u-uc) + q_y*(v-vc), so dz/du = q_x.
 // View-space tangents: T_u = (d/fx, 0, q_x), T_v = (0, d/fy, q_y).
@@ -195,7 +213,9 @@ void main() {
     if (imageLoad(depth_accum, px).g < MIN_WEIGHT) return;
 
     vec3 n;
-    if (normalEstMode == 2u) {
+    if (normalEstMode == 3u) {
+        n = analyticNormal(px);
+    } else if (normalEstMode == 2u) {
         n = radeNormal(px);
     } else if (normalEstMode == 1u) {
         n = planeFitNormal(px);

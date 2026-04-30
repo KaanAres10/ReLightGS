@@ -724,36 +724,40 @@ void GUIManager::buildGui()
             ImGui::Spacing();
             ImGui::Text("Normal Method");
 
-            const float modeW = radeDepthEnabled
-                ? (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f
-                : (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
-
+            // Row 1: Cross | Plane Fit
+            const float halfW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
             ImGui::PushStyleColor(ImGuiCol_Button,
                                   normalEstMode == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
                                                      : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-            if (ImGui::Button("Cross##nm", ImVec2(modeW, 0.0f))) normalEstMode = 0;
+            if (ImGui::Button("Cross##nm", ImVec2(halfW, 0.0f))) normalEstMode = 0;
             ImGui::PopStyleColor();
             ImGui::SameLine(0, 4);
             ImGui::PushStyleColor(ImGuiCol_Button,
                                   normalEstMode == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
                                                      : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+            if (ImGui::Button("Plane Fit##nm", ImVec2(-1.0f, 0.0f))) normalEstMode = 1;
+            ImGui::PopStyleColor();
+
+            // Row 2: RaDe Grad (only if radeDepthEnabled) | Σ⁻¹ Plane
             if (radeDepthEnabled)
             {
-                if (ImGui::Button("Plane Fit##nm", ImVec2(modeW, 0.0f))) normalEstMode = 1;
-                ImGui::PopStyleColor();
-                ImGui::SameLine(0, 4);
+                const float row2W = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
                 ImGui::PushStyleColor(ImGuiCol_Button,
                                       normalEstMode == 2 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
                                                          : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-                if (ImGui::Button("Analytical##nm", ImVec2(-1.0f, 0.0f))) normalEstMode = 2;
+                if (ImGui::Button("RaDe Grad##nm", ImVec2(row2W, 0.0f))) normalEstMode = 2;
                 ImGui::PopStyleColor();
+                ImGui::SameLine(0, 4);
             }
             else
             {
                 if (normalEstMode == 2) normalEstMode = 1;  // fallback if RaDe-GS disabled
-                if (ImGui::Button("Plane Fit##nm", ImVec2(-1.0f, 0.0f))) normalEstMode = 1;
-                ImGui::PopStyleColor();
             }
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                                  normalEstMode == 3 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
+                                                     : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+            if (ImGui::Button("Sigma Plane##nm", ImVec2(-1.0f, 0.0f))) normalEstMode = 3;
+            ImGui::PopStyleColor();
         }
 
         ImGui::Spacing();
@@ -767,6 +771,24 @@ void GUIManager::buildGui()
                           ImVec2(-1.0f, 0.0f)))
             radeDepthEnabled = !radeDepthEnabled;
         ImGui::PopStyleColor(2);
+
+        // ISO-opacity depth toggle
+        ImGui::PushStyleColor(ImGuiCol_Button,
+                              isoDepthEnabled ? ImVec4(0.22f, 0.55f, 0.40f, 1.0f)
+                                              : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.28f, 0.68f, 0.50f, 1.0f));
+        if (ImGui::Button(isoDepthEnabled ? "ISO-Opacity Depth  [ON]" : "ISO-Opacity Depth [OFF]",
+                          ImVec2(-1.0f, 0.0f)))
+            isoDepthEnabled = !isoDepthEnabled;
+        ImGui::PopStyleColor(2);
+
+        if (isoDepthEnabled)
+        {
+            ImGui::Spacing();
+            ImGui::Text("ISO Threshold");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##isoThresh", &isoDepthThreshold, 0.0f, 1.0f, "%.2f");
+        }
 
         if (depthVizEnabled || normalVizEnabled || litVizEnabled)
         {

@@ -15,6 +15,7 @@ layout(push_constant) uniform Constants {
     float depthFilterEpsilon;
     float depthVizNear;
     float depthVizFar;
+    uint  isoDepthMode;         // 0 = weighted average depth, 1 = iso-opacity surface depth
 };
 
 layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
@@ -29,7 +30,7 @@ float rawDepth(ivec2 px) {
     if (a.g < MIN_WEIGHT)
         return -1.0;
 
-    float d = a.r / a.g;
+    float d = (isoDepthMode == 1u) ? a.r : (a.r / a.g);
     return (d > 0.0) ? d : -1.0;
 }
 

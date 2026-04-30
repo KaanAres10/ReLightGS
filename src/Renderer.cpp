@@ -37,6 +37,7 @@ void Renderer::initialize()
         createTileBoundaryPipeline();
         createDepthAccumImage();
         createColorAccumImage();
+        createNormalAccumImage();
         createShadowDepthAccumImage();
         createRenderPipeline();
         createDepthVisualizePipeline();
@@ -274,6 +275,7 @@ void Renderer::recreateSwapchain()
 
     createDepthAccumImage();
     createColorAccumImage();
+    createNormalAccumImage();
     recordPreprocessCommandBuffer();
     createRenderPipeline();
     createDepthVisualizePipeline();
@@ -461,6 +463,7 @@ void Renderer::loadScene(const std::string &path)
     createTileBoundaryPipeline();
     createDepthAccumImage();
     createColorAccumImage();
+    createNormalAccumImage();
     createShadowDepthAccumImage();
     createRenderPipeline();
     createDepthVisualizePipeline();
@@ -645,6 +648,8 @@ void Renderer::createRenderPipeline()
                                         depthAccumImage);
     outputSet->bindImageToDescriptorSet(2, vk::DescriptorType::eStorageImage, vk::ShaderStageFlagBits::eCompute,
                                         colorAccumImage);
+    outputSet->bindImageToDescriptorSet(3, vk::DescriptorType::eStorageImage, vk::ShaderStageFlagBits::eCompute,
+                                        normalAccumImage);
     outputSet->build();
     renderPipeline->addDescriptorSet(0, inputSet);
     renderPipeline->addDescriptorSet(1, outputSet);
@@ -769,6 +774,64 @@ void Renderer::createColorAccumImage()
     context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
 }
 
+void Renderer::createNormalAccumImage()
+{
+    auto [width, height] = swapchain->swapchainExtent;
+
+    if (normalAccumAllocation != VK_NULL_HANDLE)
+    {
+        auto rawImage = static_cast<VkImage>(normalAccumImage->image);
+        normalAccumImage.reset();
+        vmaDestroyImage(context->allocator, rawImage, normalAccumAllocation);
+        normalAccumAllocation = VK_NULL_HANDLE;
+    }
+
+    VkImageCreateInfo imageInfo{};
+    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    imageInfo.extent = {width, height, 1};
+    imageInfo.mipLevels = 1;
+    imageInfo.arrayLayers = 1;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.usage = VK_IMAGE_USAGE_STORAGE_BIT;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    VmaAllocationCreateInfo allocInfo{};
+    allocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+
+    VkImage vkImage = VK_NULL_HANDLE;
+    if (vmaCreateImage(context->allocator, &imageInfo, &allocInfo,
+                       &vkImage, &normalAccumAllocation, nullptr) != VK_SUCCESS)
+    {
+        throw std::runtime_error("Failed to create normal accum image");
+    }
+
+    auto imageView = context->device->createImageViewUnique(vk::ImageViewCreateInfo{
+        {}, vk::Image(vkImage), vk::ImageViewType::e2D, vk::Format::eR32G32B32A32Sfloat, {}, {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}});
+
+    normalAccumImage = std::make_shared<Image>(
+        vk::Image(vkImage), std::move(imageView),
+        vk::Format::eR32G32B32A32Sfloat, vk::Extent2D{width, height});
+
+    auto cmd = context->beginOneTimeCommandBuffer();
+    vk::ImageMemoryBarrier barrier{};
+    barrier.oldLayout = vk::ImageLayout::eUndefined;
+    barrier.newLayout = vk::ImageLayout::eGeneral;
+    barrier.image = vk::Image(vkImage);
+    barrier.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    barrier.srcAccessMask = vk::AccessFlagBits::eNoneKHR;
+    barrier.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                         vk::PipelineStageFlagBits::eComputeShader,
+                         {}, nullptr, nullptr, barrier);
+    context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+}
+
 void Renderer::createDepthVisualizePipeline()
 {
     depthVisualizePipeline = std::make_shared<ComputePipeline>(
@@ -819,6 +882,12 @@ void Renderer::createNormalsPipeline()
     }
     normalsOutputSet->build();
     normalsPipeline->addDescriptorSet(2, normalsOutputSet);
+
+    auto normalsAccumSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    normalsAccumSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                              vk::ShaderStageFlagBits::eCompute, normalAccumImage);
+    normalsAccumSet->build();
+    normalsPipeline->addDescriptorSet(3, normalsAccumSet);
 
     normalsPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(NormalsPushConstants));
     normalsPipeline->build();
@@ -873,6 +942,13 @@ void Renderer::createLitPipeline()
     }
     litOutputSet->build();
     litPipeline->addDescriptorSet(5, litOutputSet);
+
+    // set 6: analytic normal accum (mode 3)
+    auto litNormalAccumSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    litNormalAccumSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                               vk::ShaderStageFlagBits::eCompute, normalAccumImage);
+    litNormalAccumSet->build();
+    litPipeline->addDescriptorSet(6, litNormalAccumSet);
 
     litPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(NormalsPushConstants));
     litPipeline->build();
@@ -1740,6 +1816,9 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
     renderConstants.depthVizNear = guiManager.depthVizNear;
     renderConstants.depthVizFar = guiManager.depthVizFar;
     renderConstants.radeDepthMode = guiManager.radeDepthEnabled ? 1u : 0u;
+    renderConstants.isoDepthEnabled = guiManager.isoDepthEnabled ? 1u : 0u;
+    renderConstants.isoDepthThreshold = guiManager.isoDepthThreshold;
+    renderConstants.accumulateNormals = (guiManager.normalEstMode == 3) ? 1u : 0u;
     renderCommandBuffer->pushConstants(renderPipeline->pipelineLayout.get(),
                                        vk::ShaderStageFlagBits::eCompute, 0,
                                        sizeof(RenderPushConstants), &renderConstants);
@@ -1776,9 +1855,20 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         colorBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         colorBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 
+        // normal_accum: write → read (needed for analytic normal mode 3)
+        vk::ImageMemoryBarrier normalBarrier{};
+        normalBarrier.oldLayout = vk::ImageLayout::eGeneral;
+        normalBarrier.newLayout = vk::ImageLayout::eGeneral;
+        normalBarrier.image = normalAccumImage->image;
+        normalBarrier.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+        normalBarrier.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
+        normalBarrier.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+        normalBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        normalBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+
         if (runLitViz)
         {
-            std::array<vk::ImageMemoryBarrier, 2> barriers = {depthBarrier, colorBarrier};
+            std::array<vk::ImageMemoryBarrier, 3> barriers = {depthBarrier, colorBarrier, normalBarrier};
             renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
                                                  vk::PipelineStageFlagBits::eComputeShader,
                                                  vk::DependencyFlagBits::eByRegion,
@@ -1786,10 +1876,11 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         }
         else
         {
+            std::array<vk::ImageMemoryBarrier, 2> barriers = {depthBarrier, normalBarrier};
             renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
                                                  vk::PipelineStageFlagBits::eComputeShader,
                                                  vk::DependencyFlagBits::eByRegion,
-                                                 nullptr, nullptr, depthBarrier);
+                                                 nullptr, nullptr, barriers);
         }
 
         if (runDepthViz)
@@ -1802,7 +1893,8 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
                 guiManager.depthFilterSharpness,
                 guiManager.depthFilterEpsilon,
                 guiManager.depthVizNear,
-                guiManager.depthVizFar};
+                guiManager.depthVizFar,
+                guiManager.isoDepthEnabled ? 1u : 0u};
             renderCommandBuffer->pushConstants(depthVisualizePipeline->pipelineLayout.get(),
                                                vk::ShaderStageFlagBits::eCompute, 0,
                                                sizeof(DepthVisualizePushConstants), &dpc);
@@ -1811,12 +1903,13 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         else if (runLitViz)
         {
             litPipeline->bind(renderCommandBuffer, 0,
-                              std::vector<uint32_t>{0, 0, 0, 0, 0, currentImageIndex});
+                              std::vector<uint32_t>{0, 0, 0, 0, 0, currentImageIndex, 0});
             NormalsPushConstants npc{
                 static_cast<uint32_t>(guiManager.normalEstMode),
                 static_cast<uint32_t>(guiManager.depthFilterMode),
                 guiManager.depthFilterSharpness,
-                guiManager.depthFilterEpsilon};
+                guiManager.depthFilterEpsilon,
+                guiManager.isoDepthEnabled ? 1u : 0u};
             renderCommandBuffer->pushConstants(litPipeline->pipelineLayout.get(),
                                                vk::ShaderStageFlagBits::eCompute, 0,
                                                sizeof(NormalsPushConstants), &npc);
@@ -1824,12 +1917,13 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         }
         else if (runNormalViz)
         {
-            normalsPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0, currentImageIndex});
+            normalsPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0, currentImageIndex, 0});
             NormalsPushConstants npc{
                 static_cast<uint32_t>(guiManager.normalEstMode),
                 static_cast<uint32_t>(guiManager.depthFilterMode),
                 guiManager.depthFilterSharpness,
-                guiManager.depthFilterEpsilon};
+                guiManager.depthFilterEpsilon,
+                guiManager.isoDepthEnabled ? 1u : 0u};
             renderCommandBuffer->pushConstants(normalsPipeline->pipelineLayout.get(),
                                                vk::ShaderStageFlagBits::eCompute, 0,
                                                sizeof(NormalsPushConstants), &npc);
@@ -1945,6 +2039,13 @@ Renderer::~Renderer()
         colorAccumImage.reset();
         vmaDestroyImage(context->allocator, rawImage, colorAccumAllocation);
         colorAccumAllocation = VK_NULL_HANDLE;
+    }
+    if (normalAccumAllocation != VK_NULL_HANDLE)
+    {
+        auto rawImage = static_cast<VkImage>(normalAccumImage->image);
+        normalAccumImage.reset();
+        vmaDestroyImage(context->allocator, rawImage, normalAccumAllocation);
+        normalAccumAllocation = VK_NULL_HANDLE;
     }
     if (shadowDepthAccumAllocation != VK_NULL_HANDLE)
     {

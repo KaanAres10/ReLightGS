@@ -25,7 +25,6 @@ Optional flags:
 
 Class IDs (written into mask_*.bin, read by C++ AutoLabeler):
     0  = unlabelled (no Gaussian override)
-    1  = floor / wall / ceiling
     2  = wood / fabric
     3  = table / chair / plastic
     4  = metal
@@ -65,7 +64,7 @@ if str(GSAM2_ROOT / "grounding_dino") not in sys.path:
 
 # Each term fed to GroundingDINO as a "." separated prompt.
 TEXT_PROMPT = (
-    "floor . wall . ceiling . wood . fabric . sofa . table . chair . plastic . "
+    "wood . fabric . sofa . table . chair . plastic . "
     "metal . steel . iron . glass . window . mirror . "
     "stone . concrete . tile . plant . tree . background . "
     "lego . brick . toy"
@@ -73,7 +72,6 @@ TEXT_PROMPT = (
 
 # Map GDINO-returned phrase (lower-case, stripped) → our class ID.
 LABEL_TO_ID: dict[str, int] = {
-    "floor": 1,    "wall": 1,     "ceiling": 1,
     "wood": 2,     "fabric": 2,   "sofa": 2,
     "table": 3,    "chair": 3,    "plastic": 3,
     "metal": 4,    "steel": 4,    "iron": 4,
@@ -86,7 +84,6 @@ LABEL_TO_ID: dict[str, int] = {
 
 LABEL_CLASSES = {
     0: "unlabelled",
-    1: "floor_wall_ceiling",
     2: "wood_fabric",
     3: "table_chair_plastic",
     4: "metal",
@@ -141,7 +138,6 @@ def save_mask_bin(path: str, mask: np.ndarray) -> None:
 # Matches the palette in lit.comp switch(classId).
 _LABEL_PALETTE: dict[int, tuple[int, int, int]] = {
     0:   (128, 128, 128),  # unlabelled  - grey
-    1:   (204, 179, 128),  # floor/wall  - tan
     2:   (153,  89,  38),  # wood/fabric - brown
     3:   ( 77, 153, 230),  # table/chair - blue
     4:   (191, 191, 204),  # metal       - silver

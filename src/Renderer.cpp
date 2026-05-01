@@ -2770,14 +2770,18 @@ void Renderer::runAutoLabeling()
         const size_t stride = sizeof(GSScene::Vertex);
         size_t count = bytes.size() / stride;
         std::vector<glm::vec3> positions(count);
+        std::vector<float> scales(count);
         for (size_t i = 0; i < count; i++)
         {
             const auto *v = reinterpret_cast<const GSScene::Vertex *>(bytes.data() + i * stride);
             positions[i] = glm::vec3(v->position);
+            scales[i] = std::max({std::exp(v->scale_opacity.x),
+                                  std::exp(v->scale_opacity.y),
+                                  std::exp(v->scale_opacity.z)});
         }
-        float diagLen = glm::length(scene->getBoundsMax() - scene->getBoundsMin());
-        float smoothRadius = std::max(diagLen * 0.015f, 0.001f);
-        spdlog::info("AutoLabeler: 3D smoothing radius={:.4f}, passes=2", smoothRadius);
+        std::nth_element(scales.begin(), scales.begin() + count / 2, scales.end());
+        float smoothRadius = std::max(scales[count / 2] / 2.0f, 0.001f);
+        spdlog::info("AutoLabeler: 3D smoothing radius={:.4f} (2x median Gaussian scale), passes=2", smoothRadius);
         AutoLabeler::smoothLabels(positions, labeled, smoothRadius, 2);
     }
 

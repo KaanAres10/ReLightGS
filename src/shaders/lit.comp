@@ -292,7 +292,6 @@ void main() {
         uint classId = uint(matAccum.b + 0.5);
         vec3 labelColor;
         switch (classId) {
-            case 1u:   labelColor = vec3(0.80, 0.70, 0.50); break; // floor/wall/ceiling - tan
             case 2u:   labelColor = vec3(0.60, 0.35, 0.15); break; // wood/fabric - brown
             case 3u:   labelColor = vec3(0.30, 0.60, 0.90); break; // table/chair/plastic - blue
             case 4u:   labelColor = vec3(0.75, 0.75, 0.80); break; // metal - silver

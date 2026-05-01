@@ -18,6 +18,8 @@
 #include <cmath>
 #include <array>
 #include <cctype>
+#include <initializer_list>
+#include <string_view>
 
 #include "vulkan/Utils.h"
 #include "imgui.h"
@@ -27,76 +29,214 @@
 
 namespace
 {
-struct SceneViewPreset
-{
-    const char *filename;
-    glm::vec3 scenePosition;
-    glm::vec3 sceneRotationDeg;
-    glm::vec3 cameraPosition;
-    glm::vec3 cameraRotationDeg;
-};
+    struct SceneViewPreset
+    {
+        const char *filename;
+        glm::vec3 scenePosition;
+        glm::vec3 sceneRotationDeg;
+        glm::vec3 cameraPosition;
+        glm::vec3 cameraRotationDeg;
+    };
 
-std::string lowercaseFilename(const std::string &path)
-{
-    std::string name = std::filesystem::path(path).filename().string();
-    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
-    return name;
-}
+    std::string lowercaseFilename(const std::string &path)
+    {
+        std::string name = std::filesystem::path(path).filename().string();
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c)
+                       { return static_cast<char>(std::tolower(c)); });
+        return name;
+    }
 
-const SceneViewPreset *findSceneViewPreset(const std::string &path)
-{
-    static const std::array<SceneViewPreset, 11> presets = {{
-        {"truck.ply",
-         {-5.69f, 0.00f, 1.44f}, {-8.5f, -77.0f, -180.0f},
-         {-5.73f, 0.80f, -2.73f}, {161.0f, -9.9f, 180.0f}},
-        {"garden.ply",
-         {0.03f, 0.00f, -1.78f}, {150.0f, -0.0f, 0.0f},
-         {-0.54f, 0.92f, 2.09f}, {-28.4f, -9.3f, 0.0f}},
-        {"chair.ply",
-         {0.02f, 0.00f, -0.05f}, {-90.0f, 90.0f, -0.0f},
-         {3.36f, 1.17f, -0.05f}, {166.4f, 89.3f, 180.0f}},
-        {"kitchen.ply",
-         {0.00f, 0.00f, 0.00f}, {-36.5f, -0.0f, -180.0f},
-         {0.58f, 0.43f, -4.11f}, {149.5f, 13.5f, -180.0f}},
-        {"bike.ply",
-         {0.00f, 0.00f, 0.00f}, {-20.0f, 33.5f, 168.0f},
-         {3.43f, 0.46f, 0.34f}, {-13.2f, 86.9f, -0.0f}},
-        {"lego.ply",
-         {0.01f, -0.02f, -0.17f}, {-90.0f, -0.0f, 0.0f},
-         {3.25f, 1.25f, -0.32f}, {166.4f, 89.3f, -180.0f}},
-        {"train.ply",
-         {0.00f, 0.00f, 0.00f}, {-180.0f, 40.0f, 0.0f},
-         {2.62f, 0.62f, -1.48f}, {166.0f, 63.6f, -180.0f}},
-        {"arcviz_room.ply",
-         {0.00f, 0.00f, 0.00f}, {177.0f, -90.0f, 0.0f},
-         {0.85f, 0.36f, -0.47f}, {159.6f, 67.8f, 180.0f}},
-        {"drums.ply",
-         {-0.05f, 0.04f, -0.18f}, {90.0f, -90.0f, -180.0f},
-         {1.96f, 2.53f, 0.06f}, {-47.1f, 84.2f, 0.0f}},
-        {"materials.ply",
-         {0.05f, -0.09f, 0.00f}, {-90.0f, 90.0f, 0.0f},
-         {3.29f, 1.12f, 0.01f}, {166.4f, 89.3f, 180.0f}},
-        {"drjohnson.ply",
-         {0.41f, 0.00f, 0.00f}, {90.0f, -0.0f, 67.0f},
-         {-0.52f, 0.67f, -0.20f}, {177.6f, -88.3f, 180.0f}},
-    }};
+    const SceneViewPreset *findSceneViewPreset(const std::string &path)
+    {
+        static const std::array<SceneViewPreset, 11> presets = {{
+            {"truck.ply",
+             {-5.69f, 0.00f, 1.44f},
+             {-8.5f, -77.0f, -180.0f},
+             {-5.73f, 0.80f, -2.73f},
+             {161.0f, -9.9f, 180.0f}},
+            {"garden.ply",
+             {0.03f, 0.00f, -1.78f},
+             {150.0f, -0.0f, 0.0f},
+             {-0.54f, 0.92f, 2.09f},
+             {-28.4f, -9.3f, 0.0f}},
+            {"chair.ply",
+             {0.02f, 0.00f, -0.05f},
+             {-90.0f, 90.0f, -0.0f},
+             {3.36f, 1.17f, -0.05f},
+             {166.4f, 89.3f, 180.0f}},
+            {"kitchen.ply",
+             {0.00f, 0.00f, 0.00f},
+             {-36.5f, -0.0f, -180.0f},
+             {0.58f, 0.43f, -4.11f},
+             {149.5f, 13.5f, -180.0f}},
+            {"bike.ply",
+             {0.00f, 0.00f, 0.00f},
+             {-20.0f, 33.5f, 168.0f},
+             {3.43f, 0.46f, 0.34f},
+             {-13.2f, 86.9f, -0.0f}},
+            {"lego.ply",
+             {0.01f, -0.02f, -0.17f},
+             {-90.0f, -0.0f, 0.0f},
+             {3.25f, 1.25f, -0.32f},
+             {166.4f, 89.3f, -180.0f}},
+            {"train.ply",
+             {0.00f, 0.00f, 0.00f},
+             {-180.0f, 40.0f, 0.0f},
+             {2.62f, 0.62f, -1.48f},
+             {166.0f, 63.6f, -180.0f}},
+            {"arcviz_room.ply",
+             {0.00f, 0.00f, 0.00f},
+             {177.0f, -90.0f, 0.0f},
+             {0.85f, 0.36f, -0.47f},
+             {159.6f, 67.8f, 180.0f}},
+            {"drums.ply",
+             {-0.05f, 0.04f, -0.18f},
+             {90.0f, -90.0f, -180.0f},
+             {1.96f, 2.53f, 0.06f},
+             {-47.1f, 84.2f, 0.0f}},
+            {"materials.ply",
+             {0.05f, -0.09f, 0.00f},
+             {-90.0f, 90.0f, 0.0f},
+             {3.29f, 1.12f, 0.01f},
+             {166.4f, 89.3f, 180.0f}},
+            {"drjohnson.ply",
+             {0.41f, 0.00f, 0.00f},
+             {90.0f, -0.0f, 67.0f},
+             {-0.52f, 0.67f, -0.20f},
+             {177.6f, -88.3f, 180.0f}},
+        }};
 
-    const std::string filename = lowercaseFilename(path);
-    auto it = std::find_if(presets.begin(), presets.end(), [&](const SceneViewPreset &preset) {
-        return filename == preset.filename;
-    });
-    return it != presets.end() ? &*it : nullptr;
-}
+        const std::string filename = lowercaseFilename(path);
+        auto it = std::find_if(presets.begin(), presets.end(), [&](const SceneViewPreset &preset)
+                               { return filename == preset.filename; });
+        return it != presets.end() ? &*it : nullptr;
+    }
 
-void setSceneMatrixFromComponents(float *sceneMatrix, glm::vec3 position, glm::vec3 rotationDeg)
-{
-    float t[3] = {position.x, position.y, position.z};
-    float r[3] = {rotationDeg.x, rotationDeg.y, rotationDeg.z};
-    float s[3] = {1.0f, 1.0f, 1.0f};
-    ImGuizmo::RecomposeMatrixFromComponents(t, r, s, sceneMatrix);
-}
+    void setSceneMatrixFromComponents(float *sceneMatrix, glm::vec3 position, glm::vec3 rotationDeg)
+    {
+        float t[3] = {position.x, position.y, position.z};
+        float r[3] = {rotationDeg.x, rotationDeg.y, rotationDeg.z};
+        float s[3] = {1.0f, 1.0f, 1.0f};
+        ImGuizmo::RecomposeMatrixFromComponents(t, r, s, sceneMatrix);
+    }
+
+    glm::mat4 makeSceneMatrixFromComponents(glm::vec3 position, glm::vec3 rotationDeg)
+    {
+        float sceneMatrix[16];
+        setSceneMatrixFromComponents(sceneMatrix, position, rotationDeg);
+        return glm::make_mat4(sceneMatrix);
+    }
+
+    glm::vec3 lookAtUp(glm::vec3 position, glm::vec3 target)
+    {
+        const glm::vec3 forward = glm::normalize(target - position);
+        const glm::vec3 worldUp(0.0f, 1.0f, 0.0f);
+        return std::abs(glm::dot(forward, worldUp)) > 0.98f
+                   ? glm::vec3(0.0f, 0.0f, -1.0f)
+                   : worldUp;
+    }
+
+    AutoLabeler::LabelCamera makeLabelCamera(glm::vec3 position, glm::vec3 target, float fovDeg,
+                                             float nearPlane, float farPlane)
+    {
+        AutoLabeler::LabelCamera cam;
+        cam.position = position;
+        cam.target = target;
+        cam.fov = fovDeg;
+        cam.view = glm::lookAt(cam.position, cam.target, lookAtUp(cam.position, cam.target));
+        cam.proj = glm::perspective(glm::radians(fovDeg), 1.0f, nearPlane, farPlane);
+        cam.proj[1][1] *= -1.0f;
+        return cam;
+    }
+
+    AutoLabeler::LabelCamera makeLabelCameraFromPreset(const SceneViewPreset &preset, float fovDeg,
+                                                       float nearPlane, float farPlane)
+    {
+        const glm::quat rotation = glm::normalize(glm::quat(glm::radians(preset.cameraRotationDeg)));
+        const float targetDistance = std::max(glm::length(preset.cameraPosition), 0.5f);
+        const glm::vec3 target = preset.cameraPosition +
+                                 glm::mat3_cast(rotation) * glm::vec3(0.0f, 0.0f, -targetDistance);
+        return makeLabelCamera(preset.cameraPosition, target, fovDeg, nearPlane, farPlane);
+    }
+
+    std::vector<AutoLabeler::LabelCamera> generatePresetRelativeViews(const SceneViewPreset &preset,
+                                                                      float fovDeg,
+                                                                      float nearPlane,
+                                                                      float farPlane)
+    {
+        std::vector<AutoLabeler::LabelCamera> cameras;
+        cameras.reserve(32);
+
+        const AutoLabeler::LabelCamera baseCamera = makeLabelCameraFromPreset(preset, fovDeg, nearPlane, farPlane);
+        const glm::vec3 target = baseCamera.target;
+        const glm::vec3 baseOffset = baseCamera.position - target;
+        const glm::vec3 worldUp(0.0f, 1.0f, 0.0f);
+
+        auto addOrbitView = [&](float yawDeg, float pitchDeg)
+        {
+            glm::vec3 offset = glm::vec3(
+                glm::rotate(glm::mat4(1.0f), glm::radians(yawDeg), worldUp) * glm::vec4(baseOffset, 0.0f));
+
+            const glm::vec3 forward = glm::normalize(-offset);
+            glm::vec3 right = glm::cross(forward, worldUp);
+            if (glm::dot(right, right) < 1e-6f)
+            {
+                right = glm::vec3(1.0f, 0.0f, 0.0f);
+            }
+            else
+            {
+                right = glm::normalize(right);
+            }
+
+            offset = glm::vec3(
+                glm::rotate(glm::mat4(1.0f), glm::radians(pitchDeg), right) * glm::vec4(offset, 0.0f));
+            cameras.push_back(makeLabelCamera(target + offset, target, fovDeg, nearPlane, farPlane));
+        };
+
+        addOrbitView(0.0f, 0.0f);
+
+        static constexpr std::array<float, 8> yawOffsets = {
+            0.0f, 45.0f, 90.0f, 135.0f, 180.0f, -135.0f, -90.0f, -45.0f};
+        static constexpr std::array<float, 3> pitchOffsets = {0.0f, 30.0f, -30.0f};
+
+        for (float pitchDeg : pitchOffsets)
+        {
+            for (float yawDeg : yawOffsets)
+            {
+                if (yawDeg == 0.0f && pitchDeg == 0.0f)
+                {
+                    continue;
+                }
+                addOrbitView(yawDeg, pitchDeg);
+            }
+        }
+
+        return cameras;
+    }
+
+    void removeGeneratedAutoLabelFiles(const std::filesystem::path &dir, std::initializer_list<std::string_view> prefixes)
+    {
+        if (!std::filesystem::exists(dir))
+        {
+            return;
+        }
+
+        for (const auto &entry : std::filesystem::directory_iterator(dir))
+        {
+            if (!entry.is_regular_file())
+            {
+                continue;
+            }
+
+            const std::string filename = entry.path().filename().string();
+            const bool generatedFile = std::any_of(prefixes.begin(), prefixes.end(), [&](std::string_view prefix)
+                                                   { return filename.rfind(prefix, 0) == 0; });
+            if (generatedFile)
+            {
+                std::filesystem::remove(entry.path());
+            }
+        }
+    }
 }
 
 void Renderer::initialize()
@@ -969,13 +1109,13 @@ void Renderer::createNormalAccumImage()
 // ── helpers shared by propertyAccumImage, gaussianIdImage, labelScratchImage ──
 
 static void createSimpleAccumImage(
-    std::shared_ptr<VulkanContext>& context,
+    std::shared_ptr<VulkanContext> &context,
     uint32_t width, uint32_t height,
     VkFormat format,
     VkImageUsageFlags usage,
-    std::shared_ptr<Image>& outImage,
-    VmaAllocation& outAlloc,
-    const char* debugName)
+    std::shared_ptr<Image> &outImage,
+    VmaAllocation &outAlloc,
+    const char *debugName)
 {
     if (outAlloc != VK_NULL_HANDLE)
     {
@@ -986,16 +1126,16 @@ static void createSimpleAccumImage(
     }
 
     VkImageCreateInfo info{};
-    info.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    info.imageType     = VK_IMAGE_TYPE_2D;
-    info.format        = format;
-    info.extent        = {width, height, 1};
-    info.mipLevels     = 1;
-    info.arrayLayers   = 1;
-    info.samples       = VK_SAMPLE_COUNT_1_BIT;
-    info.tiling        = VK_IMAGE_TILING_OPTIMAL;
-    info.usage         = usage;
-    info.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    info.imageType = VK_IMAGE_TYPE_2D;
+    info.format = format;
+    info.extent = {width, height, 1};
+    info.mipLevels = 1;
+    info.arrayLayers = 1;
+    info.samples = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    info.usage = usage;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
     VmaAllocationCreateInfo allocInfo{};
@@ -1007,20 +1147,19 @@ static void createSimpleAccumImage(
 
     vk::Format vkFmt = static_cast<vk::Format>(format);
     auto imageView = context->device->createImageViewUnique(vk::ImageViewCreateInfo{
-        {}, vk::Image(vkImage), vk::ImageViewType::e2D, vkFmt, {},
-        {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}});
+        {}, vk::Image(vkImage), vk::ImageViewType::e2D, vkFmt, {}, {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}});
 
     outImage = std::make_shared<Image>(vk::Image(vkImage), std::move(imageView),
                                        vkFmt, vk::Extent2D{width, height});
 
     auto cmd = context->beginOneTimeCommandBuffer();
     vk::ImageMemoryBarrier barrier{};
-    barrier.oldLayout           = vk::ImageLayout::eUndefined;
-    barrier.newLayout           = vk::ImageLayout::eGeneral;
-    barrier.image               = vk::Image(vkImage);
-    barrier.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-    barrier.srcAccessMask       = vk::AccessFlagBits::eNoneKHR;
-    barrier.dstAccessMask       = vk::AccessFlagBits::eShaderWrite;
+    barrier.oldLayout = vk::ImageLayout::eUndefined;
+    barrier.newLayout = vk::ImageLayout::eGeneral;
+    barrier.image = vk::Image(vkImage);
+    barrier.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    barrier.srcAccessMask = vk::AccessFlagBits::eNoneKHR;
+    barrier.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
     barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
@@ -1033,27 +1172,27 @@ void Renderer::createPropertyAccumImage()
 {
     auto [w, h] = swapchain->swapchainExtent;
     createSimpleAccumImage(context, w, h,
-        VK_FORMAT_R32G32B32A32_SFLOAT,
-        VK_IMAGE_USAGE_STORAGE_BIT,
-        propertyAccumImage, propertyAccumAllocation, "property accum image");
+                           VK_FORMAT_R32G32B32A32_SFLOAT,
+                           VK_IMAGE_USAGE_STORAGE_BIT,
+                           propertyAccumImage, propertyAccumAllocation, "property accum image");
 }
 
 void Renderer::createGaussianIdImage()
 {
     auto [w, h] = swapchain->swapchainExtent;
     createSimpleAccumImage(context, w, h,
-        VK_FORMAT_R32_UINT,
-        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-        gaussianIdImage, gaussianIdAllocation, "gaussian id image");
+                           VK_FORMAT_R32_UINT,
+                           VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                           gaussianIdImage, gaussianIdAllocation, "gaussian id image");
 }
 
 void Renderer::createLabelScratchImage()
 {
     auto [w, h] = swapchain->swapchainExtent;
     createSimpleAccumImage(context, w, h,
-        VK_FORMAT_R32G32B32A32_SFLOAT,
-        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-        labelScratchImage, labelScratchAllocation, "label scratch image");
+                           VK_FORMAT_R32G32B32A32_SFLOAT,
+                           VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                           labelScratchImage, labelScratchAllocation, "label scratch image");
 }
 
 void Renderer::createGaussianMaterialBuffer()
@@ -1071,8 +1210,8 @@ void Renderer::createGaussianMaterialBuffer()
             for (uint32_t i = 0; i < n; i++)
             {
                 gaussianMaterials[i].segmentId = cached[i].segmentId;
-                gaussianMaterials[i].diffuse   = cached[i].diffuse;
-                gaussianMaterials[i].specular  = cached[i].specular;
+                gaussianMaterials[i].diffuse = cached[i].diffuse;
+                gaussianMaterials[i].specular = cached[i].specular;
             }
         }
         else
@@ -1206,7 +1345,7 @@ void Renderer::createLitPipeline()
     // set 6: analytic normal accum (mode 3)
     auto litNormalAccumSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
     litNormalAccumSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
-                                               vk::ShaderStageFlagBits::eCompute, normalAccumImage);
+                                                vk::ShaderStageFlagBits::eCompute, normalAccumImage);
     litNormalAccumSet->build();
     litPipeline->addDescriptorSet(6, litNormalAccumSet);
 
@@ -2193,7 +2332,7 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
                 guiManager.depthFilterSharpness,
                 guiManager.depthFilterEpsilon,
                 guiManager.isoDepthEnabled ? 1u : 0u,
-                guiManager.showLabels      ? 1u : 0u};
+                guiManager.showLabels ? 1u : 0u};
             renderCommandBuffer->pushConstants(litPipeline->pipelineLayout.get(),
                                                vk::ShaderStageFlagBits::eCompute, 0,
                                                sizeof(NormalsPushConstants), &npc);
@@ -2277,8 +2416,8 @@ void Renderer::updateUniforms()
     auto rotation = glm::mat4_cast(camera.rotation);
     auto translation = glm::translate(glm::mat4(1.0f), camera.position);
     auto camView = (guiManager.cameraMode == 0)
-        ? glm::lookAt(camera.position, orbitTarget, glm::vec3(0.0f, 1.0f, 0.0f))
-        : glm::inverse(translation * rotation);
+                       ? glm::lookAt(camera.position, orbitTarget, glm::vec3(0.0f, 1.0f, 0.0f))
+                       : glm::inverse(translation * rotation);
     auto view = camView * modelMat;
 
     float tan_fovx = std::tan(glm::radians(camera.fov) / 2.0);
@@ -2313,7 +2452,7 @@ void Renderer::recordLabelRenderCommandBuffer(uint32_t numInstances)
 {
     auto [width, height] = swapchain->swapchainExtent;
     const auto numGroups = (scene->getNumVertices() + 255) / 256;
-    const auto iters     = static_cast<uint32_t>(
+    const auto iters = static_cast<uint32_t>(
         std::ceil(std::log2(static_cast<float>(scene->getNumVertices()))));
 
     labelRenderCommandBuffer->reset({});
@@ -2323,7 +2462,8 @@ void Renderer::recordLabelRenderCommandBuffer(uint32_t numInstances)
     {
         vk::ImageSubresourceRange fullRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
 
-        auto makeClearBarrier = [](vk::Image img, vk::AccessFlags src) {
+        auto makeClearBarrier = [](vk::Image img, vk::AccessFlags src)
+        {
             vk::ImageMemoryBarrier b{};
             b.oldLayout = b.newLayout = vk::ImageLayout::eGeneral;
             b.image = img;
@@ -2333,7 +2473,8 @@ void Renderer::recordLabelRenderCommandBuffer(uint32_t numInstances)
             b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             return b;
         };
-        auto makeRenderBarrier = [](vk::Image img) {
+        auto makeRenderBarrier = [](vk::Image img)
+        {
             vk::ImageMemoryBarrier b{};
             b.oldLayout = b.newLayout = vk::ImageLayout::eGeneral;
             b.image = img;
@@ -2346,16 +2487,16 @@ void Renderer::recordLabelRenderCommandBuffer(uint32_t numInstances)
 
         std::array<vk::ImageMemoryBarrier, 2> toClear = {
             makeClearBarrier(labelScratchImage->image,
-                vk::AccessFlagBits::eTransferRead | vk::AccessFlagBits::eShaderWrite),
+                             vk::AccessFlagBits::eTransferRead | vk::AccessFlagBits::eShaderWrite),
             makeClearBarrier(gaussianIdImage->image,
-                vk::AccessFlagBits::eTransferRead | vk::AccessFlagBits::eShaderWrite),
+                             vk::AccessFlagBits::eTransferRead | vk::AccessFlagBits::eShaderWrite),
         };
         labelRenderCommandBuffer->pipelineBarrier(
             vk::PipelineStageFlagBits::eComputeShader | vk::PipelineStageFlagBits::eTransfer,
             vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, toClear);
 
-        vk::ClearColorValue clearBlack{std::array<float,4>{0.0f, 0.0f, 0.0f, 0.0f}};
-        vk::ClearColorValue clearId{std::array<uint32_t,4>{0xFFFFFFFFu, 0u, 0u, 0u}};
+        vk::ClearColorValue clearBlack{std::array<float, 4>{0.0f, 0.0f, 0.0f, 0.0f}};
+        vk::ClearColorValue clearId{std::array<uint32_t, 4>{0xFFFFFFFFu, 0u, 0u, 0u}};
         labelRenderCommandBuffer->clearColorImage(
             labelScratchImage->image, vk::ImageLayout::eGeneral, clearBlack, fullRange);
         labelRenderCommandBuffer->clearColorImage(
@@ -2376,36 +2517,41 @@ void Renderer::recordLabelRenderCommandBuffer(uint32_t numInstances)
     const uint32_t tileX = (width + TILE_WIDTH - 1) / TILE_WIDTH;
     preprocessSortPipeline->bind(labelRenderCommandBuffer, 0, iters % 2 == 0 ? 0 : 1);
     labelRenderCommandBuffer->pushConstants(preprocessSortPipeline->pipelineLayout.get(),
-        vk::ShaderStageFlagBits::eCompute, 0, sizeof(uint32_t), &tileX);
+                                            vk::ShaderStageFlagBits::eCompute, 0, sizeof(uint32_t), &tileX);
     labelRenderCommandBuffer->dispatch(numGroups, 1, 1);
     sortKBufferEven->computeWriteReadBarrier(labelRenderCommandBuffer.get());
 
     // radix sort (8 passes, 64-bit keys → result always in even buffers)
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 8; i++)
+    {
         sortHistPipeline->bind(labelRenderCommandBuffer, 0, i % 2 == 0 ? 0 : 1);
         auto invSize = (numInstances + numRadixSortBlocksPerWorkgroup - 1) / numRadixSortBlocksPerWorkgroup;
         invSize = (invSize + 255) / 256;
-        if (invSize == 0) invSize = 1;
+        if (invSize == 0)
+            invSize = 1;
 
         RadixSortPushConstants rpc{};
-        rpc.g_num_elements             = numInstances;
+        rpc.g_num_elements = numInstances;
         rpc.g_num_blocks_per_workgroup = numRadixSortBlocksPerWorkgroup;
-        rpc.g_shift                    = static_cast<uint32_t>(i) * 8;
-        rpc.g_num_workgroups           = invSize;
+        rpc.g_shift = static_cast<uint32_t>(i) * 8;
+        rpc.g_num_workgroups = invSize;
         labelRenderCommandBuffer->pushConstants(sortHistPipeline->pipelineLayout.get(),
-            vk::ShaderStageFlagBits::eCompute, 0, sizeof(RadixSortPushConstants), &rpc);
+                                                vk::ShaderStageFlagBits::eCompute, 0, sizeof(RadixSortPushConstants), &rpc);
         labelRenderCommandBuffer->dispatch(invSize, 1, 1);
         sortHistBuffer->computeWriteReadBarrier(labelRenderCommandBuffer.get());
 
         sortPipeline->bind(labelRenderCommandBuffer, 0, i % 2 == 0 ? 0 : 1);
         labelRenderCommandBuffer->pushConstants(sortPipeline->pipelineLayout.get(),
-            vk::ShaderStageFlagBits::eCompute, 0, sizeof(RadixSortPushConstants), &rpc);
+                                                vk::ShaderStageFlagBits::eCompute, 0, sizeof(RadixSortPushConstants), &rpc);
         labelRenderCommandBuffer->dispatch(invSize, 1, 1);
 
-        if (i % 2 == 0) {
+        if (i % 2 == 0)
+        {
             sortKBufferOdd->computeWriteReadBarrier(labelRenderCommandBuffer.get());
             sortVBufferOdd->computeWriteReadBarrier(labelRenderCommandBuffer.get());
-        } else {
+        }
+        else
+        {
             sortKBufferEven->computeWriteReadBarrier(labelRenderCommandBuffer.get());
             sortVBufferEven->computeWriteReadBarrier(labelRenderCommandBuffer.get());
         }
@@ -2420,7 +2566,7 @@ void Renderer::recordLabelRenderCommandBuffer(uint32_t numInstances)
                vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader);
     tileBoundaryPipeline->bind(labelRenderCommandBuffer, 0, 0);
     labelRenderCommandBuffer->pushConstants(tileBoundaryPipeline->pipelineLayout.get(),
-        vk::ShaderStageFlagBits::eCompute, 0, sizeof(uint32_t), &numInstances);
+                                            vk::ShaderStageFlagBits::eCompute, 0, sizeof(uint32_t), &numInstances);
     labelRenderCommandBuffer->dispatch((numInstances + 255) / 256, 1, 1);
     tileBoundaryBuffer->computeWriteReadBarrier(labelRenderCommandBuffer.get());
 
@@ -2428,40 +2574,40 @@ void Renderer::recordLabelRenderCommandBuffer(uint32_t numInstances)
     renderPipeline->bind(labelRenderCommandBuffer, 0, std::vector<uint32_t>{0, 0, 0});
     auto rawSet = labelOutputSet->getDescriptorSet(0, 0);
     labelRenderCommandBuffer->bindDescriptorSets(vk::PipelineBindPoint::eCompute,
-        renderPipeline->pipelineLayout.get(), 1, rawSet, {});
+                                                 renderPipeline->pipelineLayout.get(), 1, rawSet, {});
 
     RenderPushConstants rpc{};
-    rpc.width             = width;
-    rpc.height            = height;
-    rpc.depthVizEnabled   = 0;
-    rpc.depthVizNear      = 0.1f;
-    rpc.depthVizFar       = 1000.0f;
-    rpc.radeDepthMode     = 0;
-    rpc.isoDepthEnabled   = 0;
+    rpc.width = width;
+    rpc.height = height;
+    rpc.depthVizEnabled = 0;
+    rpc.depthVizNear = 0.1f;
+    rpc.depthVizFar = 1000.0f;
+    rpc.radeDepthMode = 0;
+    rpc.isoDepthEnabled = 0;
     rpc.isoDepthThreshold = 0.7f;
     rpc.accumulateNormals = 0;
     labelRenderCommandBuffer->pushConstants(renderPipeline->pipelineLayout.get(),
-        vk::ShaderStageFlagBits::eCompute, 0, sizeof(RenderPushConstants), &rpc);
+                                            vk::ShaderStageFlagBits::eCompute, 0, sizeof(RenderPushConstants), &rpc);
     labelRenderCommandBuffer->dispatch((width + TILE_WIDTH - 1) / TILE_WIDTH,
-                                      (height + TILE_HEIGHT - 1) / TILE_HEIGHT, 1);
+                                       (height + TILE_HEIGHT - 1) / TILE_HEIGHT, 1);
 
     // Transition both output images from shader-write to transfer-read
-    auto makeBarrier = [](vk::Image img) {
+    auto makeBarrier = [](vk::Image img)
+    {
         vk::ImageMemoryBarrier b{};
-        b.oldLayout           = vk::ImageLayout::eGeneral;
-        b.newLayout           = vk::ImageLayout::eGeneral;
-        b.image               = img;
-        b.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-        b.srcAccessMask       = vk::AccessFlagBits::eShaderWrite;
-        b.dstAccessMask       = vk::AccessFlagBits::eTransferRead;
+        b.oldLayout = vk::ImageLayout::eGeneral;
+        b.newLayout = vk::ImageLayout::eGeneral;
+        b.image = img;
+        b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+        b.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
+        b.dstAccessMask = vk::AccessFlagBits::eTransferRead;
         b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         return b;
     };
     std::array<vk::ImageMemoryBarrier, 2> readBarriers = {
         makeBarrier(labelScratchImage->image),
-        makeBarrier(gaussianIdImage->image)
-    };
+        makeBarrier(gaussianIdImage->image)};
     labelRenderCommandBuffer->pipelineBarrier(
         vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer,
         {}, nullptr, nullptr, readBarriers);
@@ -2474,45 +2620,64 @@ void Renderer::runAutoLabeling()
     spdlog::info("AutoLabeler: starting");
 
     auto [renderW, renderH] = swapchain->swapchainExtent;
-    glm::mat4 modelMat  = glm::make_mat4(guiManager.sceneMatrix);
-    glm::mat4 modelInv  = glm::inverse(modelMat);
-    glm::vec3 modelCenter = scene->getCenter();
-    glm::vec3 worldCenter = glm::vec3(modelMat * glm::vec4(modelCenter, 1.0f));
-    float radius = glm::length(scene->getBoundsMax() - scene->getBoundsMin()) * 1.0f;
-    radius = std::max(radius, 0.5f);
-
+    const SceneViewPreset *preset = findSceneViewPreset(configuration.scene);
     const float fov = 60.0f;
-    auto cameras = autoLabeler.generateViews(worldCenter, radius, fov, 0.01f, 5000.0f);
+    constexpr float labelNearPlane = 0.01f;
+    constexpr float labelFarPlane = 5000.0f;
+
+    glm::mat4 modelMat = preset
+                             ? makeSceneMatrixFromComponents(preset->scenePosition, preset->sceneRotationDeg)
+                             : glm::make_mat4(guiManager.sceneMatrix);
+    glm::mat4 modelInv = glm::inverse(modelMat);
+
+    std::vector<AutoLabeler::LabelCamera> cameras;
+    if (preset)
+    {
+        cameras = generatePresetRelativeViews(*preset, fov, labelNearPlane, labelFarPlane);
+        spdlog::info("AutoLabeler: using preset-relative capture sweep for {}", preset->filename);
+    }
+    else
+    {
+        glm::vec3 modelCenter = scene->getCenter();
+        glm::vec3 worldCenter = glm::vec3(modelMat * glm::vec4(modelCenter, 1.0f));
+        float radius = glm::length(scene->getBoundsMax() - scene->getBoundsMin()) * 1.0f;
+        radius = std::max(radius, 0.5f);
+        cameras = autoLabeler.generateViews(worldCenter, radius, fov, labelNearPlane, labelFarPlane);
+    }
     spdlog::info("AutoLabeler: {} label views", cameras.size());
 
     std::filesystem::create_directories("autolabel/views");
     std::filesystem::create_directories("autolabel/masks");
+    removeGeneratedAutoLabelFiles("autolabel/views", {"view_", "ids_", "cam_"});
+    removeGeneratedAutoLabelFiles("autolabel/masks", {"mask_"});
 
     // Staging buffers reused each view
     auto colorStaging = Buffer::staging(context, static_cast<unsigned long>(renderW) * renderH * 4 * sizeof(float));
-    auto idStaging    = Buffer::staging(context, static_cast<unsigned long>(renderW) * renderH * sizeof(uint32_t));
+    auto idStaging = Buffer::staging(context, static_cast<unsigned long>(renderW) * renderH * sizeof(uint32_t));
 
     std::vector<AutoLabeler::LabelViewResult> labelViews(cameras.size());
 
-    for (int vi = 0; vi < static_cast<int>(cameras.size()); vi++) {
-        const auto& cam = cameras[vi];
+    for (int vi = 0; vi < static_cast<int>(cameras.size()); vi++)
+    {
+        const auto &cam = cameras[vi];
 
         // Build and upload label camera uniform
         {
             glm::mat4 camView = glm::lookAt(cam.position, cam.target, glm::vec3(0.0f, 1.0f, 0.0f));
-            glm::mat4 view    = camView * modelMat;
+            glm::mat4 view = camView * modelMat;
             float tan_fovx = std::tan(glm::radians(fov) / 2.0f);
             float tan_fovy = tan_fovx * static_cast<float>(renderH) / static_cast<float>(renderW);
             glm::mat4 proj = glm::perspective(std::atan(tan_fovy) * 2.0f,
-                static_cast<float>(renderW) / static_cast<float>(renderH), 0.01f, 5000.0f);
+                                              static_cast<float>(renderW) / static_cast<float>(renderH), 0.01f, 5000.0f);
 
             UniformBuffer ub{};
-            ub.width           = renderW;
-            ub.height          = renderH;
+            ub.width = renderW;
+            ub.height = renderH;
             ub.camera_position = modelInv * glm::vec4(cam.position, 1.0f);
-            ub.view_mat        = view;
-            ub.proj_mat        = proj * view;
-            for (int c = 0; c < 4; c++) {
+            ub.view_mat = view;
+            ub.proj_mat = proj * view;
+            for (int c = 0; c < 4; c++)
+            {
                 ub.view_mat[c][1] *= -1.0f;
                 ub.view_mat[c][2] *= -1.0f;
                 ub.proj_mat[c][1] *= -1.0f;
@@ -2532,7 +2697,8 @@ void Renderer::runAutoLabeling()
         }
 
         uint32_t numInstances = totalSumBufferHost->readOne<uint32_t>();
-        if (numInstances == 0) {
+        if (numInstances == 0)
+        {
             spdlog::warn("AutoLabeler: view {} has 0 visible splats, skipping", vi);
             continue;
         }
@@ -2552,12 +2718,12 @@ void Renderer::runAutoLabeling()
             auto cmd = context->beginOneTimeCommandBuffer();
             vk::BufferImageCopy colorRegion{};
             colorRegion.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
-            colorRegion.imageExtent      = vk::Extent3D{renderW, renderH, 1};
+            colorRegion.imageExtent = vk::Extent3D{renderW, renderH, 1};
             cmd->copyImageToBuffer(labelScratchImage->image, vk::ImageLayout::eGeneral,
                                    colorStaging->buffer, colorRegion);
             vk::BufferImageCopy idRegion{};
             idRegion.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
-            idRegion.imageExtent      = vk::Extent3D{renderW, renderH, 1};
+            idRegion.imageExtent = vk::Extent3D{renderW, renderH, 1};
             cmd->copyImageToBuffer(gaussianIdImage->image, vk::ImageLayout::eGeneral,
                                    idStaging->buffer, idRegion);
             context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
@@ -2567,16 +2733,16 @@ void Renderer::runAutoLabeling()
         char viewPath[256];
         snprintf(viewPath, sizeof(viewPath), "autolabel/views/view_%03d.bmp", vi);
         AutoLabeler::saveRgbBmp(
-            static_cast<const float*>(colorStaging->allocation_info.pMappedData),
+            static_cast<const float *>(colorStaging->allocation_info.pMappedData),
             static_cast<int>(renderW), static_cast<int>(renderH), viewPath);
 
         // Save Gaussian-ID binary + store for lifting
         char idsPath[256];
         snprintf(idsPath, sizeof(idsPath), "autolabel/views/ids_%03d.bin", vi);
-        const auto* ids = static_cast<const uint32_t*>(idStaging->allocation_info.pMappedData);
+        const auto *ids = static_cast<const uint32_t *>(idStaging->allocation_info.pMappedData);
         AutoLabeler::saveIdBin(ids, static_cast<int>(renderW), static_cast<int>(renderH), idsPath);
-        labelViews[vi].width       = renderW;
-        labelViews[vi].height      = renderH;
+        labelViews[vi].width = renderW;
+        labelViews[vi].height = renderH;
         labelViews[vi].gaussianIds.assign(ids, ids + renderW * renderH);
 
         AutoLabeler::saveCameraJson(cam, vi, "autolabel/views");
@@ -2587,7 +2753,8 @@ void Renderer::runAutoLabeling()
     autoLabeler.callPython("autolabel/views", "autolabel/masks");
 
     // Load Python masks
-    for (int vi = 0; vi < static_cast<int>(cameras.size()); vi++) {
+    for (int vi = 0; vi < static_cast<int>(cameras.size()); vi++)
+    {
         char maskPath[256];
         snprintf(maskPath, sizeof(maskPath), "autolabel/masks/mask_%03d.bin", vi);
         AutoLabeler::loadMaskBin(labelViews[vi], maskPath);
@@ -2603,8 +2770,9 @@ void Renderer::runAutoLabeling()
         const size_t stride = sizeof(GSScene::Vertex);
         size_t count = bytes.size() / stride;
         std::vector<glm::vec3> positions(count);
-        for (size_t i = 0; i < count; i++) {
-            const auto* v = reinterpret_cast<const GSScene::Vertex*>(bytes.data() + i * stride);
+        for (size_t i = 0; i < count; i++)
+        {
+            const auto *v = reinterpret_cast<const GSScene::Vertex *>(bytes.data() + i * stride);
             positions[i] = glm::vec3(v->position);
         }
         float diagLen = glm::length(scene->getBoundsMax() - scene->getBoundsMin());
@@ -2613,10 +2781,11 @@ void Renderer::runAutoLabeling()
         AutoLabeler::smoothLabels(positions, labeled, smoothRadius, 2);
     }
 
-    for (uint32_t k = 0; k < scene->getNumVertices(); k++) {
+    for (uint32_t k = 0; k < scene->getNumVertices(); k++)
+    {
         gaussianMaterials[k].segmentId = labeled[k].segmentId;
-        gaussianMaterials[k].diffuse   = labeled[k].diffuse;
-        gaussianMaterials[k].specular  = labeled[k].specular;
+        gaussianMaterials[k].diffuse = labeled[k].diffuse;
+        gaussianMaterials[k].specular = labeled[k].specular;
     }
 
     // Save cache + upload to GPU

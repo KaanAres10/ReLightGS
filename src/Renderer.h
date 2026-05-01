@@ -15,6 +15,7 @@
 #include "GUIManager.h"
 #include "vulkan/ImguiManager.h"
 #include "vulkan/QueryManager.h"
+#include "AutoLabeler.h"
 
 
 class Renderer {
@@ -62,6 +63,7 @@ public:
         float    depthFilterSharpness;
         float    depthFilterEpsilon;
         uint32_t isoDepthMode;   // 0 = weighted average, 1 = iso-opacity surface depth
+        uint32_t showLabels;     // 1 = color output by semantic class ID
     };
 
     struct DepthVisualizePushConstants {
@@ -86,6 +88,13 @@ public:
         uint32_t  lightType;             // 0=point, 1=directional
         float     shadowBias;
         float     _pad;
+    };
+
+    struct GaussianMaterial {
+        uint32_t segmentId;
+        float    diffuse;
+        float    specular;
+        float    _pad;
     };
 
     struct RenderPushConstants {
@@ -189,6 +198,23 @@ private:
     std::shared_ptr<Image> shadowDepthAccumImage;
     VmaAllocation shadowDepthAccumAllocation = VK_NULL_HANDLE;
 
+    std::shared_ptr<Image> propertyAccumImage;
+    VmaAllocation propertyAccumAllocation = VK_NULL_HANDLE;
+
+    std::shared_ptr<Image> gaussianIdImage;
+    VmaAllocation gaussianIdAllocation = VK_NULL_HANDLE;
+
+    std::shared_ptr<Image> labelScratchImage;
+    VmaAllocation labelScratchAllocation = VK_NULL_HANDLE;
+
+    std::shared_ptr<Buffer> gaussianMaterialBuffer;
+    std::vector<GaussianMaterial> gaussianMaterials;
+
+    std::shared_ptr<DescriptorSet> labelOutputSet;
+    vk::UniqueCommandBuffer labelRenderCommandBuffer;
+
+    AutoLabeler autoLabeler;
+
     // Shadow-specific buffers
     std::shared_ptr<Buffer> shadowVertexAttributeBuffer;
     std::shared_ptr<Buffer> shadowTileOverlapBuffer;
@@ -289,6 +315,20 @@ private:
     void createCommandPool();
 
     void updateUniforms();
+
+    void createPropertyAccumImage();
+
+    void createGaussianIdImage();
+
+    void createLabelScratchImage();
+
+    void createGaussianMaterialBuffer();
+
+    void uploadGaussianMaterials();
+
+    void recordLabelRenderCommandBuffer(uint32_t numInstances);
+
+    void runAutoLabeling();
 };
 
 

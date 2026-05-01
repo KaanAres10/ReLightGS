@@ -42,12 +42,16 @@ layout(set = 5, binding = 0) uniform writeonly image2D output_image;
 // set 6 – accumulated analytic normals from render.comp (max-density plane mode)
 layout(rgba32f, set = 6, binding = 0) uniform readonly image2D normal_accum;
 
+// set 7 – per-pixel material properties (R=diffuse, G=specular, A=weight)
+layout(rgba32f, set = 7, binding = 0) uniform readonly image2D property_accum;
+
 layout(push_constant) uniform Constants {
     uint  normalEstMode;        // 0=cross, 1=plane fit, 2=RaDe-GS analytical, 3=Σ⁻¹ plane
     uint  depthFilterMode;
     float depthFilterSharpness;
     float depthFilterEpsilon;
     uint  isoDepthMode;         // 0=weighted average depth, 1=iso-opacity surface depth
+    uint  showLabels;           // 1=color by semantic class ID instead of lighting
 };
 
 layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
@@ -278,6 +282,32 @@ void main() {
     }
     worldNormal = normalize(worldNormal);
 
+    vec4  matAccum   = imageLoad(property_accum, px);
+    float matWeight  = max(matAccum.a, 1e-5);
+    float pixDiffuse  = matAccum.r / matWeight;
+    float pixSpecular = matAccum.g / matWeight;
+
+    // Label visualization: color each pixel by its dominant semantic class.
+    if (showLabels != 0u) {
+        uint classId = uint(matAccum.b + 0.5);
+        vec3 labelColor;
+        switch (classId) {
+            case 1u:   labelColor = vec3(0.80, 0.70, 0.50); break; // floor/wall/ceiling - tan
+            case 2u:   labelColor = vec3(0.60, 0.35, 0.15); break; // wood/fabric - brown
+            case 3u:   labelColor = vec3(0.30, 0.60, 0.90); break; // table/chair/plastic - blue
+            case 4u:   labelColor = vec3(0.75, 0.75, 0.80); break; // metal - silver
+            case 5u:   labelColor = vec3(0.50, 0.85, 0.95); break; // glass/window - cyan
+            case 6u:   labelColor = vec3(0.55, 0.50, 0.45); break; // stone/concrete - grey-brown
+            case 7u:   labelColor = vec3(0.20, 0.70, 0.20); break; // plant - green
+            case 8u:   labelColor = vec3(0.15, 0.15, 0.25); break; // background - dark blue
+            case 9u:   labelColor = vec3(1.00, 0.10, 0.10); break; // lego - red
+            case 100u: labelColor = vec3(0.90, 0.60, 0.10); break; // generic_object - orange
+            default:   labelColor = vec3(0.50, 0.50, 0.50); break; // unlabelled - grey
+        }
+        imageStore(output_image, px, vec4(labelColor, 1.0));
+        return;
+    }
+
     vec3 camWorld = camera_position.xyz;
     vec3 viewDir  = normalize(camWorld - worldPos);
     if (dot(worldNormal, viewDir) < 0.0) worldNormal = -worldNormal;
@@ -312,9 +342,9 @@ void main() {
     vec3  halfVec = normalize(lightDir + viewDir);
     float spec    = pow(max(dot(worldNormal, halfVec), 0.0), 32.0);
 
-    vec3 diffuse  = albedo   * lColor * (intensity * attenuation * nDotL  * shadowFactor);
+    vec3 diffuse  = albedo   * lColor * (pixDiffuse  * intensity * attenuation * nDotL * shadowFactor);
     vec3 ambient  = albedo   * ambColor * ambStr;
-    vec3 specular = lColor   * (specularStrength * intensity * attenuation * spec * shadowFactor);
+    vec3 specular = lColor   * (pixSpecular * intensity * attenuation * spec * shadowFactor);
 
     vec3 lit = clamp(ambient + diffuse + specular, 0.0, 1.0);
     imageStore(output_image, px, vec4(lit, 1.0));

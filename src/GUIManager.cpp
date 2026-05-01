@@ -488,6 +488,17 @@ void GUIManager::buildGui()
 #endif
         }
         ImGui::PopStyleColor(2);
+
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.20f, 0.35f, 0.55f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.28f, 0.46f, 0.70f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(0.15f, 0.28f, 0.45f, 1.0f));
+        if (ImGui::Button("Auto Label Scene", ImVec2(-1.0f, 0.0f)))
+        {
+            autoLabelPending = true;
+        }
+        ImGui::PopStyleColor(3);
+        ImGui::Checkbox("Show Labels", &showLabels);
     }
 
     // ── performance ──────────────────────────────────────────────────────────

@@ -46,3 +46,22 @@ project.xcconfig
 build/
 out/
 CMakeSettings.json
+
+# Python virtual environment
+.venv-gsam2/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Grounded-SAM-2 checkpoints
+external/Grounded-SAM-2/checkpoints/
+external/Grounded-SAM-2/gdino_checkpoints/
+
+# Large Gaussian / scene files
+*.ply
+*.splat
+*.ksplat
+
+#.png
+*.png

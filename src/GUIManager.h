@@ -32,6 +32,8 @@ public:
     bool mouseCapture = false;
     std::string pendingScenePath;
     bool pendingReferenceView = false;
+    bool autoLabelPending = false;
+    bool showLabels       = false;
     bool sceneLoaded = false;
     std::string sceneName;
     uint32_t gaussianCount = 0;

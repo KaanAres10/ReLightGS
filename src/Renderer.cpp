@@ -17,10 +17,87 @@
 #include <algorithm>
 #include <cmath>
 #include <array>
+#include <cctype>
 
 #include "vulkan/Utils.h"
+#include "imgui.h"
+#include "ImGuizmo.h"
 
 #include <spdlog/spdlog.h>
+
+namespace
+{
+struct SceneViewPreset
+{
+    const char *filename;
+    glm::vec3 scenePosition;
+    glm::vec3 sceneRotationDeg;
+    glm::vec3 cameraPosition;
+    glm::vec3 cameraRotationDeg;
+};
+
+std::string lowercaseFilename(const std::string &path)
+{
+    std::string name = std::filesystem::path(path).filename().string();
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return name;
+}
+
+const SceneViewPreset *findSceneViewPreset(const std::string &path)
+{
+    static const std::array<SceneViewPreset, 11> presets = {{
+        {"truck.ply",
+         {-5.69f, 0.00f, 1.44f}, {-8.5f, -77.0f, -180.0f},
+         {-5.73f, 0.80f, -2.73f}, {161.0f, -9.9f, 180.0f}},
+        {"garden.ply",
+         {0.03f, 0.00f, -1.78f}, {150.0f, -0.0f, 0.0f},
+         {-0.54f, 0.92f, 2.09f}, {-28.4f, -9.3f, 0.0f}},
+        {"chair.ply",
+         {0.02f, 0.00f, -0.05f}, {-90.0f, 90.0f, -0.0f},
+         {3.36f, 1.17f, -0.05f}, {166.4f, 89.3f, 180.0f}},
+        {"kitchen.ply",
+         {0.00f, 0.00f, 0.00f}, {-36.5f, -0.0f, -180.0f},
+         {0.58f, 0.43f, -4.11f}, {149.5f, 13.5f, -180.0f}},
+        {"bike.ply",
+         {0.00f, 0.00f, 0.00f}, {-20.0f, 33.5f, 168.0f},
+         {3.43f, 0.46f, 0.34f}, {-13.2f, 86.9f, -0.0f}},
+        {"lego.ply",
+         {0.01f, -0.02f, -0.17f}, {-90.0f, -0.0f, 0.0f},
+         {3.25f, 1.25f, -0.32f}, {166.4f, 89.3f, -180.0f}},
+        {"train.ply",
+         {0.00f, 0.00f, 0.00f}, {-180.0f, 40.0f, 0.0f},
+         {2.62f, 0.62f, -1.48f}, {166.0f, 63.6f, -180.0f}},
+        {"arcviz_room.ply",
+         {0.00f, 0.00f, 0.00f}, {177.0f, -90.0f, 0.0f},
+         {0.85f, 0.36f, -0.47f}, {159.6f, 67.8f, 180.0f}},
+        {"drums.ply",
+         {-0.05f, 0.04f, -0.18f}, {90.0f, -90.0f, -180.0f},
+         {1.96f, 2.53f, 0.06f}, {-47.1f, 84.2f, 0.0f}},
+        {"materials.ply",
+         {0.05f, -0.09f, 0.00f}, {-90.0f, 90.0f, 0.0f},
+         {3.29f, 1.12f, 0.01f}, {166.4f, 89.3f, 180.0f}},
+        {"drjohnson.ply",
+         {0.41f, 0.00f, 0.00f}, {90.0f, -0.0f, 67.0f},
+         {-0.52f, 0.67f, -0.20f}, {177.6f, -88.3f, 180.0f}},
+    }};
+
+    const std::string filename = lowercaseFilename(path);
+    auto it = std::find_if(presets.begin(), presets.end(), [&](const SceneViewPreset &preset) {
+        return filename == preset.filename;
+    });
+    return it != presets.end() ? &*it : nullptr;
+}
+
+void setSceneMatrixFromComponents(float *sceneMatrix, glm::vec3 position, glm::vec3 rotationDeg)
+{
+    float t[3] = {position.x, position.y, position.z};
+    float r[3] = {rotationDeg.x, rotationDeg.y, rotationDeg.z};
+    float s[3] = {1.0f, 1.0f, 1.0f};
+    ImGuizmo::RecomposeMatrixFromComponents(t, r, s, sceneMatrix);
+}
+}
 
 void Renderer::initialize()
 {
@@ -348,17 +425,30 @@ void Renderer::resetSceneView()
     camera.nearPlane = 0.1f;
     camera.farPlane = 2000.0f;
 
-    glm::vec3 boundsMin = scene ? scene->getBoundsMin() : glm::vec3(-1.0f);
-    glm::vec3 boundsMax = scene ? scene->getBoundsMax() : glm::vec3(1.0f);
-    glm::vec3 sceneCenter = scene ? scene->getCenter() : (boundsMin + boundsMax) * 0.5f;
+    if (const SceneViewPreset *preset = findSceneViewPreset(configuration.scene))
+    {
+        setSceneMatrixFromComponents(guiManager.sceneMatrix, preset->scenePosition, preset->sceneRotationDeg);
+        camera.position = preset->cameraPosition;
+        camera.rotation = glm::normalize(glm::quat(glm::radians(preset->cameraRotationDeg)));
+    }
+    else
+    {
+        glm::vec3 boundsMin = scene ? scene->getBoundsMin() : glm::vec3(-1.0f);
+        glm::vec3 boundsMax = scene ? scene->getBoundsMax() : glm::vec3(1.0f);
+        glm::vec3 sceneCenter = scene ? scene->getCenter() : (boundsMin + boundsMax) * 0.5f;
 
-    glm::mat4 scenePlacement = glm::translate(glm::mat4(1.0f), -sceneCenter) * glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-    memcpy(guiManager.sceneMatrix, glm::value_ptr(scenePlacement), sizeof(guiManager.sceneMatrix));
-    camera.position = glm::vec3(3.25f, 1.25f, -0.32f);
-    camera.rotation = glm::normalize(glm::quat(glm::radians(glm::vec3(166.4f, 89.3f, -180.0f))));
+        glm::mat4 scenePlacement = glm::translate(glm::mat4(1.0f), -sceneCenter) *
+                                   glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f),
+                                               glm::vec3(1.0f, 0.0f, 0.0f));
+        memcpy(guiManager.sceneMatrix, glm::value_ptr(scenePlacement), sizeof(guiManager.sceneMatrix));
+        camera.position = glm::vec3(3.25f, 1.25f, -0.32f);
+        camera.rotation = glm::normalize(glm::quat(glm::radians(glm::vec3(166.4f, 89.3f, -180.0f))));
+    }
+
     orbitDistance = glm::length(camera.position);
     orbitTarget = camera.position + glm::mat3_cast(camera.rotation) * glm::vec3(0.0f, 0.0f, -orbitDistance);
 
+    guiManager.cameraMode = 0;
     guiManager.gridEnabled = true;
     guiManager.gridSize = 10.0f;
     guiManager.sceneGizmoEnabled = true;

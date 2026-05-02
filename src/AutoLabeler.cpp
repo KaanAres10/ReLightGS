@@ -19,24 +19,54 @@ AutoLabeler::GaussianMaterial AutoLabeler::materialFromClassId(uint16_t id)
 {
     switch (id)
     {
-    case 2:
-        return {id, 0.80f, 0.08f, 0.0f}; // wood / fabric
-    case 3:
-        return {id, 0.70f, 0.30f, 0.0f}; // table / chair / plastic
-    case 4:
-        return {id, 0.40f, 0.95f, 0.0f}; // metal
-    case 5:
-        return {id, 0.30f, 0.90f, 0.0f}; // glass / window
-    case 6:
-        return {id, 0.75f, 0.10f, 0.0f}; // stone
-    case 7:
-        return {id, 0.80f, 0.03f, 0.0f}; // plant
-    case 8:
-        return {id, 0.50f, 0.00f, 0.0f}; // background
-    case 9:
-        return {id, 0.75f, 0.25f, 0.0f}; // lego
-    default:
-        return {id, 0.70f, 0.15f, 0.0f}; // generic_object
+    // DMS taxonomy IDs (Apple ml-dms-dataset, 46 material classes)
+    case  1: return {id, 0.72f, 0.05f, 0.0f}; // Animal skin
+    case  2: return {id, 0.70f, 0.08f, 0.0f}; // Bone/teeth/horn
+    case  3: return {id, 0.75f, 0.05f, 0.0f}; // Brickwork
+    case  4: return {id, 0.80f, 0.02f, 0.0f}; // Cardboard
+    case  5: return {id, 0.85f, 0.02f, 0.0f}; // Carpet/rug
+    case  6: return {id, 0.80f, 0.05f, 0.0f}; // Ceiling tile
+    case  7: return {id, 0.65f, 0.45f, 0.0f}; // Ceramic
+    case  8: return {id, 0.60f, 0.05f, 0.0f}; // Chalkboard
+    case  9: return {id, 0.70f, 0.15f, 0.0f}; // Clutter
+    case 10: return {id, 0.75f, 0.08f, 0.0f}; // Concrete
+    case 11: return {id, 0.80f, 0.03f, 0.0f}; // Cork
+    case 12: return {id, 0.65f, 0.30f, 0.0f}; // Engineered stone
+    case 13: return {id, 0.85f, 0.03f, 0.0f}; // Fabric/cloth
+    case 15: return {id, 0.90f, 0.00f, 0.0f}; // Fire
+    case 16: return {id, 0.80f, 0.04f, 0.0f}; // Foliage
+    case 17: return {id, 0.75f, 0.10f, 0.0f}; // Food
+    case 18: return {id, 0.85f, 0.02f, 0.0f}; // Fur
+    case 19: return {id, 0.35f, 0.85f, 0.0f}; // Gemstone
+    case 20: return {id, 0.25f, 0.90f, 0.0f}; // Glass
+    case 21: return {id, 0.75f, 0.05f, 0.0f}; // Hair
+    case 23: return {id, 0.55f, 0.70f, 0.0f}; // Ice
+    case 24: return {id, 0.72f, 0.15f, 0.0f}; // Leather
+    case 26: return {id, 0.35f, 0.95f, 0.0f}; // Metal
+    case 27: return {id, 0.10f, 0.99f, 0.0f}; // Mirror
+    case 29: return {id, 0.82f, 0.10f, 0.0f}; // Paint/plaster/enamel
+    case 30: return {id, 0.85f, 0.04f, 0.0f}; // Paper
+    case 32: return {id, 0.80f, 0.10f, 0.0f}; // Photograph/painting
+    case 33: return {id, 0.30f, 0.80f, 0.0f}; // Plastic, clear
+    case 34: return {id, 0.65f, 0.35f, 0.0f}; // Plastic, non-clear
+    case 35: return {id, 0.70f, 0.08f, 0.0f}; // Rubber/latex
+    case 36: return {id, 0.80f, 0.04f, 0.0f}; // Sand
+    case 37: return {id, 0.75f, 0.07f, 0.0f}; // Skin/lips
+    case 38: return {id, 0.50f, 0.00f, 0.0f}; // Sky
+    case 39: return {id, 0.90f, 0.05f, 0.0f}; // Snow
+    case 41: return {id, 0.72f, 0.03f, 0.0f}; // Soil/mud
+    case 43: return {id, 0.75f, 0.08f, 0.0f}; // Stone, natural
+    case 44: return {id, 0.60f, 0.40f, 0.0f}; // Stone, polished
+    case 46: return {id, 0.65f, 0.45f, 0.0f}; // Tile
+    case 47: return {id, 0.82f, 0.05f, 0.0f}; // Wallpaper
+    case 48: return {id, 0.20f, 0.88f, 0.0f}; // Water
+    case 49: return {id, 0.60f, 0.50f, 0.0f}; // Wax
+    case 50: return {id, 0.82f, 0.20f, 0.0f}; // Whiteboard
+    case 51: return {id, 0.78f, 0.06f, 0.0f}; // Wicker
+    case 52: return {id, 0.78f, 0.10f, 0.0f}; // Wood
+    case 53: return {id, 0.75f, 0.04f, 0.0f}; // Wood, tree
+    case 56: return {id, 0.55f, 0.05f, 0.0f}; // Asphalt
+    default: return {id, 0.70f, 0.15f, 0.0f}; // unknown / unlabeled
     }
 }
 
@@ -171,7 +201,7 @@ bool AutoLabeler::callPython(const std::string &viewsDir, const std::string &mas
 {
     namespace fs = std::filesystem;
     fs::path repoRoot = fs::path(__FILE__).parent_path().parent_path();
-    std::string scriptPath = (repoRoot / "tools" / "auto_segment.py").string();
+    std::string scriptPath = (repoRoot / "tools" / "dms_segment.py").string();
 
     // Prefer the project venv; fall back to system python if it doesn't exist.
     fs::path venvPython = repoRoot / ".venv-gsam2" / "Scripts" / "python.exe";

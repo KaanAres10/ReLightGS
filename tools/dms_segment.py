@@ -1,0 +1,170 @@
+"""
+DMS material segmentation — replaces auto_segment.py.
+
+Usage:
+    python dms_segment.py --input autolabel/views --output autolabel/masks
+                          [--model tools/DMS46_v1.pt] [--device cuda]
+
+Input:  view_NNN.bmp  (RGB renders from the Vulkan renderer)
+Output: mask_NNN.bin      (uint32 w, uint32 h, uint16[w*h] DMS class IDs)
+        mask_NNN_vis.png  (side-by-side: original RGB | false-colour material labels)
+
+The binary format is identical to what AutoLabeler::loadMaskBin() expects.
+"""
+
+import argparse
+import glob
+import os
+import struct
+
+import cv2
+import numpy as np
+import torch
+
+# 0-based prediction index → actual DMS taxonomy class ID (1–56, with gaps)
+DMS46_IDS = [
+     1,  2,  3,  4,  5,  6,  7,  8,  9, 10,
+    11, 12, 13, 15, 16, 17, 18, 19, 20, 21,
+    23, 24, 26, 27, 29, 30, 32, 33, 34, 35,
+    36, 37, 38, 39, 41, 43, 44, 46, 47, 48,
+    49, 50, 51, 52, 53, 56,
+]
+_DMS_ID_ARRAY = np.array(DMS46_IDS, dtype=np.uint16)
+
+# Per-class BGR colors matching lit.comp label visualization (ID → uint8 BGR)
+_LABEL_COLORS_BGR: dict[int, tuple[int, int, int]] = {
+     1: (140, 179, 230),  # animal skin - peach
+     2: (199, 224, 235),  # bone - ivory
+    17: ( 77, 140, 217),  # food - orange-brown
+    18: (153, 191, 217),  # fur - tan
+    21: ( 51,  77, 102),  # hair - dark brown
+    37: (166, 191, 242),  # skin/lips - light peach
+     4: (166, 204, 217),  # cardboard - beige
+     5: ( 77, 115, 179),  # carpet/rug - rust
+    11: (128, 179, 204),  # cork - tan
+    13: (153,  64, 115),  # fabric/cloth - purple
+    24: ( 51,  89, 140),  # leather - dark brown
+    30: (217, 242, 242),  # paper - off-white
+    35: ( 51,  51,  51),  # rubber - near-black
+    51: ( 89, 153, 191),  # wicker - golden
+    52: ( 38,  89, 153),  # wood - brown
+    53: ( 51, 140,  89),  # wood, tree - dark green
+     3: ( 82, 115, 184),  # brickwork - brick red
+     6: (217, 224, 224),  # ceiling tile - light grey
+    10: (148, 153, 153),  # concrete - grey
+    12: (140, 153, 166),  # engineered stone - warm grey
+    36: (158, 209, 224),  # sand - yellow
+    41: ( 51,  89, 115),  # soil/mud - dark tan
+    43: (115, 128, 140),  # stone, natural - grey-brown
+    44: (140, 128, 115),  # stone, polished - blue-grey
+    56: ( 64,  64,  64),  # asphalt - dark grey
+     7: (191, 217, 230),  # ceramic - cream
+    46: (230, 217, 179),  # tile - light cyan
+    19: ( 51, 204, 230),  # gemstone - gold
+    26: (204, 191, 191),  # metal - silver
+    27: (250, 242, 230),  # mirror - near-white
+    20: (242, 217, 128),  # glass - cyan
+    23: (250, 235, 204),  # ice - pale blue
+    33: (217, 230, 166),  # plastic, clear - teal
+    48: (230, 128,  51),  # water - deep blue
+     8: ( 56,  64,  64),  # chalkboard - dark grey-green
+     9: ( 26, 153, 230),  # clutter - orange
+    34: (230, 153,  77),  # plastic, non-clear - blue
+    47: (217, 204, 242),  # wallpaper - pink
+    49: (128, 230, 242),  # wax - yellow
+    50: (245, 245, 245),  # whiteboard - near-white
+    29: (209, 217, 217),  # paint/plaster - off-white
+    32: (204, 153, 179),  # photograph/painting - lavender
+    15: ( 13, 115, 255),  # fire - bright orange
+    16: ( 51, 179,  51),  # foliage - green
+    38: (242, 166, 115),  # sky - light blue
+    39: (255, 247, 242),  # snow - near-white
+}
+_DEFAULT_COLOR_BGR = (128, 128, 128)
+
+
+def _colorize(label_map: np.ndarray) -> np.ndarray:
+    """Convert (H, W) uint16 DMS label map to (H, W, 3) uint8 BGR image."""
+    h, w = label_map.shape
+    out = np.full((h, w, 3), _DEFAULT_COLOR_BGR, dtype=np.uint8)
+    for class_id, color in _LABEL_COLORS_BGR.items():
+        mask = label_map == class_id
+        out[mask] = color
+    return out
+
+
+def _save_mask_bin(path: str, label_map: np.ndarray) -> None:
+    """Write (H, W) uint16 label map in AutoLabeler::loadMaskBin format."""
+    h, w = label_map.shape
+    with open(path, "wb") as f:
+        f.write(struct.pack("<II", w, h))
+        f.write(label_map.astype(np.uint16).tobytes())
+
+
+def run(args: argparse.Namespace) -> None:
+    device = args.device if (args.device == "cuda" and torch.cuda.is_available()) else "cpu"
+
+    print(f"Loading DMS model from {args.model} on {device} ...")
+    model = torch.jit.load(args.model, map_location=device)
+    model.eval()
+
+    os.makedirs(args.output, exist_ok=True)
+
+    bmp_files = sorted(glob.glob(os.path.join(args.input, "view_*.bmp")))
+    if not bmp_files:
+        print(f"No view_*.bmp files found in {args.input}")
+        return
+
+    for bmp_path in bmp_files:
+        basename = os.path.basename(bmp_path)        # view_000.bmp
+        stem = os.path.splitext(basename)[0]          # view_000
+        idx = stem[len("view_"):]                     # "000"
+        mask_path = os.path.join(args.output, f"mask_{idx}.bin")
+        vis_path  = os.path.join(args.output, f"mask_{idx}_vis.png")
+
+        img_bgr = cv2.imread(bmp_path)
+        if img_bgr is None:
+            print(f"  WARNING: could not read {bmp_path}, skipping")
+            continue
+
+        h_orig, w_orig = img_bgr.shape[:2]
+
+        img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
+        tensor = torch.from_numpy(img_rgb).permute(2, 0, 1).float().div_(255.0)
+        tensor = tensor.unsqueeze(0).to(device)
+
+        with torch.no_grad():
+            # Model outputs shape [1, 1, H', W'] of 0-based float indices.
+            raw = model(tensor)[0].data.cpu()[0, 0].numpy()
+
+        pred_idx = np.clip(np.round(raw).astype(np.int32), 0, len(DMS46_IDS) - 1)
+        label_map = _DMS_ID_ARRAY[pred_idx]  # (H', W') uint16 with actual DMS IDs
+
+        # Resize back to original render resolution (nearest-neighbour — must not blur labels).
+        if label_map.shape != (h_orig, w_orig):
+            label_map = cv2.resize(
+                label_map.astype(np.float32),
+                (w_orig, h_orig),
+                interpolation=cv2.INTER_NEAREST,
+            ).astype(np.uint16)
+
+        _save_mask_bin(mask_path, label_map)
+
+        # Side-by-side visualization: original | material labels
+        vis = np.concatenate([img_bgr, _colorize(label_map)], axis=1)
+        cv2.imwrite(vis_path, vis)
+
+        print(f"  {basename} → {os.path.basename(mask_path)}  {os.path.basename(vis_path)}")
+
+    print("Done.")
+
+
+if __name__ == "__main__":
+    _default_model = os.path.join(os.path.dirname(os.path.abspath(__file__)), "DMS46_v1.pt")
+
+    parser = argparse.ArgumentParser(description="DMS material segmentation for ReLightGS")
+    parser.add_argument("--input",  required=True, help="Directory containing view_*.bmp files")
+    parser.add_argument("--output", required=True, help="Directory for mask_*.bin output")
+    parser.add_argument("--model",  default=_default_model, help="Path to DMS46_v1.pt JIT model")
+    parser.add_argument("--device", default="cuda", help="Torch device (cuda or cpu)")
+    run(parser.parse_args())

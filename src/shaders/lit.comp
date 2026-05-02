@@ -291,17 +291,67 @@ void main() {
     if (showLabels != 0u) {
         uint classId = uint(matAccum.b + 0.5);
         vec3 labelColor;
+        // DMS 46-class material taxonomy (Apple ml-dms-dataset)
         switch (classId) {
-            case 2u:   labelColor = vec3(0.60, 0.35, 0.15); break; // wood/fabric - brown
-            case 3u:   labelColor = vec3(0.30, 0.60, 0.90); break; // table/chair/plastic - blue
-            case 4u:   labelColor = vec3(0.75, 0.75, 0.80); break; // metal - silver
-            case 5u:   labelColor = vec3(0.50, 0.85, 0.95); break; // glass/window - cyan
-            case 6u:   labelColor = vec3(0.55, 0.50, 0.45); break; // stone/concrete - grey-brown
-            case 7u:   labelColor = vec3(0.20, 0.70, 0.20); break; // plant - green
-            case 8u:   labelColor = vec3(0.15, 0.15, 0.25); break; // background - dark blue
-            case 9u:   labelColor = vec3(1.00, 0.10, 0.10); break; // lego - red
-            case 100u: labelColor = vec3(0.90, 0.60, 0.10); break; // generic_object - orange
-            default:   labelColor = vec3(0.50, 0.50, 0.50); break; // unlabelled - grey
+            // Organics / biological
+            case  1u: labelColor = vec3(0.90, 0.70, 0.55); break; // animal skin - peach
+            case  2u: labelColor = vec3(0.92, 0.88, 0.78); break; // bone/teeth/horn - ivory
+            case 17u: labelColor = vec3(0.85, 0.55, 0.30); break; // food - orange-brown
+            case 18u: labelColor = vec3(0.85, 0.75, 0.60); break; // fur - tan
+            case 21u: labelColor = vec3(0.40, 0.30, 0.20); break; // hair - dark brown
+            case 37u: labelColor = vec3(0.95, 0.75, 0.65); break; // skin/lips - light peach
+            // Fabrics / soft materials
+            case  4u: labelColor = vec3(0.85, 0.80, 0.65); break; // cardboard - beige
+            case  5u: labelColor = vec3(0.70, 0.45, 0.30); break; // carpet/rug - rust
+            case 11u: labelColor = vec3(0.80, 0.70, 0.50); break; // cork - tan
+            case 13u: labelColor = vec3(0.45, 0.25, 0.60); break; // fabric/cloth - purple
+            case 24u: labelColor = vec3(0.55, 0.35, 0.20); break; // leather - dark brown
+            case 30u: labelColor = vec3(0.95, 0.95, 0.85); break; // paper - off-white
+            case 35u: labelColor = vec3(0.20, 0.20, 0.20); break; // rubber/latex - near-black
+            case 51u: labelColor = vec3(0.75, 0.60, 0.35); break; // wicker - golden
+            // Wood
+            case 52u: labelColor = vec3(0.60, 0.35, 0.15); break; // wood - brown
+            case 53u: labelColor = vec3(0.35, 0.55, 0.20); break; // wood, tree - dark green
+            // Masonry / stone / concrete
+            case  3u: labelColor = vec3(0.72, 0.45, 0.32); break; // brickwork - brick red
+            case  6u: labelColor = vec3(0.88, 0.88, 0.85); break; // ceiling tile - light grey
+            case 10u: labelColor = vec3(0.60, 0.60, 0.58); break; // concrete - grey
+            case 12u: labelColor = vec3(0.65, 0.60, 0.55); break; // engineered stone - warm grey
+            case 36u: labelColor = vec3(0.88, 0.82, 0.62); break; // sand - yellow
+            case 41u: labelColor = vec3(0.45, 0.35, 0.20); break; // soil/mud - dark tan
+            case 43u: labelColor = vec3(0.55, 0.50, 0.45); break; // stone, natural - grey-brown
+            case 44u: labelColor = vec3(0.45, 0.50, 0.55); break; // stone, polished - blue-grey
+            case 56u: labelColor = vec3(0.25, 0.25, 0.25); break; // asphalt - dark grey
+            // Ceramic / tile
+            case  7u: labelColor = vec3(0.90, 0.85, 0.75); break; // ceramic - cream
+            case 46u: labelColor = vec3(0.70, 0.85, 0.90); break; // tile - light cyan
+            // Metal / highly reflective
+            case 19u: labelColor = vec3(0.90, 0.80, 0.20); break; // gemstone - gold
+            case 26u: labelColor = vec3(0.75, 0.75, 0.80); break; // metal - silver
+            case 27u: labelColor = vec3(0.90, 0.95, 0.98); break; // mirror - near-white
+            // Glass / transparent
+            case 20u: labelColor = vec3(0.50, 0.85, 0.95); break; // glass - cyan
+            case 23u: labelColor = vec3(0.80, 0.92, 0.98); break; // ice - pale blue
+            case 33u: labelColor = vec3(0.65, 0.90, 0.85); break; // plastic, clear - teal
+            case 48u: labelColor = vec3(0.20, 0.50, 0.90); break; // water - deep blue
+            // Plastic / synthetic
+            case  8u: labelColor = vec3(0.25, 0.25, 0.22); break; // chalkboard - dark grey-green
+            case  9u: labelColor = vec3(0.90, 0.60, 0.10); break; // clutter - orange
+            case 34u: labelColor = vec3(0.30, 0.60, 0.90); break; // plastic, non-clear - blue
+            case 47u: labelColor = vec3(0.95, 0.80, 0.85); break; // wallpaper - pink
+            case 49u: labelColor = vec3(0.95, 0.90, 0.50); break; // wax - yellow
+            case 50u: labelColor = vec3(0.96, 0.96, 0.96); break; // whiteboard - near-white
+            // Surface coatings / printed
+            case 29u: labelColor = vec3(0.85, 0.85, 0.82); break; // paint/plaster/enamel - off-white
+            case 32u: labelColor = vec3(0.70, 0.60, 0.80); break; // photograph/painting - lavender
+            // Nature / environment
+            case 15u: labelColor = vec3(1.00, 0.45, 0.05); break; // fire - bright orange
+            case 16u: labelColor = vec3(0.20, 0.70, 0.20); break; // foliage - green
+            case 38u: labelColor = vec3(0.45, 0.65, 0.95); break; // sky - light blue
+            case 39u: labelColor = vec3(0.95, 0.97, 1.00); break; // snow - near-white
+            // Fallbacks
+            case 100u: labelColor = vec3(0.90, 0.60, 0.10); break; // unlabeled Gaussian - orange
+            default:   labelColor = vec3(0.50, 0.50, 0.50); break; // grey
         }
         imageStore(output_image, px, vec4(labelColor, 1.0));
         return;

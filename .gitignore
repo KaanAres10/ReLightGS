@@ -65,3 +65,6 @@ external/Grounded-SAM-2/gdino_checkpoints/
 
 #.png
 *.png
+
+#.pt
+*.pt

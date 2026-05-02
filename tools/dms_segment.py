@@ -82,6 +82,54 @@ _LABEL_COLORS_BGR: dict[int, tuple[int, int, int]] = {
 }
 _DEFAULT_COLOR_BGR = (128, 128, 128)
 
+_DMS_NAMES: dict[int, str] = {
+     1: "Animal skin",          2: "Bone/teeth/horn",      3: "Brickwork",
+     4: "Cardboard",            5: "Carpet/rug",            6: "Ceiling tile",
+     7: "Ceramic",              8: "Chalkboard",            9: "Clutter",
+    10: "Concrete",            11: "Cork",                 12: "Engineered stone",
+    13: "Fabric/cloth",        15: "Fire",                 16: "Foliage",
+    17: "Food",                18: "Fur",                  19: "Gemstone",
+    20: "Glass",               21: "Hair",                 23: "Ice",
+    24: "Leather",             26: "Metal",                27: "Mirror",
+    29: "Paint/plaster/enamel",30: "Paper",                32: "Photograph/painting",
+    33: "Plastic, clear",      34: "Plastic, non-clear",   35: "Rubber/latex",
+    36: "Sand",                37: "Skin/lips",            38: "Sky",
+    39: "Snow",                41: "Soil/mud",             43: "Stone, natural",
+    44: "Stone, polished",     46: "Tile",                 47: "Wallpaper",
+    48: "Water",               49: "Wax",                  50: "Whiteboard",
+    51: "Wicker",              52: "Wood",                 53: "Wood, tree",
+    56: "Asphalt",
+}
+
+_DMS_COLOR_NAMES: dict[int, str] = {
+     1: "peach",           2: "ivory",          3: "brick red",
+     4: "beige",           5: "rust",           6: "light grey",
+     7: "cream",           8: "dark grey-green", 9: "orange",
+    10: "grey",           11: "tan",            12: "warm grey",
+    13: "purple",         15: "bright orange",  16: "green",
+    17: "orange-brown",   18: "tan",            19: "gold",
+    20: "cyan",           21: "dark brown",     23: "pale blue",
+    24: "dark brown",     26: "silver",         27: "near-white",
+    29: "off-white",      30: "off-white",      32: "lavender",
+    33: "teal",           34: "blue",           35: "near-black",
+    36: "yellow",         37: "light peach",    38: "light blue",
+    39: "near-white",     41: "dark tan",       43: "grey-brown",
+    44: "blue-grey",      46: "light cyan",     47: "pink",
+    48: "deep blue",      49: "yellow",         50: "near-white",
+    51: "golden",         52: "brown",          53: "dark green",
+    56: "dark grey",
+}
+
+
+def _print_legend(seen_ids: set[int]) -> None:
+    print("\n── Materials identified ─────────────────────────────────────────")
+    for class_id in sorted(seen_ids):
+        name  = _DMS_NAMES.get(class_id, f"Unknown ({class_id})")
+        color = _DMS_COLOR_NAMES.get(class_id, "grey")
+        b, g, r = _LABEL_COLORS_BGR.get(class_id, _DEFAULT_COLOR_BGR)
+        print(f"  ID {class_id:2d}  {name:<28}  {color:<16}  rgb({r},{g},{b})")
+    print("─────────────────────────────────────────────────────────────────\n")
+
 
 def _colorize(label_map: np.ndarray) -> np.ndarray:
     """Convert (H, W) uint16 DMS label map to (H, W, 3) uint8 BGR image."""
@@ -114,6 +162,8 @@ def run(args: argparse.Namespace) -> None:
     if not bmp_files:
         print(f"No view_*.bmp files found in {args.input}")
         return
+
+    seen_ids: set[int] = set()
 
     for bmp_path in bmp_files:
         basename = os.path.basename(bmp_path)        # view_000.bmp
@@ -149,6 +199,7 @@ def run(args: argparse.Namespace) -> None:
             ).astype(np.uint16)
 
         _save_mask_bin(mask_path, label_map)
+        seen_ids.update(int(x) for x in np.unique(label_map))
 
         # Side-by-side visualization: original | material labels
         vis = np.concatenate([img_bgr, _colorize(label_map)], axis=1)
@@ -156,6 +207,7 @@ def run(args: argparse.Namespace) -> None:
 
         print(f"  {basename} → {os.path.basename(mask_path)}  {os.path.basename(vis_path)}")
 
+    _print_legend(seen_ids)
     print("Done.")
 
 

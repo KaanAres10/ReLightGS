@@ -326,7 +326,7 @@ private:
 
     void uploadGaussianMaterials();
 
-    void recordLabelRenderCommandBuffer(uint32_t numInstances);
+    void recordLabelRenderCommandBuffer(uint32_t numInstances, uint32_t width, uint32_t height);
 
     void runAutoLabeling();
 };

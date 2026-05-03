@@ -38,6 +38,12 @@ namespace
         glm::vec3 cameraRotationDeg;
     };
 
+    struct SceneCameraPose
+    {
+        glm::vec3 position;
+        glm::vec3 rotationDeg;
+    };
+
     std::string lowercaseFilename(const std::string &path)
     {
         std::string name = std::filesystem::path(path).filename().string();
@@ -149,14 +155,62 @@ namespace
         return cam;
     }
 
+    AutoLabeler::LabelCamera makeLabelCameraFromPose(glm::vec3 position, glm::vec3 rotationDeg,
+                                                     float fovDeg, float nearPlane, float farPlane)
+    {
+        const glm::quat rotation = glm::normalize(glm::quat(glm::radians(rotationDeg)));
+        const glm::vec3 forward = glm::mat3_cast(rotation) * glm::vec3(0.0f, 0.0f, -1.0f);
+        const float targetDistance = std::max(glm::length(position), 0.5f);
+
+        AutoLabeler::LabelCamera cam;
+        cam.position = position;
+        cam.target = position + forward * targetDistance;
+        cam.fov = fovDeg;
+        cam.view = glm::inverse(glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(rotation));
+        cam.proj = glm::perspective(glm::radians(fovDeg), 1.0f, nearPlane, farPlane);
+        cam.proj[1][1] *= -1.0f;
+        return cam;
+    }
+
     AutoLabeler::LabelCamera makeLabelCameraFromPreset(const SceneViewPreset &preset, float fovDeg,
                                                        float nearPlane, float farPlane)
     {
-        const glm::quat rotation = glm::normalize(glm::quat(glm::radians(preset.cameraRotationDeg)));
-        const float targetDistance = std::max(glm::length(preset.cameraPosition), 0.5f);
-        const glm::vec3 target = preset.cameraPosition +
-                                 glm::mat3_cast(rotation) * glm::vec3(0.0f, 0.0f, -targetDistance);
-        return makeLabelCamera(preset.cameraPosition, target, fovDeg, nearPlane, farPlane);
+        return makeLabelCameraFromPose(preset.cameraPosition, preset.cameraRotationDeg,
+                                       fovDeg, nearPlane, farPlane);
+    }
+
+    std::vector<AutoLabeler::LabelCamera> generatePresetReferenceViews(const SceneViewPreset &preset,
+                                                                       float fovDeg,
+                                                                       float nearPlane,
+                                                                       float farPlane)
+    {
+        if (std::string_view(preset.filename) != "garden.ply")
+        {
+            return {};
+        }
+
+        static const std::array<SceneCameraPose, 11> gardenViews = {{
+            {{1.80f, -1.54f, -4.41f}, {175.7f, 28.9f, 180.0f}},
+            {{0.70f, 0.91f, -2.40f}, {98.0f, 29.4f, 180.0f}},
+            {{2.17f, -0.03f, -3.30f}, {140.3f, 53.4f, 180.0f}},
+            {{2.55f, -0.01f, -1.92f}, {-40.3f, 85.8f, 0.0f}},
+            {{2.04f, 0.07f, -0.82f}, {-42.7f, 50.7f, 0.0f}},
+            {{-1.68f, -0.30f, -1.57f}, {-32.7f, -77.0f, 0.0f}},
+            {{1.68f, -0.32f, -4.02f}, {147.9f, 30.9f, -180.0f}},
+            {{-0.52f, -0.17f, -0.17f}, {-36.0f, -28.6f, 0.0f}},
+            {{1.12f, 0.01f, -0.14f}, {-41.0f, 17.5f, 0.0f}},
+            {{-1.42f, -0.23f, -3.14f}, {145.6f, -61.0f, -180.0f}},
+            {{0.05f, -0.30f, -4.28f}, {147.3f, -11.9f, 180.0f}},
+        }};
+
+        std::vector<AutoLabeler::LabelCamera> cameras;
+        cameras.reserve(gardenViews.size());
+        for (const auto &view : gardenViews)
+        {
+            cameras.push_back(makeLabelCameraFromPose(view.position, view.rotationDeg,
+                                                      fovDeg, nearPlane, farPlane));
+        }
+        return cameras;
     }
 
     std::vector<AutoLabeler::LabelCamera> generatePresetRelativeViews(const SceneViewPreset &preset,
@@ -2448,9 +2502,8 @@ void Renderer::updateUniforms()
     uniformBuffer->upload(&data, sizeof(UniformBuffer), 0);
 }
 
-void Renderer::recordLabelRenderCommandBuffer(uint32_t numInstances)
+void Renderer::recordLabelRenderCommandBuffer(uint32_t numInstances, uint32_t width, uint32_t height)
 {
-    auto [width, height] = swapchain->swapchainExtent;
     const auto numGroups = (scene->getNumVertices() + 255) / 256;
     const auto iters = static_cast<uint32_t>(
         std::ceil(std::log2(static_cast<float>(scene->getNumVertices()))));
@@ -2619,7 +2672,9 @@ void Renderer::runAutoLabeling()
 {
     spdlog::info("AutoLabeler: starting");
 
-    auto [renderW, renderH] = swapchain->swapchainExtent;
+    const auto renderExtent = getRenderExtent();
+    const uint32_t renderW = renderExtent.width;
+    const uint32_t renderH = renderExtent.height;
     const SceneViewPreset *preset = findSceneViewPreset(configuration.scene);
     const float fov = 60.0f;
     constexpr float labelNearPlane = 0.01f;
@@ -2633,8 +2688,16 @@ void Renderer::runAutoLabeling()
     std::vector<AutoLabeler::LabelCamera> cameras;
     if (preset)
     {
-        cameras = generatePresetRelativeViews(*preset, fov, labelNearPlane, labelFarPlane);
-        spdlog::info("AutoLabeler: using preset-relative capture sweep for {}", preset->filename);
+        cameras = generatePresetReferenceViews(*preset, fov, labelNearPlane, labelFarPlane);
+        if (!cameras.empty())
+        {
+            spdlog::info("AutoLabeler: using exact reference capture views for {}", preset->filename);
+        }
+        else
+        {
+            cameras = generatePresetRelativeViews(*preset, fov, labelNearPlane, labelFarPlane);
+            spdlog::info("AutoLabeler: using preset-relative capture sweep for {}", preset->filename);
+        }
     }
     else
     {
@@ -2663,8 +2726,7 @@ void Renderer::runAutoLabeling()
 
         // Build and upload label camera uniform
         {
-            glm::mat4 camView = glm::lookAt(cam.position, cam.target, glm::vec3(0.0f, 1.0f, 0.0f));
-            glm::mat4 view = camView * modelMat;
+            glm::mat4 view = cam.view * modelMat;
             float tan_fovx = std::tan(glm::radians(fov) / 2.0f);
             float tan_fovy = tan_fovx * static_cast<float>(renderH) / static_cast<float>(renderW);
             glm::mat4 proj = glm::perspective(std::atan(tan_fovy) * 2.0f,
@@ -2704,7 +2766,7 @@ void Renderer::runAutoLabeling()
         }
 
         // Record + submit label render (sort → tile boundary → render)
-        recordLabelRenderCommandBuffer(numInstances);
+        recordLabelRenderCommandBuffer(numInstances, renderW, renderH);
         {
             auto submitInfo = vk::SubmitInfo{}.setCommandBuffers(labelRenderCommandBuffer.get());
             context->queues[VulkanContext::Queue::COMPUTE].queue.submit(submitInfo, inflightFences[0].get());

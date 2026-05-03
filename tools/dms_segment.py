@@ -149,62 +149,89 @@ def _save_mask_bin(path: str, label_map: np.ndarray) -> None:
         f.write(label_map.astype(np.uint16).tobytes())
 
 
+def _infer(model, img_bgr: np.ndarray, device: str, input_scale: float) -> np.ndarray:
+    """Run DMS on one BGR image. Returns (H, W) uint16 label map at original resolution."""
+    h_orig, w_orig = img_bgr.shape[:2]
+
+    if input_scale != 1.0:
+        sw = max(1, int(w_orig * input_scale))
+        sh = max(1, int(h_orig * input_scale))
+        infer_bgr = cv2.resize(img_bgr, (sw, sh), interpolation=cv2.INTER_LINEAR)
+    else:
+        infer_bgr = img_bgr
+
+    img_rgb = cv2.cvtColor(infer_bgr, cv2.COLOR_BGR2RGB)
+    tensor = torch.from_numpy(img_rgb).permute(2, 0, 1).float().div_(255.0)
+    tensor = tensor.unsqueeze(0).to(device)
+
+    with torch.no_grad():
+        raw = model(tensor)[0].data.cpu()[0, 0].numpy()
+
+    pred_idx = np.clip(np.round(raw).astype(np.int32), 0, len(DMS46_IDS) - 1)
+    label_map = _DMS_ID_ARRAY[pred_idx]
+
+    if label_map.shape != (h_orig, w_orig):
+        label_map = cv2.resize(
+            label_map.astype(np.float32),
+            (w_orig, h_orig),
+            interpolation=cv2.INTER_NEAREST,
+        ).astype(np.uint16)
+
+    return label_map
+
+
 def run(args: argparse.Namespace) -> None:
     device = args.device if (args.device == "cuda" and torch.cuda.is_available()) else "cpu"
+    scale  = getattr(args, "input_scale", 1.0)
 
     print(f"Loading DMS model from {args.model} on {device} ...")
     model = torch.jit.load(args.model, map_location=device)
     model.eval()
 
-    os.makedirs(args.output, exist_ok=True)
+    seen_ids: set[int] = set()
+
+    # ── single-image test mode ────────────────────────────────────────────────
+    if os.path.isfile(args.input):
+        img_bgr = cv2.imread(args.input)
+        if img_bgr is None:
+            print(f"ERROR: could not read {args.input}")
+            return
+
+        label_map = _infer(model, img_bgr, device, scale)
+        seen_ids.update(int(x) for x in np.unique(label_map))
+
+        vis_path = os.path.splitext(args.input)[0] + "_vis.png"
+        cv2.imwrite(vis_path, np.concatenate([img_bgr, _colorize(label_map)], axis=1))
+        print(f"  {os.path.basename(args.input)} → {os.path.basename(vis_path)}")
+        _print_legend(seen_ids)
+        print("Done.")
+        return
+
+    # ── batch mode (directory of view_*.bmp) ─────────────────────────────────
+    out_dir = args.output or args.input
+    os.makedirs(out_dir, exist_ok=True)
 
     bmp_files = sorted(glob.glob(os.path.join(args.input, "view_*.bmp")))
     if not bmp_files:
         print(f"No view_*.bmp files found in {args.input}")
         return
 
-    seen_ids: set[int] = set()
-
     for bmp_path in bmp_files:
-        basename = os.path.basename(bmp_path)        # view_000.bmp
-        stem = os.path.splitext(basename)[0]          # view_000
-        idx = stem[len("view_"):]                     # "000"
-        mask_path = os.path.join(args.output, f"mask_{idx}.bin")
-        vis_path  = os.path.join(args.output, f"mask_{idx}_vis.png")
+        basename  = os.path.basename(bmp_path)
+        idx       = os.path.splitext(basename)[0][len("view_"):]
+        mask_path = os.path.join(out_dir, f"mask_{idx}.bin")
+        vis_path  = os.path.join(out_dir, f"mask_{idx}_vis.png")
 
         img_bgr = cv2.imread(bmp_path)
         if img_bgr is None:
             print(f"  WARNING: could not read {bmp_path}, skipping")
             continue
 
-        h_orig, w_orig = img_bgr.shape[:2]
-
-        img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
-        tensor = torch.from_numpy(img_rgb).permute(2, 0, 1).float().div_(255.0)
-        tensor = tensor.unsqueeze(0).to(device)
-
-        with torch.no_grad():
-            # Model outputs shape [1, 1, H', W'] of 0-based float indices.
-            raw = model(tensor)[0].data.cpu()[0, 0].numpy()
-
-        pred_idx = np.clip(np.round(raw).astype(np.int32), 0, len(DMS46_IDS) - 1)
-        label_map = _DMS_ID_ARRAY[pred_idx]  # (H', W') uint16 with actual DMS IDs
-
-        # Resize back to original render resolution (nearest-neighbour — must not blur labels).
-        if label_map.shape != (h_orig, w_orig):
-            label_map = cv2.resize(
-                label_map.astype(np.float32),
-                (w_orig, h_orig),
-                interpolation=cv2.INTER_NEAREST,
-            ).astype(np.uint16)
-
-        _save_mask_bin(mask_path, label_map)
+        label_map = _infer(model, img_bgr, device, scale)
         seen_ids.update(int(x) for x in np.unique(label_map))
 
-        # Side-by-side visualization: original | material labels
-        vis = np.concatenate([img_bgr, _colorize(label_map)], axis=1)
-        cv2.imwrite(vis_path, vis)
-
+        _save_mask_bin(mask_path, label_map)
+        cv2.imwrite(vis_path, np.concatenate([img_bgr, _colorize(label_map)], axis=1))
         print(f"  {basename} → {os.path.basename(mask_path)}  {os.path.basename(vis_path)}")
 
     _print_legend(seen_ids)
@@ -214,9 +241,21 @@ def run(args: argparse.Namespace) -> None:
 if __name__ == "__main__":
     _default_model = os.path.join(os.path.dirname(os.path.abspath(__file__)), "DMS46_v1.pt")
 
-    parser = argparse.ArgumentParser(description="DMS material segmentation for ReLightGS")
-    parser.add_argument("--input",  required=True, help="Directory containing view_*.bmp files")
-    parser.add_argument("--output", required=True, help="Directory for mask_*.bin output")
+    parser = argparse.ArgumentParser(
+        description=(
+            "DMS material segmentation for ReLightGS.\n"
+            "  Single image:  python dms_segment.py --input photo.jpg\n"
+            "  Batch (views): python dms_segment.py --input autolabel/views --output autolabel/masks"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--input",  required=True,
+                        help="Single image file (jpg/png/bmp) OR directory containing view_*.bmp files")
+    parser.add_argument("--output", default=None,
+                        help="Output directory for mask_*.bin (batch mode only; defaults to --input dir)")
     parser.add_argument("--model",  default=_default_model, help="Path to DMS46_v1.pt JIT model")
-    parser.add_argument("--device", default="cuda", help="Torch device (cuda or cpu)")
+    parser.add_argument("--device", default="cuda",         help="Torch device (cuda or cpu)")
+    parser.add_argument("--input-scale", dest="input_scale", type=float, default=1.0,
+                        help="Downscale factor before inference (e.g. 0.5 = half res). "
+                             "Output is always resized back to original resolution.")
     run(parser.parse_args())

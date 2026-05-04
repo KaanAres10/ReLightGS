@@ -770,7 +770,7 @@ void Renderer::createPrefixSumPipeline()
     spdlog::debug("Creating prefix sum pipeline");
     prefixSumPingBuffer = Buffer::storage(context, scene->getNumVertices() * sizeof(uint32_t), false);
     prefixSumPongBuffer = Buffer::storage(context, scene->getNumVertices() * sizeof(uint32_t), false);
-    totalSumBufferHost = Buffer::staging(context, sizeof(uint32_t));
+    totalSumBufferHost = Buffer::readback(context, sizeof(uint32_t));
 
     prefixSumPipeline = std::make_shared<ComputePipeline>(
         context, std::make_shared<Shader>(context, "prefix_sum", SPV_PREFIX_SUM, SPV_PREFIX_SUM_len));
@@ -1448,7 +1448,7 @@ void Renderer::createShadowPipelines()
     shadowTileOverlapBuffer = Buffer::storage(context, scene->getNumVertices() * sizeof(uint32_t), false);
     shadowPrefixSumPingBuffer = Buffer::storage(context, scene->getNumVertices() * sizeof(uint32_t), false);
     shadowPrefixSumPongBuffer = Buffer::storage(context, scene->getNumVertices() * sizeof(uint32_t), false);
-    shadowTotalSumBufferHost = Buffer::staging(context, sizeof(uint32_t));
+    shadowTotalSumBufferHost = Buffer::readback(context, sizeof(uint32_t));
     shadowTileBoundaryBuffer = Buffer::storage(context, shadowTileCount * sizeof(uint32_t) * 2, false);
     shadowUniformBuffer = Buffer::uniform(context, sizeof(UniformBuffer));
     litUniformBuffer = Buffer::uniform(context, sizeof(LitUniformBuffer));
@@ -1696,6 +1696,13 @@ void Renderer::recordShadowPreprocessCommandBuffer()
 
 void Renderer::draw()
 {
+    auto ret = context->device->waitForFences(inflightFences[0].get(), VK_TRUE, UINT64_MAX);
+    if (ret != vk::Result::eSuccess)
+    {
+        throw std::runtime_error("Failed to wait for fence");
+    }
+    context->device->resetFences(inflightFences[0].get());
+
     // Pick up file load requested from GUI (safe here: GPU idle from previous frame fence)
     if (!guiManager.pendingScenePath.empty())
     {
@@ -1716,13 +1723,6 @@ void Renderer::draw()
         guiManager.autoLabelPending = false;
         runAutoLabeling();
     }
-
-    auto ret = context->device->waitForFences(inflightFences[0].get(), VK_TRUE, UINT64_MAX);
-    if (ret != vk::Result::eSuccess)
-    {
-        throw std::runtime_error("Failed to wait for fence");
-    }
-    context->device->resetFences(inflightFences[0].get());
 
     auto res = context->device->acquireNextImageKHR(swapchain->swapchain.get(), UINT64_MAX,
                                                     swapchain->imageAvailableSemaphores[0].get(),
@@ -2684,8 +2684,8 @@ void Renderer::runAutoLabeling()
     removeGeneratedAutoLabelFiles("autolabel/masks", {"mask_"});
 
     // Staging buffers reused each view
-    auto colorStaging = Buffer::staging(context, static_cast<unsigned long>(renderW) * renderH * 4 * sizeof(float));
-    auto idStaging = Buffer::staging(context, static_cast<unsigned long>(renderW) * renderH * sizeof(uint32_t));
+    auto colorStaging = Buffer::readback(context, static_cast<unsigned long>(renderW) * renderH * 4 * sizeof(float));
+    auto idStaging = Buffer::readback(context, static_cast<unsigned long>(renderW) * renderH * sizeof(uint32_t));
 
     std::vector<AutoLabeler::LabelViewResult> labelViews(cameras.size());
 
@@ -2733,6 +2733,28 @@ void Renderer::runAutoLabeling()
             spdlog::warn("AutoLabeler: view {} has 0 visible splats, skipping", vi);
             continue;
         }
+        if (numInstances > scene->getNumVertices() * sortBufferSizeMultiplier)
+        {
+            auto old = sortBufferSizeMultiplier;
+            while (numInstances > scene->getNumVertices() * sortBufferSizeMultiplier)
+            {
+                sortBufferSizeMultiplier++;
+            }
+            spdlog::info("AutoLabeler: reallocating sort buffers. {} -> {}", old, sortBufferSizeMultiplier);
+            sortKBufferEven->realloc(scene->getNumVertices() * sizeof(uint64_t) * sortBufferSizeMultiplier);
+            sortKBufferOdd->realloc(scene->getNumVertices() * sizeof(uint64_t) * sortBufferSizeMultiplier);
+            sortVBufferEven->realloc(scene->getNumVertices() * sizeof(uint32_t) * sortBufferSizeMultiplier);
+            sortVBufferOdd->realloc(scene->getNumVertices() * sizeof(uint32_t) * sortBufferSizeMultiplier);
+
+            uint32_t globalInvocationSize = scene->getNumVertices() * sortBufferSizeMultiplier /
+                                            numRadixSortBlocksPerWorkgroup;
+            uint32_t remainder = scene->getNumVertices() * sortBufferSizeMultiplier % numRadixSortBlocksPerWorkgroup;
+            globalInvocationSize += remainder > 0 ? 1 : 0;
+
+            auto numWorkgroups = (globalInvocationSize + 256 - 1) / 256;
+            sortHistBuffer->realloc(numWorkgroups * 256 * sizeof(uint32_t));
+            recordPreprocessCommandBuffer();
+        }
 
         // Record + submit label render (sort → tile boundary → render)
         recordLabelRenderCommandBuffer(numInstances, renderW, renderH);
@@ -2759,6 +2781,8 @@ void Renderer::runAutoLabeling()
                                    idStaging->buffer, idRegion);
             context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
         }
+        colorStaging->invalidate(0, VK_WHOLE_SIZE);
+        idStaging->invalidate(0, VK_WHOLE_SIZE);
 
         // Save BMP for Python
         char viewPath[256];

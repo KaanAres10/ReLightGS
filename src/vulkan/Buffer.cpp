@@ -1,4 +1,5 @@
 #include <iostream>
+#include <algorithm>
 #include <utility>
 #include "Buffer.h"
 
@@ -44,7 +45,7 @@ void Buffer::alloc() {
     }
 }
 
-Buffer::Buffer(const std::shared_ptr<VulkanContext>& _context, uint32_t size, vk::BufferUsageFlags usage,
+Buffer::Buffer(const std::shared_ptr<VulkanContext>& _context, uint64_t size, vk::BufferUsageFlags usage,
                VmaMemoryUsage vmaUsage, VmaAllocationCreateFlags flags, bool shared, vk::DeviceSize alignment, std::string debugName)
     : context(_context),
       size(size),
@@ -72,6 +73,7 @@ void Buffer::upload(const void* data, uint32_t size, uint32_t offset) {
     if (vmaUsage == VMA_MEMORY_USAGE_GPU_ONLY || vmaUsage == VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE) {
         auto stagingBuffer = createStagingBuffer(size);
         memcpy(stagingBuffer.allocation_info.pMappedData, ((char *) data) + offset, size);
+        stagingBuffer.flush(0, size);
         auto commandBuffer = context->beginOneTimeCommandBuffer();
         vk::BufferCopy copyRegion = {};
         copyRegion.setSize(size);
@@ -79,6 +81,7 @@ void Buffer::upload(const void* data, uint32_t size, uint32_t offset) {
         context->endOneTimeCommandBuffer(std::move(commandBuffer), VulkanContext::Queue::COMPUTE);
     } else if (flags & VMA_ALLOCATION_CREATE_MAPPED_BIT) {
         memcpy(allocation_info.pMappedData, ((char *) data) + offset, size);
+        flush(0, size);
     } else {
         throw std::runtime_error("Buffer is not mappable");
     }
@@ -90,6 +93,7 @@ void Buffer::uploadFrom(std::shared_ptr<Buffer> buffer) {
     }
 
     if (vmaUsage == VMA_MEMORY_USAGE_GPU_ONLY || vmaUsage == VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE) {
+        buffer->flush(0, buffer->size);
         auto commandBuffer = context->beginOneTimeCommandBuffer();
         vk::BufferCopy copyRegion = {};
         copyRegion.setSize(buffer->size);
@@ -103,14 +107,25 @@ void Buffer::uploadFrom(std::shared_ptr<Buffer> buffer) {
 }
 
 void Buffer::downloadTo(std::shared_ptr<Buffer> buffer, vk::DeviceSize srcOffset, vk::DeviceSize dstOffset) {
+    if (dstOffset > buffer->size || srcOffset > size) {
+        throw std::runtime_error("Buffer overflow");
+    }
+
+    const vk::DeviceSize copySize = std::min(size - srcOffset, buffer->size - dstOffset);
     if (vmaUsage == VMA_MEMORY_USAGE_GPU_ONLY || vmaUsage == VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE) {
         auto commandBuffer = context->beginOneTimeCommandBuffer();
         vk::BufferCopy copyRegion = {};
-        copyRegion.setSize(buffer->size);
+        copyRegion.setSrcOffset(srcOffset);
+        copyRegion.setDstOffset(dstOffset);
+        copyRegion.setSize(copySize);
         commandBuffer->copyBuffer(this->buffer, buffer->buffer, 1, &copyRegion);
         context->endOneTimeCommandBuffer(std::move(commandBuffer), VulkanContext::Queue::COMPUTE);
+        buffer->invalidate(dstOffset, copySize);
     } else if (flags & VMA_ALLOCATION_CREATE_MAPPED_BIT) {
-        memcpy(buffer->allocation_info.pMappedData, allocation_info.pMappedData, buffer->size);
+        invalidate(srcOffset, copySize);
+        memcpy(static_cast<char *>(buffer->allocation_info.pMappedData) + dstOffset,
+               static_cast<char *>(allocation_info.pMappedData) + srcOffset,
+               copySize);
     } else {
         throw std::runtime_error("Buffer is not mappable");
     }
@@ -165,6 +180,14 @@ std::shared_ptr<Buffer> Buffer::staging(std::shared_ptr<VulkanContext> context, 
                                     false);
 }
 
+std::shared_ptr<Buffer> Buffer::readback(std::shared_ptr<VulkanContext> context, unsigned long size) {
+    return std::make_shared<Buffer>(context, size,
+                                    vk::BufferUsageFlagBits::eTransferDst,
+                                    VMA_MEMORY_USAGE_AUTO, VMA_ALLOCATION_CREATE_MAPPED_BIT |
+                                                           VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT,
+                                    false);
+}
+
 std::shared_ptr<Buffer> Buffer::storage(std::shared_ptr<VulkanContext> context, uint64_t size, bool concurrentSharing,
                                         vk::DeviceSize alignment, std::string debugName) {
     return std::make_shared<Buffer>(context, size,
@@ -180,12 +203,13 @@ void Buffer::assertEquals(char* data, size_t length) {
     }
 
     if (vmaUsage == VMA_MEMORY_USAGE_GPU_ONLY || vmaUsage == VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE) {
-        auto stagingBuffer = Buffer::staging(context, length);
+        auto stagingBuffer = Buffer::readback(context, length);
         downloadTo(stagingBuffer);
         if (memcmp(data, stagingBuffer->allocation_info.pMappedData, length) != 0) {
             throw std::runtime_error("Buffer content does not match");
         }
     } else if (flags & VMA_ALLOCATION_CREATE_MAPPED_BIT) {
+        invalidate(0, length);
         if (memcmp(data, allocation_info.pMappedData, length) != 0) {
             throw std::runtime_error("Buffer content does not match");
         }
@@ -217,8 +241,24 @@ void Buffer::computeWriteWriteBarrier(vk::CommandBuffer commandBuffer) {
                    vk::PipelineStageFlagBits::eComputeShader);
 }
 
+void Buffer::flush(vk::DeviceSize offset, vk::DeviceSize size) {
+    if (flags & VMA_ALLOCATION_CREATE_MAPPED_BIT) {
+        if (vmaFlushAllocation(context->allocator, allocation, offset, size) != VK_SUCCESS) {
+            throw std::runtime_error("Failed to flush buffer allocation");
+        }
+    }
+}
+
+void Buffer::invalidate(vk::DeviceSize offset, vk::DeviceSize size) {
+    if (flags & VMA_ALLOCATION_CREATE_MAPPED_BIT) {
+        if (vmaInvalidateAllocation(context->allocator, allocation, offset, size) != VK_SUCCESS) {
+            throw std::runtime_error("Failed to invalidate buffer allocation");
+        }
+    }
+}
+
 std::vector<char> Buffer::download() {
-    auto stagingBuffer = Buffer::staging(context, size);
+    auto stagingBuffer = Buffer::readback(context, size);
     downloadTo(stagingBuffer);
     return {
         (char *) stagingBuffer->allocation_info.pMappedData,

@@ -12,7 +12,7 @@ class DescriptorSet;
 
 class Buffer : public std::enable_shared_from_this<Buffer> {
 public:
-    Buffer(const std::shared_ptr<VulkanContext>& context, uint32_t size, vk::BufferUsageFlags usage, VmaMemoryUsage vmaUsage,
+    Buffer(const std::shared_ptr<VulkanContext>& context, uint64_t size, vk::BufferUsageFlags usage, VmaMemoryUsage vmaUsage,
            VmaAllocationCreateFlags flags, bool concurrentSharing = false, VkDeviceSize alignment = 0, std::string debugName = "Unnamed");
 
     Buffer(const Buffer &) = delete;
@@ -33,6 +33,8 @@ public:
 
     static std::shared_ptr<Buffer> staging(std::shared_ptr<VulkanContext> context, unsigned long size);
 
+    static std::shared_ptr<Buffer> readback(std::shared_ptr<VulkanContext> context, unsigned long size);
+
     static std::shared_ptr<Buffer> storage(std::shared_ptr<VulkanContext> context, uint64_t size, bool concurrentSharing = false, vk::DeviceSize alignment = 0, std
                                            ::string debugName = "Unnamed Storage Buffer");
 
@@ -44,15 +46,20 @@ public:
 
     void downloadTo(std::shared_ptr<Buffer> buffer, vk::DeviceSize srcOffset = 0, vk::DeviceSize dstOffset = 0);
 
+    void flush(vk::DeviceSize offset = 0, vk::DeviceSize size = VK_WHOLE_SIZE);
+
+    void invalidate(vk::DeviceSize offset = 0, vk::DeviceSize size = VK_WHOLE_SIZE);
+
     void assertEquals(char *data, size_t length);
 
     template<typename T>
     T readOne(vk::DeviceSize offset = 0) {
         if (vmaUsage == VMA_MEMORY_USAGE_GPU_ONLY || vmaUsage == VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE) {
-            const auto stagingBuffer = Buffer::staging(context, sizeof(T));
+            const auto stagingBuffer = Buffer::readback(context, sizeof(T));
             downloadTo(stagingBuffer, offset, 0);
             return *static_cast<T *>(stagingBuffer->allocation_info.pMappedData);
         } else if (flags & VMA_ALLOCATION_CREATE_MAPPED_BIT) {
+            invalidate(offset, sizeof(T));
             return *(static_cast<T *>(allocation_info.pMappedData) + offset / sizeof(T));
         } else {
             throw std::runtime_error("Buffer is not mappable");

@@ -192,7 +192,7 @@ namespace
         }
 
         std::vector<AutoLabeler::LabelCamera> cameras;
-        cameras.reserve(25);
+        cameras.reserve(48);
         cameras.push_back(makeLabelCameraFromRotation(basePosition, baseRotation, focus,
                                                       fovDeg, nearPlane, farPlane));
 
@@ -220,9 +220,10 @@ namespace
                                                    fovDeg, nearPlane, farPlane));
         };
 
-        static constexpr std::array<float, 8> yawOffsets = {
-            0.0f, 35.0f, -35.0f, 70.0f, -70.0f, 110.0f, -110.0f, 180.0f};
-        static constexpr std::array<float, 3> pitchOffsets = {0.0f, 24.0f, -18.0f};
+        static constexpr std::array<float, 12> yawOffsets = {
+            0.0f, 30.0f, -30.0f, 60.0f, -60.0f, 90.0f,
+            -90.0f, 120.0f, -120.0f, 150.0f, -150.0f, 180.0f};
+        static constexpr std::array<float, 4> pitchOffsets = {0.0f, 18.0f, -16.0f, 32.0f};
 
         for (float pitchDeg : pitchOffsets)
         {

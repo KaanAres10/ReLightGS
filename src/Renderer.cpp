@@ -2820,8 +2820,6 @@ void Renderer::runAutoLabeling()
     autoLabeler.buildLabels(scene->getNumVertices(), labelViews, labeled);
 
     // 3D spatial smoothing: majority vote among spatially close Gaussians
-    // TODO: re-enable once DMS label quality is verified
-    /*
     {
         auto bytes = scene->vertexBuffer->download();
         const size_t stride = sizeof(GSScene::Vertex);
@@ -2837,11 +2835,10 @@ void Renderer::runAutoLabeling()
                                   std::exp(v->scale_opacity.z)});
         }
         std::nth_element(scales.begin(), scales.begin() + count / 2, scales.end());
-        float smoothRadius = std::max(scales[count / 2] / 2.0f, 0.001f);
-        spdlog::info("AutoLabeler: 3D smoothing radius={:.4f} (2x median Gaussian scale), passes=2", smoothRadius);
-        AutoLabeler::smoothLabels(positions, labeled, smoothRadius, 2);
+        float smoothRadius = std::max(scales[count / 2] / 8.0f, 0.001f);
+        spdlog::info("AutoLabeler: 3D smoothing radius={:.4f} (Median Gaussian scale), passes=1", smoothRadius);
+        AutoLabeler::smoothLabels(positions, labeled, smoothRadius, 1);
     }
-    */
 
     for (uint32_t k = 0; k < scene->getNumVertices(); k++)
     {

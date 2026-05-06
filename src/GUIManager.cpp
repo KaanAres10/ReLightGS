@@ -594,6 +594,28 @@ void GUIManager::buildGui()
         ImGui::Checkbox("Show Labels", &showLabels);
     }
 
+    ImGui::Spacing();
+    const bool captureBusy = captureFramePending || captureFrameInProgress;
+    if (captureBusy)
+        ImGui::BeginDisabled();
+    ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.18f, 0.34f, 0.46f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.46f, 0.62f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(0.13f, 0.26f, 0.36f, 1.0f));
+    if (ImGui::Button("Capture", ImVec2(-1.0f, 0.0f)))
+    {
+        captureFramePending = true;
+        captureFrameStatus = "Capturing...";
+    }
+    ImGui::PopStyleColor(3);
+    if (captureBusy)
+        ImGui::EndDisabled();
+    if (!captureFrameStatus.empty())
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.50f, 0.60f, 0.66f, 1.0f));
+        ImGui::TextWrapped("%s", captureFrameStatus.c_str());
+        ImGui::PopStyleColor();
+    }
+
     // ── material test ────────────────────────────────────────────────────────
     ImGui::Spacing();
     const bool materialPreviewActive = materialPreviewMode != 0;

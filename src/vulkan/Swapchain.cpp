@@ -66,7 +66,13 @@ void Swapchain::createSwapchain() {
     createInfo.imageColorSpace = surfaceFormat.colorSpace;
     createInfo.imageExtent = extent;
     createInfo.imageArrayLayers = 1;
+    transferSrcSupported = static_cast<bool>(capabilities.supportedUsageFlags & vk::ImageUsageFlagBits::eTransferSrc);
     createInfo.imageUsage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eStorage;
+    if (transferSrcSupported) {
+        createInfo.imageUsage |= vk::ImageUsageFlagBits::eTransferSrc;
+    } else {
+        spdlog::warn("Swapchain images do not support transfer-src usage; frame capture will be unavailable");
+    }
 
     std::vector<uint32_t> uniqueQueueFamilies;
     for (auto& queue: context->queues) {

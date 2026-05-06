@@ -34,6 +34,9 @@ public:
     bool pendingCloseScene = false;
     bool pendingReferenceView = false;
     bool autoLabelPending = false;
+    bool captureFramePending = false;
+    bool captureFrameInProgress = false;
+    std::string captureFrameStatus;
     bool showLabels              = false;
     // Material Lab
     int  materialPreviewMode    = 0;    // 0=off 1=all materials 2=roughness sweep 3=metallic sweep 4=single

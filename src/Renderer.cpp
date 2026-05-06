@@ -18,7 +18,9 @@
 #include <cmath>
 #include <array>
 #include <cctype>
+#include <iomanip>
 #include <initializer_list>
+#include <sstream>
 #include <string_view>
 
 #include "vulkan/Utils.h"
@@ -262,6 +264,295 @@ namespace
                 std::filesystem::remove(entry.path());
             }
         }
+    }
+
+    bool isCaptureFormatSupported(vk::Format format)
+    {
+        switch (format)
+        {
+        case vk::Format::eB8G8R8A8Unorm:
+        case vk::Format::eB8G8R8A8Srgb:
+        case vk::Format::eR8G8B8A8Unorm:
+        case vk::Format::eR8G8B8A8Srgb:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    void appendBigEndian32(std::vector<uint8_t> &bytes, uint32_t value)
+    {
+        bytes.push_back(static_cast<uint8_t>((value >> 24) & 0xFFu));
+        bytes.push_back(static_cast<uint8_t>((value >> 16) & 0xFFu));
+        bytes.push_back(static_cast<uint8_t>((value >> 8) & 0xFFu));
+        bytes.push_back(static_cast<uint8_t>(value & 0xFFu));
+    }
+
+    uint32_t crc32(const uint8_t *data, size_t size)
+    {
+        uint32_t crc = 0xFFFFFFFFu;
+        for (size_t i = 0; i < size; i++)
+        {
+            crc ^= data[i];
+            for (int bit = 0; bit < 8; bit++)
+            {
+                crc = (crc & 1u) ? (0xEDB88320u ^ (crc >> 1u)) : (crc >> 1u);
+            }
+        }
+        return ~crc;
+    }
+
+    uint32_t adler32(const std::vector<uint8_t> &data)
+    {
+        constexpr uint32_t mod = 65521u;
+        uint32_t a = 1u;
+        uint32_t b = 0u;
+        for (uint8_t byte : data)
+        {
+            a = (a + byte) % mod;
+            b = (b + a) % mod;
+        }
+        return (b << 16u) | a;
+    }
+
+    void writePngChunk(std::vector<uint8_t> &png, const char type[4], const std::vector<uint8_t> &data)
+    {
+        appendBigEndian32(png, static_cast<uint32_t>(data.size()));
+        const size_t crcStart = png.size();
+        png.insert(png.end(), type, type + 4);
+        png.insert(png.end(), data.begin(), data.end());
+        appendBigEndian32(png, crc32(png.data() + crcStart, png.size() - crcStart));
+    }
+
+    std::vector<uint8_t> makeZlibStoredStream(const std::vector<uint8_t> &data)
+    {
+        std::vector<uint8_t> stream;
+        stream.reserve(data.size() + (data.size() / 65535u + 1u) * 5u + 6u);
+        stream.push_back(0x78u);
+        stream.push_back(0x01u);
+
+        size_t offset = 0;
+        do
+        {
+            const size_t remaining = data.size() - offset;
+            const uint16_t blockSize = static_cast<uint16_t>(std::min<size_t>(remaining, 65535u));
+            const bool finalBlock = offset + blockSize >= data.size();
+            stream.push_back(finalBlock ? 0x01u : 0x00u);
+            stream.push_back(static_cast<uint8_t>(blockSize & 0xFFu));
+            stream.push_back(static_cast<uint8_t>((blockSize >> 8u) & 0xFFu));
+            const uint16_t inverseSize = static_cast<uint16_t>(~blockSize);
+            stream.push_back(static_cast<uint8_t>(inverseSize & 0xFFu));
+            stream.push_back(static_cast<uint8_t>((inverseSize >> 8u) & 0xFFu));
+            stream.insert(stream.end(), data.begin() + offset, data.begin() + offset + blockSize);
+            offset += blockSize;
+        } while (offset < data.size());
+
+        appendBigEndian32(stream, adler32(data));
+        return stream;
+    }
+
+    void saveSwapchainPng(const uint8_t *pixels, uint32_t width, uint32_t height,
+                          vk::Format format, const std::string &path)
+    {
+        if (!isCaptureFormatSupported(format))
+        {
+            throw std::runtime_error("Unsupported swapchain format for frame capture");
+        }
+
+        const bool bgra = format == vk::Format::eB8G8R8A8Unorm || format == vk::Format::eB8G8R8A8Srgb;
+        const int rIndex = bgra ? 2 : 0;
+        const int gIndex = 1;
+        const int bIndex = bgra ? 0 : 2;
+
+        std::vector<uint8_t> raw;
+        raw.reserve(static_cast<size_t>(height) * (static_cast<size_t>(width) * 3u + 1u));
+        for (uint32_t y = 0; y < height; y++)
+        {
+            raw.push_back(0u);
+            for (uint32_t x = 0; x < width; x++)
+            {
+                const uint8_t *src = pixels + (static_cast<size_t>(y) * width + x) * 4;
+                raw.push_back(src[rIndex]);
+                raw.push_back(src[gIndex]);
+                raw.push_back(src[bIndex]);
+            }
+        }
+
+        std::vector<uint8_t> png = {137u, 80u, 78u, 71u, 13u, 10u, 26u, 10u};
+
+        std::vector<uint8_t> ihdr;
+        ihdr.reserve(13);
+        appendBigEndian32(ihdr, width);
+        appendBigEndian32(ihdr, height);
+        ihdr.push_back(8u); // bit depth
+        ihdr.push_back(2u); // truecolor RGB
+        ihdr.push_back(0u); // deflate compression
+        ihdr.push_back(0u); // adaptive filtering
+        ihdr.push_back(0u); // no interlace
+        writePngChunk(png, "IHDR", ihdr);
+        writePngChunk(png, "IDAT", makeZlibStoredStream(raw));
+        writePngChunk(png, "IEND", {});
+
+        std::ofstream out(path, std::ios::binary);
+        if (!out)
+        {
+            throw std::runtime_error("Failed to open frame capture file for writing");
+        }
+        out.write(reinterpret_cast<const char *>(png.data()), static_cast<std::streamsize>(png.size()));
+    }
+
+    std::string sanitizeCaptureToken(const std::string &value, const std::string &fallback)
+    {
+        std::string token;
+        token.reserve(value.size());
+        bool lastWasDash = false;
+        for (unsigned char c : value)
+        {
+            if (std::isalnum(c))
+            {
+                token.push_back(static_cast<char>(std::tolower(c)));
+                lastWasDash = false;
+            }
+            else if (!lastWasDash)
+            {
+                token.push_back('-');
+                lastWasDash = true;
+            }
+        }
+
+        while (!token.empty() && token.front() == '-')
+            token.erase(token.begin());
+        while (!token.empty() && token.back() == '-')
+            token.pop_back();
+
+        if (token.empty())
+            token = fallback;
+        if (token.size() > 64)
+            token.resize(64);
+        while (!token.empty() && token.back() == '-')
+            token.pop_back();
+        return token.empty() ? fallback : token;
+    }
+
+    const char *materialPreviewModeName(int mode)
+    {
+        switch (mode)
+        {
+        case 1: return "material-all";
+        case 2: return "material-roughness";
+        case 3: return "material-metallic";
+        case 4: return "material-single";
+        default: return "material";
+        }
+    }
+
+    const char *captureViewModeName(const GUIManager &gui)
+    {
+        if (gui.materialPreviewMode != 0)
+            return materialPreviewModeName(gui.materialPreviewMode);
+        if (gui.depthVizEnabled)
+            return "depth";
+        if (gui.litVizEnabled && gui.showLabels)
+            return "label";
+        if (gui.litVizEnabled)
+            return "lit";
+        if (gui.normalVizEnabled)
+            return "normal";
+        return "initial";
+    }
+
+    std::string captureDepthModeName(const GUIManager &gui)
+    {
+        if (gui.radeDepthEnabled && gui.isoDepthEnabled)
+            return "depth-rade-iso";
+        if (gui.radeDepthEnabled)
+            return "depth-rade";
+        if (gui.isoDepthEnabled)
+            return "depth-iso";
+        return "depth-standard";
+    }
+
+    const char *captureDepthFilterModeName(int mode)
+    {
+        switch (mode)
+        {
+        case 0: return "filter-none";
+        case 1: return "filter-bilateral";
+        case 2: return "filter-guided";
+        default: return "filter-unknown";
+        }
+    }
+
+    const char *captureNormalModeName(int mode)
+    {
+        switch (mode)
+        {
+        case 0: return "normal-cross";
+        case 1: return "normal-plane";
+        case 2: return "normal-rade-grad";
+        case 3: return "normal-sigma-plane";
+        default: return "normal-unknown";
+        }
+    }
+
+    std::string captureShadowModeName(const GUIManager &gui)
+    {
+        if (!gui.shadowsEnabled)
+            return "shadow-off";
+
+        switch (gui.shadowDepthMode)
+        {
+        case 0: return "shadow-weighted";
+        case 1: return "shadow-rade";
+        case 2: return "shadow-iso";
+        default: return "shadow-unknown";
+        }
+    }
+
+    std::string makeCapturePath(uint32_t index, const GUIManager &gui)
+    {
+        namespace fs = std::filesystem;
+        const fs::path repoRoot = fs::path(__FILE__).parent_path().parent_path();
+        const fs::path captureDir = repoRoot / "data" / "captures";
+        fs::create_directories(captureDir);
+
+        const std::string sceneToken = sanitizeCaptureToken(
+            fs::path(gui.sceneName).stem().string(),
+            gui.sceneLoaded ? "scene" : "no-scene");
+        const bool includeDepthMode = gui.depthVizEnabled || gui.normalVizEnabled || gui.litVizEnabled ||
+                                      gui.radeDepthEnabled || gui.isoDepthEnabled;
+        const bool includeDepthFilterMode = gui.depthVizEnabled || gui.normalVizEnabled || gui.litVizEnabled;
+        const bool includeNormalMode = gui.normalVizEnabled || gui.litVizEnabled;
+        const bool includeShadowMode = gui.litVizEnabled;
+
+        auto buildPath = [&](uint32_t captureIndex)
+        {
+            std::ostringstream name;
+            name << sceneToken << "_" << captureViewModeName(gui);
+
+            if (includeDepthMode)
+                name << "_" << captureDepthModeName(gui);
+
+            if (includeDepthFilterMode)
+                name << "_" << captureDepthFilterModeName(gui.depthFilterMode);
+
+            if (includeNormalMode)
+                name << "_" << captureNormalModeName(gui.normalEstMode);
+
+            if (includeShadowMode)
+                name << "_" << captureShadowModeName(gui);
+
+            name << "_" << std::setw(3) << std::setfill('0') << captureIndex << ".png";
+            return captureDir / name.str();
+        };
+
+        fs::path path = buildPath(index);
+        while (fs::exists(path))
+        {
+            index++;
+            path = buildPath(index);
+        }
+        return path.string();
     }
 }
 
@@ -2001,6 +2292,16 @@ startOfRenderLoop:
     auto renderSubmitInfo = vk::SubmitInfo{}.setWaitSemaphores(swapchain->imageAvailableSemaphores[0].get()).setCommandBuffers(renderCommandBuffer.get()).setSignalSemaphores(renderFinishedSemaphores[0].get()).setWaitDstStageMask(waitStage);
     context->queues[VulkanContext::Queue::COMPUTE].queue.submit(renderSubmitInfo, inflightFences[0].get());
 
+    if (captureFrameInFlight)
+    {
+        ret = context->device->waitForFences(inflightFences[0].get(), VK_TRUE, UINT64_MAX);
+        if (ret != vk::Result::eSuccess)
+        {
+            throw std::runtime_error("Failed to wait for frame capture fence");
+        }
+        saveCapturedFrame();
+    }
+
     vk::PresentInfoKHR presentInfo{};
     presentInfo.waitSemaphoreCount = 1;
     presentInfo.pWaitSemaphores = &renderFinishedSemaphores[0].get();
@@ -2235,6 +2536,13 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
 
         if (configuration.enableGui)
         {
+            recordFrameCapture(renderCommandBuffer.get(),
+                               vk::ImageLayout::eColorAttachmentOptimal,
+                               vk::AccessFlagBits::eColorAttachmentWrite,
+                               vk::PipelineStageFlagBits::eColorAttachmentOutput,
+                               vk::ImageLayout::eColorAttachmentOptimal,
+                               vk::AccessFlagBits::eColorAttachmentWrite,
+                               vk::PipelineStageFlagBits::eColorAttachmentOutput);
             imguiManager->draw(renderCommandBuffer.get(), currentImageIndex,
                                std::bind(&GUIManager::buildGui, &guiManager));
         }
@@ -2716,19 +3024,37 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
 
     if (configuration.enableGui)
     {
-        imageMemoryBarrier.newLayout = vk::ImageLayout::eColorAttachmentOptimal;
-        imageMemoryBarrier.dstAccessMask = vk::AccessFlagBits::eColorAttachmentWrite;
-        renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
-                                             vk::PipelineStageFlagBits::eColorAttachmentOutput,
-                                             vk::DependencyFlagBits::eByRegion, nullptr, nullptr, imageMemoryBarrier);
+        if (!recordFrameCapture(renderCommandBuffer.get(),
+                                vk::ImageLayout::eGeneral,
+                                vk::AccessFlagBits::eShaderWrite,
+                                vk::PipelineStageFlagBits::eComputeShader,
+                                vk::ImageLayout::eColorAttachmentOptimal,
+                                vk::AccessFlagBits::eColorAttachmentWrite,
+                                vk::PipelineStageFlagBits::eColorAttachmentOutput))
+        {
+            imageMemoryBarrier.newLayout = vk::ImageLayout::eColorAttachmentOptimal;
+            imageMemoryBarrier.dstAccessMask = vk::AccessFlagBits::eColorAttachmentWrite;
+            renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                                                 vk::PipelineStageFlagBits::eColorAttachmentOutput,
+                                                 vk::DependencyFlagBits::eByRegion, nullptr, nullptr, imageMemoryBarrier);
+        }
     }
     else
     {
-        imageMemoryBarrier.newLayout = vk::ImageLayout::ePresentSrcKHR;
-        imageMemoryBarrier.dstAccessMask = vk::AccessFlagBits::eMemoryRead;
-        renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
-                                             vk::PipelineStageFlagBits::eBottomOfPipe,
-                                             vk::DependencyFlagBits::eByRegion, nullptr, nullptr, imageMemoryBarrier);
+        if (!recordFrameCapture(renderCommandBuffer.get(),
+                                vk::ImageLayout::eGeneral,
+                                vk::AccessFlagBits::eShaderWrite,
+                                vk::PipelineStageFlagBits::eComputeShader,
+                                vk::ImageLayout::ePresentSrcKHR,
+                                vk::AccessFlagBits::eMemoryRead,
+                                vk::PipelineStageFlagBits::eBottomOfPipe))
+        {
+            imageMemoryBarrier.newLayout = vk::ImageLayout::ePresentSrcKHR;
+            imageMemoryBarrier.dstAccessMask = vk::AccessFlagBits::eMemoryRead;
+            renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                                                 vk::PipelineStageFlagBits::eBottomOfPipe,
+                                                 vk::DependencyFlagBits::eByRegion, nullptr, nullptr, imageMemoryBarrier);
+        }
     }
     renderCommandBuffer->writeTimestamp(vk::PipelineStageFlagBits::eComputeShader, context->queryPool.get(),
                                         queryManager->registerQuery("render_end"));
@@ -2965,6 +3291,111 @@ void Renderer::recordLabelRenderCommandBuffer(uint32_t numInstances, uint32_t wi
         {}, nullptr, nullptr, readBarriers);
 
     labelRenderCommandBuffer->end();
+}
+
+bool Renderer::recordFrameCapture(vk::CommandBuffer commandBuffer,
+                                  vk::ImageLayout oldLayout,
+                                  vk::AccessFlags srcAccessMask,
+                                  vk::PipelineStageFlags srcStageMask,
+                                  vk::ImageLayout restoreLayout,
+                                  vk::AccessFlags restoreAccessMask,
+                                  vk::PipelineStageFlags restoreStageMask)
+{
+    if (!guiManager.captureFramePending || captureFrameInFlight)
+    {
+        return false;
+    }
+
+    guiManager.captureFramePending = false;
+
+    if (!swapchain->transferSrcSupported)
+    {
+        guiManager.captureFrameStatus = "Frame capture is not supported by this swapchain.";
+        spdlog::warn("Frame capture requested, but swapchain transfer-src usage is unavailable");
+        return false;
+    }
+
+    if (!isCaptureFormatSupported(swapchain->swapchainFormat))
+    {
+        guiManager.captureFrameStatus = "Frame capture format is unsupported.";
+        spdlog::warn("Frame capture requested with unsupported swapchain format {}",
+                     static_cast<int>(swapchain->swapchainFormat));
+        return false;
+    }
+
+    captureReadbackExtent = getRenderExtent();
+    captureReadbackFormat = swapchain->swapchainFormat;
+    captureReadbackPath = makeCapturePath(captureFrameCounter++, guiManager);
+    captureReadbackBuffer = Buffer::readback(
+        context, static_cast<unsigned long>(captureReadbackExtent.width) *
+                     captureReadbackExtent.height * 4u);
+    captureFrameInFlight = true;
+    guiManager.captureFrameInProgress = true;
+    guiManager.captureFrameStatus = "Capturing...";
+
+    vk::ImageMemoryBarrier toTransfer{};
+    toTransfer.oldLayout = oldLayout;
+    toTransfer.newLayout = vk::ImageLayout::eTransferSrcOptimal;
+    toTransfer.image = swapchain->swapchainImages[currentImageIndex]->image;
+    toTransfer.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    toTransfer.srcAccessMask = srcAccessMask;
+    toTransfer.dstAccessMask = vk::AccessFlagBits::eTransferRead;
+    toTransfer.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toTransfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    commandBuffer.pipelineBarrier(srcStageMask, vk::PipelineStageFlagBits::eTransfer,
+                                  vk::DependencyFlagBits::eByRegion, nullptr, nullptr, toTransfer);
+
+    vk::BufferImageCopy region{};
+    region.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
+    region.imageOffset = vk::Offset3D{0, 0, 0};
+    region.imageExtent = vk::Extent3D{captureReadbackExtent.width, captureReadbackExtent.height, 1};
+    commandBuffer.copyImageToBuffer(swapchain->swapchainImages[currentImageIndex]->image,
+                                    vk::ImageLayout::eTransferSrcOptimal,
+                                    captureReadbackBuffer->buffer, region);
+
+    vk::ImageMemoryBarrier restore{};
+    restore.oldLayout = vk::ImageLayout::eTransferSrcOptimal;
+    restore.newLayout = restoreLayout;
+    restore.image = swapchain->swapchainImages[currentImageIndex]->image;
+    restore.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    restore.srcAccessMask = vk::AccessFlagBits::eTransferRead;
+    restore.dstAccessMask = restoreAccessMask;
+    restore.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    restore.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, restoreStageMask,
+                                  vk::DependencyFlagBits::eByRegion, nullptr, nullptr, restore);
+
+    return true;
+}
+
+void Renderer::saveCapturedFrame()
+{
+    if (!captureFrameInFlight || !captureReadbackBuffer)
+    {
+        return;
+    }
+
+    try
+    {
+        captureReadbackBuffer->invalidate(0, VK_WHOLE_SIZE);
+        saveSwapchainPng(static_cast<const uint8_t *>(captureReadbackBuffer->allocation_info.pMappedData),
+                         captureReadbackExtent.width, captureReadbackExtent.height,
+                         captureReadbackFormat, captureReadbackPath);
+
+        const std::string filename = std::filesystem::path(captureReadbackPath).filename().string();
+        guiManager.captureFrameStatus = "Saved " + filename;
+        spdlog::info("Captured frame to {}", captureReadbackPath);
+    }
+    catch (const std::exception &e)
+    {
+        guiManager.captureFrameStatus = std::string("Capture failed: ") + e.what();
+        spdlog::warn("Frame capture failed: {}", e.what());
+    }
+
+    captureReadbackBuffer.reset();
+    captureReadbackPath.clear();
+    captureFrameInFlight = false;
+    guiManager.captureFrameInProgress = false;
 }
 
 void Renderer::runAutoLabeling()

@@ -18,6 +18,7 @@ public:
     vk::Format swapchainFormat;
     vk::PresentModeKHR presentMode;
     uint32_t imageCount;
+    bool transferSrcSupported = false;
 
     void recreate();
 private:

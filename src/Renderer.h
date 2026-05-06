@@ -376,7 +376,24 @@ private:
 
     void recordLabelRenderCommandBuffer(uint32_t numInstances, uint32_t width, uint32_t height);
 
+    bool recordFrameCapture(vk::CommandBuffer commandBuffer,
+                            vk::ImageLayout oldLayout,
+                            vk::AccessFlags srcAccessMask,
+                            vk::PipelineStageFlags srcStageMask,
+                            vk::ImageLayout restoreLayout,
+                            vk::AccessFlags restoreAccessMask,
+                            vk::PipelineStageFlags restoreStageMask);
+
+    void saveCapturedFrame();
+
     void runAutoLabeling();
+
+    std::shared_ptr<Buffer> captureReadbackBuffer;
+    vk::Extent2D captureReadbackExtent{};
+    vk::Format captureReadbackFormat = vk::Format::eUndefined;
+    std::string captureReadbackPath;
+    bool captureFrameInFlight = false;
+    uint32_t captureFrameCounter = 0;
 };
 
 

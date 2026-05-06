@@ -16,10 +16,11 @@ public:
     };
 
     struct GaussianMaterial {
-        uint32_t segmentId;
-        float    diffuse;
-        float    specular;
-        float    _pad;
+        uint32_t segmentId;   // DMS class ID (1-56)
+        float    diffuse;     // Lambertian weight [0,1]
+        float    specular;    // Fresnel hint for dielectrics [0,1]
+        float    roughness;   // perceptual roughness [0=mirror, 1=matte]
+        float    metallic;    // 0=dielectric, 1=conductor
     };
 
     struct LabelViewResult {

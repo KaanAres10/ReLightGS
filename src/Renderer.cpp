@@ -292,6 +292,7 @@ void Renderer::initialize()
         createNormalsPipeline();
         createShadowPipelines();
         createLitPipeline();
+        createMaterialLabPipeline();
         recordPreprocessCommandBuffer();
         recordShadowPreprocessCommandBuffer();
         labelRenderCommandBuffer = std::move(context->device->allocateCommandBuffersUnique(
@@ -302,6 +303,10 @@ void Renderer::initialize()
         guiManager.sceneName = (sep != std::string::npos)
                                    ? configuration.scene.substr(sep + 1)
                                    : configuration.scene;
+    }
+    else
+    {
+        createMaterialLabPipeline();
     }
 }
 
@@ -515,6 +520,8 @@ void Renderer::recreateSwapchain()
         return;
     }
 
+    createMaterialLabPipeline();
+
     if (!sceneLoaded)
         return;
 
@@ -583,6 +590,30 @@ void Renderer::loadSceneToGPU()
 
     // reset descriptor pool
     context->device->resetDescriptorPool(context->descriptorPool.get());
+}
+
+void Renderer::closeScene()
+{
+    context->device->waitIdle();
+
+    sceneLoaded = false;
+    guiManager.sceneLoaded = false;
+    guiManager.materialPreviewMode = 0;
+    guiManager.pendingReferenceView = false;
+    guiManager.autoLabelPending = false;
+    guiManager.showLabels = false;
+    guiManager.sceneName.clear();
+    guiManager.gaussianCount = 0;
+    configuration.scene.clear();
+
+    camera.position = glm::vec3(5.60f, 1.55f, 2.11f);
+    camera.rotation = glm::normalize(glm::quat(0.6653047f, -0.0500245f, 0.7427973f, 0.0558512f));
+    camera.fov = 45.0f;
+    camera.nearPlane = 0.1f;
+    camera.farPlane = 1000.0f;
+    orbitDistance = glm::length(camera.position);
+    orbitTarget = camera.position + glm::mat3_cast(camera.rotation) * glm::vec3(0.0f, 0.0f, -orbitDistance);
+    syncOrbitFromCamera();
 }
 
 void Renderer::resetSceneView()
@@ -696,6 +727,7 @@ void Renderer::loadScene(const std::string &path)
     context->device->waitIdle();
     configuration.scene = path;
     sortBufferSizeMultiplier = 1;
+    guiManager.materialPreviewMode = 0;
 
     // Destroy all pipelines (and their UniqueDescriptorSets) before resetDescriptorPool.
     // resetDescriptorPool invalidates existing VkDescriptorSet handles; if UniqueDescriptorSet
@@ -712,6 +744,7 @@ void Renderer::loadScene(const std::string &path)
     depthVisualizePipeline.reset();
     normalsPipeline.reset();
     litPipeline.reset();
+    materialLabPipeline.reset();
     shadowPreprocessPipeline.reset();
     shadowPrefixSumPipeline.reset();
     shadowPreprocessSortPipeline.reset();
@@ -738,6 +771,7 @@ void Renderer::loadScene(const std::string &path)
     createNormalsPipeline();
     createShadowPipelines();
     createLitPipeline();
+    createMaterialLabPipeline();
     recordPreprocessCommandBuffer();
     recordShadowPreprocessCommandBuffer();
     if (!labelRenderCommandBuffer)
@@ -1224,7 +1258,7 @@ void Renderer::createLabelScratchImage()
 void Renderer::createGaussianMaterialBuffer()
 {
     uint32_t n = scene->getNumVertices();
-    gaussianMaterials.assign(n, {100u, 0.70f, 0.15f, 0.0f});
+    gaussianMaterials.assign(n, {100u, 0.70f, 0.15f, 0.70f, 0.00f});
 
     std::string cachePath = configuration.scene + ".labels.bin";
     if (std::filesystem::exists(cachePath))
@@ -1236,8 +1270,10 @@ void Renderer::createGaussianMaterialBuffer()
             for (uint32_t i = 0; i < n; i++)
             {
                 gaussianMaterials[i].segmentId = cached[i].segmentId;
-                gaussianMaterials[i].diffuse = cached[i].diffuse;
-                gaussianMaterials[i].specular = cached[i].specular;
+                gaussianMaterials[i].diffuse   = cached[i].diffuse;
+                gaussianMaterials[i].specular  = cached[i].specular;
+                gaussianMaterials[i].roughness = cached[i].roughness;
+                gaussianMaterials[i].metallic  = cached[i].metallic;
             }
         }
         else
@@ -1382,8 +1418,119 @@ void Renderer::createLitPipeline()
     litPropertySet->build();
     litPipeline->addDescriptorSet(7, litPropertySet);
 
+    // set 8: dominant Gaussian ID image (for segId lookup in label viz)
+    auto litGaussianIdSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    litGaussianIdSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                               vk::ShaderStageFlagBits::eCompute, gaussianIdImage);
+    litGaussianIdSet->build();
+    litPipeline->addDescriptorSet(8, litGaussianIdSet);
+
+    // set 9: Gaussian material buffer (for mats[bestGid].segmentId)
+    auto litMaterialSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    litMaterialSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                              vk::ShaderStageFlagBits::eCompute, gaussianMaterialBuffer);
+    litMaterialSet->build();
+    litPipeline->addDescriptorSet(9, litMaterialSet);
+
     litPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(NormalsPushConstants));
     litPipeline->build();
+}
+
+void Renderer::createMaterialLabPipeline()
+{
+    if (!matLabCameraBuffer)
+        matLabCameraBuffer = Buffer::uniform(context, sizeof(UniformBuffer));
+    if (!matLabLitBuffer)
+        matLabLitBuffer = Buffer::uniform(context, sizeof(LitUniformBuffer));
+
+    materialLabPipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "material_test", SPV_MATERIAL_TEST, SPV_MATERIAL_TEST_len));
+
+    auto camSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    camSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
+                                       vk::ShaderStageFlagBits::eCompute, matLabCameraBuffer);
+    camSet->build();
+    materialLabPipeline->addDescriptorSet(0, camSet);
+
+    auto outSet = std::make_shared<DescriptorSet>(context, 1);
+    for (auto &image : swapchain->swapchainImages)
+    {
+        outSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                          vk::ShaderStageFlagBits::eCompute, image);
+    }
+    outSet->build();
+    materialLabPipeline->addDescriptorSet(1, outSet);
+
+    auto litSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    litSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
+                                       vk::ShaderStageFlagBits::eCompute, matLabLitBuffer);
+    litSet->build();
+    materialLabPipeline->addDescriptorSet(2, litSet);
+
+    materialLabPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(MatLabPushConstants));
+    materialLabPipeline->build();
+}
+
+void Renderer::updateMatLabUniforms()
+{
+    UniformBuffer camData{};
+    const auto viewportExtent = getRenderExtent();
+    camData.width  = viewportExtent.width;
+    camData.height = viewportExtent.height;
+
+    camData.camera_position = glm::vec4(camera.position, 1.0f);
+
+    auto rotation    = glm::mat4_cast(camera.rotation);
+    auto translation = glm::translate(glm::mat4(1.0f), camera.position);
+    glm::mat4 camView = (guiManager.cameraMode == 0)
+        ? glm::lookAt(camera.position, orbitTarget, glm::vec3(0.0f, 1.0f, 0.0f))
+        : glm::inverse(translation * rotation);
+
+    float tan_fovx = std::tan(glm::radians(camera.fov) / 2.0f);
+    float tan_fovy  = tan_fovx * static_cast<float>(viewportExtent.height) / static_cast<float>(viewportExtent.width);
+
+    auto proj = glm::perspective(std::atan(tan_fovy) * 2.0f,
+                                 static_cast<float>(viewportExtent.width) / static_cast<float>(viewportExtent.height),
+                                 camera.nearPlane, camera.farPlane);
+
+    camData.view_mat = camView;
+    camData.proj_mat = proj * camView;
+
+    for (int c = 0; c < 4; c++)
+    {
+        camData.view_mat[c][1] *= -1.0f;
+        camData.view_mat[c][2] *= -1.0f;
+        camData.proj_mat[c][1] *= -1.0f;
+    }
+
+    camData.tan_fovx = tan_fovx;
+    camData.tan_fovy = tan_fovy;
+
+    matLabCameraBuffer->upload(&camData, sizeof(UniformBuffer), 0);
+
+    // Feed gizmo matrices (pre-flip, OpenGL convention) so ImGuizmo can draw in Material Lab
+    memcpy(guiManager.gizmoView, glm::value_ptr(camView), sizeof(float) * 16);
+    memcpy(guiManager.gizmoProj, glm::value_ptr(proj), sizeof(float) * 16);
+
+    LitUniformBuffer litData{};
+    litData.lightPositionWorld = glm::vec4(
+        guiManager.lightPositionWorld[0], guiManager.lightPositionWorld[1],
+        guiManager.lightPositionWorld[2], guiManager.lightRange);
+    litData.lightColorIntensity = glm::vec4(
+        guiManager.lightColor[0], guiManager.lightColor[1],
+        guiManager.lightColor[2], guiManager.lightIntensity);
+    litData.ambientColorStrength = glm::vec4(
+        guiManager.lightAmbientColor[0], guiManager.lightAmbientColor[1],
+        guiManager.lightAmbientColor[2], guiManager.lightAmbientStrength);
+    litData.lightDirection = glm::vec4(
+        guiManager.lightDirection[0], guiManager.lightDirection[1],
+        guiManager.lightDirection[2], 0.0f);
+    litData.specularStrength = guiManager.lightSpecularStrength;
+    litData.lightType = static_cast<uint32_t>(guiManager.lightType);
+    litData.shadowBias = 0.0f;
+    litData._pad = 0.0f;
+
+    matLabLitBuffer->upload(&litData, sizeof(LitUniformBuffer), 0);
 }
 
 void Renderer::createShadowDepthAccumImage()
@@ -1703,6 +1850,13 @@ void Renderer::draw()
     }
     context->device->resetFences(inflightFences[0].get());
 
+    if (guiManager.pendingCloseScene)
+    {
+        guiManager.pendingCloseScene = false;
+        guiManager.pendingScenePath.clear();
+        closeScene();
+    }
+
     // Pick up file load requested from GUI (safe here: GPU idle from previous frame fence)
     if (!guiManager.pendingScenePath.empty())
     {
@@ -1763,6 +1917,10 @@ startOfRenderLoop:
                 throw std::runtime_error("Failed to wait for shadow preprocess fence");
             context->device->resetFences(inflightFences[0].get());
         }
+    }
+    else if (guiManager.materialPreviewMode != 0)
+    {
+        updateMatLabUniforms();
     }
 
     if (!recordRenderCommandBuffer(0))
@@ -1942,17 +2100,68 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         renderCommandBuffer->begin(vk::CommandBufferBeginInfo{});
 
         vk::ImageMemoryBarrier barrier{};
-        barrier.oldLayout = vk::ImageLayout::eUndefined;
-        barrier.newLayout = vk::ImageLayout::eColorAttachmentOptimal;
         barrier.image = swapchain->swapchainImages[currentImageIndex]->image;
         barrier.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-        barrier.srcAccessMask = vk::AccessFlagBits::eNoneKHR;
-        barrier.dstAccessMask = vk::AccessFlagBits::eColorAttachmentWrite;
         barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
-                                             vk::PipelineStageFlagBits::eColorAttachmentOutput,
-                                             vk::DependencyFlagBits::eByRegion, nullptr, nullptr, barrier);
+
+        if (guiManager.materialPreviewMode != 0 && materialLabPipeline)
+        {
+            barrier.oldLayout = vk::ImageLayout::eUndefined;
+            barrier.newLayout = vk::ImageLayout::eGeneral;
+            barrier.srcAccessMask = vk::AccessFlagBits::eNoneKHR;
+            barrier.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
+            renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                                                 vk::PipelineStageFlagBits::eComputeShader,
+                                                 vk::DependencyFlagBits::eByRegion, nullptr, nullptr, barrier);
+
+            materialLabPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, currentImageIndex, 0});
+            const auto [mlW, mlH] = getRenderExtent();
+            MatLabPushConstants mlpc{
+                static_cast<uint32_t>(guiManager.materialPreviewMode),
+                static_cast<uint32_t>(guiManager.previewMaterialId),
+                guiManager.previewRoughnessOvr,
+                guiManager.previewMetallicOvr,
+                guiManager.previewDiffuseOvr,
+                guiManager.previewSpecularOvr};
+            renderCommandBuffer->pushConstants(materialLabPipeline->pipelineLayout.get(),
+                                               vk::ShaderStageFlagBits::eCompute, 0,
+                                               sizeof(MatLabPushConstants), &mlpc);
+            renderCommandBuffer->dispatch((mlW + TILE_WIDTH - 1) / TILE_WIDTH,
+                                          (mlH + TILE_HEIGHT - 1) / TILE_HEIGHT, 1);
+
+            barrier.oldLayout = vk::ImageLayout::eGeneral;
+            barrier.newLayout = vk::ImageLayout::eColorAttachmentOptimal;
+            barrier.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
+            barrier.dstAccessMask = vk::AccessFlagBits::eColorAttachmentWrite;
+            renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                                                 vk::PipelineStageFlagBits::eColorAttachmentOutput,
+                                                 vk::DependencyFlagBits::eByRegion, nullptr, nullptr, barrier);
+        }
+        else
+        {
+            barrier.oldLayout = vk::ImageLayout::eUndefined;
+            barrier.newLayout = vk::ImageLayout::eTransferDstOptimal;
+            barrier.srcAccessMask = vk::AccessFlagBits::eNoneKHR;
+            barrier.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
+            renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                                                 vk::PipelineStageFlagBits::eTransfer,
+                                                 vk::DependencyFlagBits::eByRegion, nullptr, nullptr, barrier);
+
+            const vk::ClearColorValue clearColor(std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f});
+            const vk::ImageSubresourceRange colorRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+            renderCommandBuffer->clearColorImage(swapchain->swapchainImages[currentImageIndex]->image,
+                                                 vk::ImageLayout::eTransferDstOptimal,
+                                                 clearColor, colorRange);
+
+            barrier.oldLayout = vk::ImageLayout::eTransferDstOptimal;
+            barrier.newLayout = vk::ImageLayout::eColorAttachmentOptimal;
+            barrier.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
+            barrier.dstAccessMask = vk::AccessFlagBits::eColorAttachmentWrite;
+            renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+                                                 vk::PipelineStageFlagBits::eColorAttachmentOutput,
+                                                 vk::DependencyFlagBits::eByRegion, nullptr, nullptr, barrier);
+        }
 
         if (configuration.enableGui)
         {
@@ -2277,9 +2486,9 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         depthBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         depthBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 
-        const bool runDepthViz = guiManager.depthVizEnabled;
-        const bool runLitViz = !runDepthViz && guiManager.litVizEnabled;
-        const bool runNormalViz = !runDepthViz && guiManager.normalVizEnabled;
+        const bool runDepthViz   = guiManager.depthVizEnabled;
+        const bool runLitViz     = !runDepthViz && guiManager.litVizEnabled;
+        const bool runNormalViz  = !runDepthViz && !runLitViz && guiManager.normalVizEnabled;
 
         // color_accum: write → read (needed for lit pass)
         vk::ImageMemoryBarrier colorBarrier{};
@@ -2351,14 +2560,14 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         else if (runLitViz)
         {
             litPipeline->bind(renderCommandBuffer, 0,
-                              std::vector<uint32_t>{0, 0, 0, 0, 0, currentImageIndex, 0, 0});
+                              std::vector<uint32_t>{0, 0, 0, 0, 0, currentImageIndex, 0, 0, 0, 0});
             NormalsPushConstants npc{
                 static_cast<uint32_t>(guiManager.normalEstMode),
                 static_cast<uint32_t>(guiManager.depthFilterMode),
                 guiManager.depthFilterSharpness,
                 guiManager.depthFilterEpsilon,
                 guiManager.isoDepthEnabled ? 1u : 0u,
-                guiManager.showLabels ? 1u : 0u};
+                guiManager.showLabels      ? 1u : 0u};
             renderCommandBuffer->pushConstants(litPipeline->pipelineLayout.get(),
                                                vk::ShaderStageFlagBits::eCompute, 0,
                                                sizeof(NormalsPushConstants), &npc);

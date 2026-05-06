@@ -42,8 +42,23 @@ layout(set = 5, binding = 0) uniform writeonly image2D output_image;
 // set 6 – accumulated analytic normals from render.comp (max-density plane mode)
 layout(rgba32f, set = 6, binding = 0) uniform readonly image2D normal_accum;
 
-// set 7 – per-pixel material properties (R=diffuse, G=specular, A=weight)
+// set 7 – per-pixel material properties (R=diffuse, G=specular, B=roughness, A=metallic)
 layout(rgba32f, set = 7, binding = 0) uniform readonly image2D property_accum;
+
+// set 8 – dominant Gaussian ID per pixel (for segId lookup)
+layout(r32ui, set = 8, binding = 0) uniform readonly uimage2D gaussian_id_image;
+
+// set 9 – Gaussian material buffer (for mats[bestGid].segmentId)
+struct GaussianMaterial {
+    uint  segmentId;
+    float diffuse;
+    float specular;
+    float roughness;
+    float metallic;
+};
+layout(std430, set = 9, binding = 0) readonly buffer GaussianMaterials {
+    GaussianMaterial mats[];
+};
 
 layout(push_constant) uniform Constants {
     uint  normalEstMode;        // 0=cross, 1=plane fit, 2=RaDe-GS analytical, 3=Σ⁻¹ plane
@@ -57,6 +72,124 @@ layout(push_constant) uniform Constants {
 layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
 
 const float MIN_WEIGHT = 0.01;
+const float PI = 3.14159265;
+
+// ── class albedo (label colors, reused by showLabels and sphere preview) ──────
+
+vec3 getClassAlbedo(uint classId) {
+    switch (classId) {
+        // Organics / biological
+        case  1u: return vec3(0.90, 0.70, 0.55); // animal skin
+        case  2u: return vec3(0.92, 0.88, 0.78); // bone/teeth/horn
+        case 17u: return vec3(0.85, 0.55, 0.30); // food
+        case 18u: return vec3(0.85, 0.75, 0.60); // fur
+        case 21u: return vec3(0.40, 0.30, 0.20); // hair
+        case 37u: return vec3(0.95, 0.75, 0.65); // skin/lips
+        // Fabrics / soft materials
+        case  4u: return vec3(0.85, 0.80, 0.65); // cardboard
+        case  5u: return vec3(0.70, 0.45, 0.30); // carpet/rug
+        case 11u: return vec3(0.80, 0.70, 0.50); // cork
+        case 13u: return vec3(0.45, 0.25, 0.60); // fabric/cloth
+        case 24u: return vec3(0.55, 0.35, 0.20); // leather
+        case 30u: return vec3(0.95, 0.95, 0.85); // paper
+        case 35u: return vec3(0.20, 0.20, 0.20); // rubber/latex
+        case 51u: return vec3(0.75, 0.60, 0.35); // wicker
+        // Wood
+        case 52u: return vec3(0.60, 0.35, 0.15); // wood
+        case 53u: return vec3(0.35, 0.55, 0.20); // wood, tree
+        // Masonry / stone / concrete
+        case  3u: return vec3(0.72, 0.45, 0.32); // brickwork
+        case  6u: return vec3(0.88, 0.88, 0.85); // ceiling tile
+        case 10u: return vec3(0.60, 0.60, 0.58); // concrete
+        case 12u: return vec3(0.65, 0.60, 0.55); // engineered stone
+        case 36u: return vec3(0.88, 0.82, 0.62); // sand
+        case 41u: return vec3(0.45, 0.35, 0.20); // soil/mud
+        case 43u: return vec3(0.55, 0.50, 0.45); // stone, natural
+        case 44u: return vec3(0.45, 0.50, 0.55); // stone, polished
+        case 56u: return vec3(0.25, 0.25, 0.25); // asphalt
+        // Ceramic / tile
+        case  7u: return vec3(0.90, 0.85, 0.75); // ceramic
+        case 46u: return vec3(0.70, 0.85, 0.90); // tile
+        // Metal / highly reflective
+        case 19u: return vec3(0.90, 0.80, 0.20); // gemstone
+        case 26u: return vec3(0.75, 0.75, 0.80); // metal
+        case 27u: return vec3(0.90, 0.95, 0.98); // mirror
+        // Glass / transparent
+        case 20u: return vec3(0.50, 0.85, 0.95); // glass
+        case 23u: return vec3(0.80, 0.92, 0.98); // ice
+        case 33u: return vec3(0.65, 0.90, 0.85); // plastic, clear
+        case 48u: return vec3(0.20, 0.50, 0.90); // water
+        // Plastic / synthetic
+        case  8u: return vec3(0.25, 0.25, 0.22); // chalkboard
+        case  9u: return vec3(0.90, 0.60, 0.10); // clutter
+        case 34u: return vec3(0.30, 0.60, 0.90); // plastic, non-clear
+        case 47u: return vec3(0.95, 0.80, 0.85); // wallpaper
+        case 49u: return vec3(0.95, 0.90, 0.50); // wax
+        case 50u: return vec3(0.96, 0.96, 0.96); // whiteboard
+        // Surface coatings / printed
+        case 29u: return vec3(0.85, 0.85, 0.82); // paint/plaster/enamel
+        case 32u: return vec3(0.70, 0.60, 0.80); // photograph/painting
+        // Nature / environment
+        case 15u: return vec3(1.00, 0.45, 0.05); // fire
+        case 16u: return vec3(0.20, 0.70, 0.20); // foliage
+        case 38u: return vec3(0.45, 0.65, 0.95); // sky
+        case 39u: return vec3(0.95, 0.97, 1.00); // snow
+        case 100u: return vec3(0.90, 0.60, 0.10); // unlabeled
+        default:   return vec3(0.50, 0.50, 0.50);
+    }
+}
+
+// ── Cook-Torrance GGX BRDF ────────────────────────────────────────────────────
+
+float D_GGX(float NdotH, float roughness) {
+    float a  = roughness * roughness;
+    float a2 = a * a;
+    float d  = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    return a2 / (PI * d * d + 1e-7);
+}
+
+// Height-correlated Smith G2 for GGX (Heitz 2014) — denominator 4*NdotV*NdotL baked in.
+float G_SmithGGX(float NdotV, float NdotL, float roughness) {
+    float a  = roughness * roughness;
+    float a2 = a * a;
+    float ggxV = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);
+    float ggxL = NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
+    return 0.5 / (ggxV + ggxL + 1e-7);
+}
+
+vec3 F_Schlick(float VdotH, vec3 F0) {
+    return F0 + (vec3(1.0) - F0) * pow(1.0 - VdotH, 5.0);
+}
+
+// matSpecular encodes dielectric F0 hint: F0 = 0.16 * specular^2
+// (specular=0.5 → F0=0.04 for common glass/plastic; Filament convention).
+// For metals, F0 = baseColor (tinted fresnel).
+// Returns (diffuse + specular) * NdotL; caller multiplies by lColor * intensity * attenuation * shadow.
+vec3 cookTorranceBRDF(vec3 baseColor, float matDiffuse, float matSpecular,
+                      float roughness, float metallic,
+                      vec3 N, vec3 V, vec3 L)
+{
+    roughness = max(roughness, 0.01);
+    vec3  H     = normalize(V + L);
+    float NdotL = max(dot(N, L), 0.0);
+    float NdotV = max(dot(N, V), 1e-4);
+    float NdotH = max(dot(N, H), 0.0);
+    float VdotH = max(dot(V, H), 0.0);
+
+    float dielectricF0 = 0.16 * matSpecular * matSpecular;
+    vec3  F0 = mix(vec3(dielectricF0), baseColor, metallic);
+
+    if (NdotL < 1e-5) return vec3(0.0);
+
+    vec3  kS   = F_Schlick(VdotH, F0);
+    float D    = D_GGX(NdotH, roughness);
+    float G    = G_SmithGGX(NdotV, NdotL, roughness);
+    vec3  spec = D * G * kS;
+    vec3  kD   = (vec3(1.0) - kS) * (1.0 - metallic);
+    vec3  diff = kD * baseColor * matDiffuse;  // no /PI — light intensity is artist-tuned, not physical units
+
+    return (diff + spec) * NdotL;
+}
 
 // ── depth helpers ─────────────────────────────────────────────────────────────
 
@@ -282,78 +415,21 @@ void main() {
     }
     worldNormal = normalize(worldNormal);
 
-    vec4  matAccum   = imageLoad(property_accum, px);
-    float matWeight  = max(matAccum.a, 1e-5);
-    float pixDiffuse  = matAccum.r / matWeight;
-    float pixSpecular = matAccum.g / matWeight;
+    // Read per-pixel material properties; use depth_accum.g (=1-T) as normalization weight.
+    vec4  matAccum     = imageLoad(property_accum, px);
+    float matWeight    = max(imageLoad(depth_accum, px).g, 1e-5);
+    float pixDiffuse   = matAccum.r / matWeight;
+    float pixSpecular  = matAccum.g / matWeight;
+    float pixRoughness = matAccum.b / matWeight;
+    float pixMetallic  = matAccum.a / matWeight;
 
-    // Label visualization: color each pixel by its dominant semantic class.
+    // Dominant Gaussian segId for label visualization
+    uint bestGid  = imageLoad(gaussian_id_image, px).r;
+    uint pixSegId = (bestGid != 0xFFFFFFFFu) ? mats[bestGid].segmentId : 0u;
+
+    // Label visualization: flat class color overlay
     if (showLabels != 0u) {
-        uint classId = uint(matAccum.b + 0.5);
-        vec3 labelColor;
-        // DMS 46-class material taxonomy (Apple ml-dms-dataset)
-        switch (classId) {
-            // Organics / biological
-            case  1u: labelColor = vec3(0.90, 0.70, 0.55); break; // animal skin - peach
-            case  2u: labelColor = vec3(0.92, 0.88, 0.78); break; // bone/teeth/horn - ivory
-            case 17u: labelColor = vec3(0.85, 0.55, 0.30); break; // food - orange-brown
-            case 18u: labelColor = vec3(0.85, 0.75, 0.60); break; // fur - tan
-            case 21u: labelColor = vec3(0.40, 0.30, 0.20); break; // hair - dark brown
-            case 37u: labelColor = vec3(0.95, 0.75, 0.65); break; // skin/lips - light peach
-            // Fabrics / soft materials
-            case  4u: labelColor = vec3(0.85, 0.80, 0.65); break; // cardboard - beige
-            case  5u: labelColor = vec3(0.70, 0.45, 0.30); break; // carpet/rug - rust
-            case 11u: labelColor = vec3(0.80, 0.70, 0.50); break; // cork - tan
-            case 13u: labelColor = vec3(0.45, 0.25, 0.60); break; // fabric/cloth - purple
-            case 24u: labelColor = vec3(0.55, 0.35, 0.20); break; // leather - dark brown
-            case 30u: labelColor = vec3(0.95, 0.95, 0.85); break; // paper - off-white
-            case 35u: labelColor = vec3(0.20, 0.20, 0.20); break; // rubber/latex - near-black
-            case 51u: labelColor = vec3(0.75, 0.60, 0.35); break; // wicker - golden
-            // Wood
-            case 52u: labelColor = vec3(0.60, 0.35, 0.15); break; // wood - brown
-            case 53u: labelColor = vec3(0.35, 0.55, 0.20); break; // wood, tree - dark green
-            // Masonry / stone / concrete
-            case  3u: labelColor = vec3(0.72, 0.45, 0.32); break; // brickwork - brick red
-            case  6u: labelColor = vec3(0.88, 0.88, 0.85); break; // ceiling tile - light grey
-            case 10u: labelColor = vec3(0.60, 0.60, 0.58); break; // concrete - grey
-            case 12u: labelColor = vec3(0.65, 0.60, 0.55); break; // engineered stone - warm grey
-            case 36u: labelColor = vec3(0.88, 0.82, 0.62); break; // sand - yellow
-            case 41u: labelColor = vec3(0.45, 0.35, 0.20); break; // soil/mud - dark tan
-            case 43u: labelColor = vec3(0.55, 0.50, 0.45); break; // stone, natural - grey-brown
-            case 44u: labelColor = vec3(0.45, 0.50, 0.55); break; // stone, polished - blue-grey
-            case 56u: labelColor = vec3(0.25, 0.25, 0.25); break; // asphalt - dark grey
-            // Ceramic / tile
-            case  7u: labelColor = vec3(0.90, 0.85, 0.75); break; // ceramic - cream
-            case 46u: labelColor = vec3(0.70, 0.85, 0.90); break; // tile - light cyan
-            // Metal / highly reflective
-            case 19u: labelColor = vec3(0.90, 0.80, 0.20); break; // gemstone - gold
-            case 26u: labelColor = vec3(0.75, 0.75, 0.80); break; // metal - silver
-            case 27u: labelColor = vec3(0.90, 0.95, 0.98); break; // mirror - near-white
-            // Glass / transparent
-            case 20u: labelColor = vec3(0.50, 0.85, 0.95); break; // glass - cyan
-            case 23u: labelColor = vec3(0.80, 0.92, 0.98); break; // ice - pale blue
-            case 33u: labelColor = vec3(0.65, 0.90, 0.85); break; // plastic, clear - teal
-            case 48u: labelColor = vec3(0.20, 0.50, 0.90); break; // water - deep blue
-            // Plastic / synthetic
-            case  8u: labelColor = vec3(0.25, 0.25, 0.22); break; // chalkboard - dark grey-green
-            case  9u: labelColor = vec3(0.90, 0.60, 0.10); break; // clutter - orange
-            case 34u: labelColor = vec3(0.30, 0.60, 0.90); break; // plastic, non-clear - blue
-            case 47u: labelColor = vec3(0.95, 0.80, 0.85); break; // wallpaper - pink
-            case 49u: labelColor = vec3(0.95, 0.90, 0.50); break; // wax - yellow
-            case 50u: labelColor = vec3(0.96, 0.96, 0.96); break; // whiteboard - near-white
-            // Surface coatings / printed
-            case 29u: labelColor = vec3(0.85, 0.85, 0.82); break; // paint/plaster/enamel - off-white
-            case 32u: labelColor = vec3(0.70, 0.60, 0.80); break; // photograph/painting - lavender
-            // Nature / environment
-            case 15u: labelColor = vec3(1.00, 0.45, 0.05); break; // fire - bright orange
-            case 16u: labelColor = vec3(0.20, 0.70, 0.20); break; // foliage - green
-            case 38u: labelColor = vec3(0.45, 0.65, 0.95); break; // sky - light blue
-            case 39u: labelColor = vec3(0.95, 0.97, 1.00); break; // snow - near-white
-            // Fallbacks
-            case 100u: labelColor = vec3(0.90, 0.60, 0.10); break; // unlabeled Gaussian - orange
-            default:   labelColor = vec3(0.50, 0.50, 0.50); break; // grey
-        }
-        imageStore(output_image, px, vec4(labelColor, 1.0));
+        imageStore(output_image, px, vec4(getClassAlbedo(pixSegId), 1.0));
         return;
     }
 
@@ -387,14 +463,11 @@ void main() {
 
     float shadowFactor = sampleShadow(worldPos, worldNormal, lightDir);
 
-    float nDotL   = max(dot(worldNormal, lightDir), 0.0);
-    vec3  halfVec = normalize(lightDir + viewDir);
-    float spec    = pow(max(dot(worldNormal, halfVec), 0.0), 32.0);
-
-    vec3 diffuse  = albedo   * lColor * (pixDiffuse  * intensity * attenuation * nDotL * shadowFactor);
-    vec3 ambient  = albedo   * ambColor * ambStr;
-    vec3 specular = lColor   * (pixSpecular * intensity * attenuation * spec * shadowFactor);
-
-    vec3 lit = clamp(ambient + diffuse + specular, 0.0, 1.0);
+    vec3 brdfResult = cookTorranceBRDF(albedo, pixDiffuse, pixSpecular,
+                                        pixRoughness, pixMetallic,
+                                        worldNormal, viewDir, lightDir);
+    vec3 radiance = brdfResult * lColor * intensity * attenuation * shadowFactor;
+    vec3 ambient  = albedo * ambColor * ambStr * pixDiffuse * (1.0 - pixMetallic);
+    vec3 lit = clamp(ambient + radiance, 0.0, 1.0);
     imageStore(output_image, px, vec4(lit, 1.0));
 }

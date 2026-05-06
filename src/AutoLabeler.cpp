@@ -11,62 +11,65 @@
 #include <spdlog/spdlog.h>
 
 static constexpr uint32_t CACHE_MAGIC = 0x4C424C47u; // "GLBL"
-static constexpr uint32_t CACHE_VERSION = 1u;
+static constexpr uint32_t CACHE_VERSION = 2u;
 
 // ── material table ────────────────────────────────────────────────────────────
 
 AutoLabeler::GaussianMaterial AutoLabeler::materialFromClassId(uint16_t id)
 {
+    // DMS taxonomy (Apple ml-dms-dataset, 46 classes)
+    // Fields: {segmentId, diffuse, specular, roughness, metallic}
+    // Disney/glTF PBR conventions: specular encodes dielectric F0 hint (0.16*s^2),
+    // metallic=1 suppresses diffuse and uses baseColor as F0.
     switch (id)
     {
-    // DMS taxonomy IDs (Apple ml-dms-dataset, 46 material classes)
-    case  1: return {id, 0.72f, 0.05f, 0.0f}; // Animal skin
-    case  2: return {id, 0.70f, 0.08f, 0.0f}; // Bone/teeth/horn
-    case  3: return {id, 0.75f, 0.05f, 0.0f}; // Brickwork
-    case  4: return {id, 0.80f, 0.02f, 0.0f}; // Cardboard
-    case  5: return {id, 0.85f, 0.02f, 0.0f}; // Carpet/rug
-    case  6: return {id, 0.80f, 0.05f, 0.0f}; // Ceiling tile
-    case  7: return {id, 0.65f, 0.45f, 0.0f}; // Ceramic
-    case  8: return {id, 0.60f, 0.05f, 0.0f}; // Chalkboard
-    case  9: return {id, 0.70f, 0.15f, 0.0f}; // Clutter
-    case 10: return {id, 0.75f, 0.08f, 0.0f}; // Concrete
-    case 11: return {id, 0.80f, 0.03f, 0.0f}; // Cork
-    case 12: return {id, 0.65f, 0.30f, 0.0f}; // Engineered stone
-    case 13: return {id, 0.85f, 0.03f, 0.0f}; // Fabric/cloth
-    case 15: return {id, 0.90f, 0.00f, 0.0f}; // Fire
-    case 16: return {id, 0.80f, 0.04f, 0.0f}; // Foliage
-    case 17: return {id, 0.75f, 0.10f, 0.0f}; // Food
-    case 18: return {id, 0.85f, 0.02f, 0.0f}; // Fur
-    case 19: return {id, 0.35f, 0.85f, 0.0f}; // Gemstone
-    case 20: return {id, 0.25f, 0.90f, 0.0f}; // Glass
-    case 21: return {id, 0.75f, 0.05f, 0.0f}; // Hair
-    case 23: return {id, 0.55f, 0.70f, 0.0f}; // Ice
-    case 24: return {id, 0.72f, 0.15f, 0.0f}; // Leather
-    case 26: return {id, 0.35f, 0.95f, 0.0f}; // Metal
-    case 27: return {id, 0.10f, 0.99f, 0.0f}; // Mirror
-    case 29: return {id, 0.82f, 0.10f, 0.0f}; // Paint/plaster/enamel
-    case 30: return {id, 0.85f, 0.04f, 0.0f}; // Paper
-    case 32: return {id, 0.80f, 0.10f, 0.0f}; // Photograph/painting
-    case 33: return {id, 0.30f, 0.80f, 0.0f}; // Plastic, clear
-    case 34: return {id, 0.65f, 0.35f, 0.0f}; // Plastic, non-clear
-    case 35: return {id, 0.70f, 0.08f, 0.0f}; // Rubber/latex
-    case 36: return {id, 0.80f, 0.04f, 0.0f}; // Sand
-    case 37: return {id, 0.75f, 0.07f, 0.0f}; // Skin/lips
-    case 38: return {id, 0.50f, 0.00f, 0.0f}; // Sky
-    case 39: return {id, 0.90f, 0.05f, 0.0f}; // Snow
-    case 41: return {id, 0.72f, 0.03f, 0.0f}; // Soil/mud
-    case 43: return {id, 0.75f, 0.08f, 0.0f}; // Stone, natural
-    case 44: return {id, 0.60f, 0.40f, 0.0f}; // Stone, polished
-    case 46: return {id, 0.65f, 0.45f, 0.0f}; // Tile
-    case 47: return {id, 0.82f, 0.05f, 0.0f}; // Wallpaper
-    case 48: return {id, 0.20f, 0.88f, 0.0f}; // Water
-    case 49: return {id, 0.60f, 0.50f, 0.0f}; // Wax
-    case 50: return {id, 0.82f, 0.20f, 0.0f}; // Whiteboard
-    case 51: return {id, 0.78f, 0.06f, 0.0f}; // Wicker
-    case 52: return {id, 0.78f, 0.10f, 0.0f}; // Wood
-    case 53: return {id, 0.75f, 0.04f, 0.0f}; // Wood, tree
-    case 56: return {id, 0.55f, 0.05f, 0.0f}; // Asphalt
-    default: return {id, 0.70f, 0.15f, 0.0f}; // unknown / unlabeled
+    case  1: return {id, 0.72f, 0.05f, 0.80f, 0.00f}; // Animal skin
+    case  2: return {id, 0.70f, 0.08f, 0.65f, 0.00f}; // Bone/teeth/horn
+    case  3: return {id, 0.75f, 0.05f, 0.90f, 0.00f}; // Brickwork
+    case  4: return {id, 0.80f, 0.02f, 0.95f, 0.00f}; // Cardboard
+    case  5: return {id, 0.85f, 0.02f, 0.95f, 0.00f}; // Carpet/rug
+    case  6: return {id, 0.80f, 0.05f, 0.85f, 0.00f}; // Ceiling tile
+    case  7: return {id, 0.65f, 0.45f, 0.25f, 0.00f}; // Ceramic
+    case  8: return {id, 0.60f, 0.05f, 0.90f, 0.00f}; // Chalkboard
+    case  9: return {id, 0.70f, 0.15f, 0.70f, 0.00f}; // Clutter
+    case 10: return {id, 0.75f, 0.08f, 0.85f, 0.00f}; // Concrete
+    case 11: return {id, 0.80f, 0.03f, 0.90f, 0.00f}; // Cork
+    case 12: return {id, 0.65f, 0.30f, 0.30f, 0.00f}; // Engineered stone
+    case 13: return {id, 0.85f, 0.03f, 0.95f, 0.00f}; // Fabric/cloth
+    case 15: return {id, 0.90f, 0.00f, 1.00f, 0.00f}; // Fire
+    case 16: return {id, 0.80f, 0.04f, 0.90f, 0.00f}; // Foliage
+    case 17: return {id, 0.75f, 0.10f, 0.80f, 0.00f}; // Food
+    case 18: return {id, 0.85f, 0.02f, 0.95f, 0.00f}; // Fur
+    case 19: return {id, 0.35f, 0.85f, 0.05f, 0.00f}; // Gemstone
+    case 20: return {id, 0.25f, 0.90f, 0.02f, 0.00f}; // Glass
+    case 21: return {id, 0.75f, 0.05f, 0.75f, 0.00f}; // Hair
+    case 23: return {id, 0.55f, 0.70f, 0.08f, 0.00f}; // Ice
+    case 24: return {id, 0.72f, 0.15f, 0.60f, 0.00f}; // Leather
+    case 26: return {id, 0.35f, 0.95f, 0.20f, 1.00f}; // Metal
+    case 27: return {id, 0.10f, 0.99f, 0.01f, 0.95f}; // Mirror
+    case 29: return {id, 0.82f, 0.10f, 0.50f, 0.00f}; // Paint/plaster/enamel
+    case 30: return {id, 0.85f, 0.04f, 0.90f, 0.00f}; // Paper
+    case 32: return {id, 0.80f, 0.10f, 0.80f, 0.00f}; // Photograph/painting
+    case 33: return {id, 0.30f, 0.80f, 0.10f, 0.00f}; // Plastic, clear
+    case 34: return {id, 0.65f, 0.35f, 0.40f, 0.00f}; // Plastic, non-clear
+    case 35: return {id, 0.70f, 0.08f, 0.85f, 0.00f}; // Rubber/latex
+    case 36: return {id, 0.80f, 0.04f, 0.98f, 0.00f}; // Sand
+    case 37: return {id, 0.75f, 0.07f, 0.75f, 0.00f}; // Skin/lips
+    case 38: return {id, 0.50f, 0.00f, 1.00f, 0.00f}; // Sky
+    case 39: return {id, 0.90f, 0.05f, 0.95f, 0.00f}; // Snow
+    case 41: return {id, 0.72f, 0.03f, 0.98f, 0.00f}; // Soil/mud
+    case 43: return {id, 0.75f, 0.08f, 0.85f, 0.00f}; // Stone, natural
+    case 44: return {id, 0.60f, 0.40f, 0.15f, 0.00f}; // Stone, polished
+    case 46: return {id, 0.65f, 0.45f, 0.15f, 0.00f}; // Tile
+    case 47: return {id, 0.82f, 0.05f, 0.85f, 0.00f}; // Wallpaper
+    case 48: return {id, 0.20f, 0.88f, 0.03f, 0.00f}; // Water
+    case 49: return {id, 0.60f, 0.50f, 0.30f, 0.00f}; // Wax
+    case 50: return {id, 0.82f, 0.20f, 0.30f, 0.00f}; // Whiteboard
+    case 51: return {id, 0.78f, 0.06f, 0.88f, 0.00f}; // Wicker
+    case 52: return {id, 0.78f, 0.10f, 0.55f, 0.00f}; // Wood
+    case 53: return {id, 0.75f, 0.04f, 0.92f, 0.00f}; // Wood, tree
+    case 56: return {id, 0.55f, 0.05f, 0.92f, 0.00f}; // Asphalt
+    default: return {id, 0.70f, 0.15f, 0.70f, 0.00f}; // unknown / unlabeled
     }
 }
 
@@ -379,8 +382,10 @@ void AutoLabeler::smoothLabels(const std::vector<glm::vec3> &positions,
     {
         auto mat = materialFromClassId(labels[i]);
         mats[i].segmentId = mat.segmentId;
-        mats[i].diffuse = mat.diffuse;
-        mats[i].specular = mat.specular;
+        mats[i].diffuse   = mat.diffuse;
+        mats[i].specular  = mat.specular;
+        mats[i].roughness = mat.roughness;
+        mats[i].metallic  = mat.metallic;
     }
 }
 

@@ -31,9 +31,17 @@ public:
 
     bool mouseCapture = false;
     std::string pendingScenePath;
+    bool pendingCloseScene = false;
     bool pendingReferenceView = false;
     bool autoLabelPending = false;
-    bool showLabels       = false;
+    bool showLabels              = false;
+    // Material Lab
+    int  materialPreviewMode    = 0;    // 0=off 1=all materials 2=roughness sweep 3=metallic sweep 4=single
+    int  previewMaterialId      = 26;   // DMS class for sweep/single (default: Metal)
+    float previewRoughnessOvr   = -1.f; // <0 = use class default
+    float previewMetallicOvr    = -1.f;
+    float previewDiffuseOvr     = -1.f;
+    float previewSpecularOvr    = -1.f;
     bool sceneLoaded = false;
     std::string sceneName;
     uint32_t gaussianCount = 0;

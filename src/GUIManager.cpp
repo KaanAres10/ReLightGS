@@ -97,6 +97,19 @@ static void sectionLabel(const char *text)
     ImGui::Spacing();
 }
 
+static void materialTestMenuItem(int &materialPreviewMode)
+{
+    const bool active = materialPreviewMode != 0;
+    if (active)
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.75f, 0.20f, 1.0f));
+
+    if (ImGui::MenuItem(active ? "Material Test [ON]" : "Material Test"))
+        materialPreviewMode = active ? 0 : 1;
+
+    if (active)
+        ImGui::PopStyleColor();
+}
+
 static void readonlyXYZ(const char *label, float x, float y, float z, const char *fmt = "%.2f")
 {
     ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.10f, 0.10f, 0.11f, 1.0f));
@@ -232,6 +245,75 @@ static void drawWorldAxes(ImDrawList* drawList, const float* view, const float* 
     drawAxis(glm::vec3(0.0f, 0.0f, gridSize), IM_COL32(80,  120, 255, 230));
 }
 
+// ── Material Test class property helpers (match AutoLabeler.cpp + material_test.comp) ──
+
+static float mlClassRoughness(int id) {
+    switch (id) {
+        case  1: return 0.80f; case  2: return 0.65f; case  3: return 0.90f;
+        case  4: return 0.95f; case  5: return 0.95f; case  6: return 0.85f;
+        case  7: return 0.25f; case  8: return 0.90f; case  9: return 0.70f;
+        case 10: return 0.85f; case 11: return 0.90f; case 12: return 0.30f;
+        case 13: return 0.95f; case 15: return 1.00f; case 16: return 0.90f;
+        case 17: return 0.80f; case 18: return 0.95f; case 19: return 0.05f;
+        case 20: return 0.02f; case 21: return 0.75f; case 23: return 0.08f;
+        case 24: return 0.60f; case 26: return 0.20f; case 27: return 0.01f;
+        case 29: return 0.50f; case 30: return 0.90f; case 32: return 0.80f;
+        case 33: return 0.10f; case 34: return 0.40f; case 35: return 0.85f;
+        case 36: return 0.98f; case 37: return 0.75f; case 38: return 1.00f;
+        case 39: return 0.95f; case 41: return 0.98f; case 43: return 0.85f;
+        case 44: return 0.15f; case 46: return 0.15f; case 47: return 0.85f;
+        case 48: return 0.03f; case 49: return 0.30f; case 50: return 0.30f;
+        case 51: return 0.88f; case 52: return 0.55f; case 53: return 0.92f;
+        case 56: return 0.92f; default: return 0.70f;
+    }
+}
+
+static float mlClassMetallic(int id) {
+    switch (id) { case 26: return 1.00f; case 27: return 0.95f; default: return 0.00f; }
+}
+
+static float mlClassDiffuse(int id) {
+    switch (id) {
+        case  1: return 0.72f; case  2: return 0.70f; case  3: return 0.75f;
+        case  4: return 0.80f; case  5: return 0.85f; case  6: return 0.80f;
+        case  7: return 0.65f; case  8: return 0.60f; case  9: return 0.70f;
+        case 10: return 0.75f; case 11: return 0.80f; case 12: return 0.65f;
+        case 13: return 0.85f; case 15: return 0.90f; case 16: return 0.80f;
+        case 17: return 0.75f; case 18: return 0.85f; case 19: return 0.35f;
+        case 20: return 0.25f; case 21: return 0.75f; case 23: return 0.55f;
+        case 24: return 0.72f; case 26: return 0.35f; case 27: return 0.10f;
+        case 29: return 0.82f; case 30: return 0.85f; case 32: return 0.80f;
+        case 33: return 0.30f; case 34: return 0.65f; case 35: return 0.70f;
+        case 36: return 0.80f; case 37: return 0.75f; case 38: return 0.50f;
+        case 39: return 0.90f; case 41: return 0.72f; case 43: return 0.75f;
+        case 44: return 0.60f; case 46: return 0.65f; case 47: return 0.82f;
+        case 48: return 0.20f; case 49: return 0.60f; case 50: return 0.82f;
+        case 51: return 0.78f; case 52: return 0.78f; case 53: return 0.75f;
+        case 56: return 0.55f; default: return 0.70f;
+    }
+}
+
+static float mlClassSpecular(int id) {
+    switch (id) {
+        case  1: return 0.05f; case  2: return 0.08f; case  3: return 0.05f;
+        case  4: return 0.02f; case  5: return 0.02f; case  6: return 0.05f;
+        case  7: return 0.45f; case  8: return 0.05f; case  9: return 0.15f;
+        case 10: return 0.08f; case 11: return 0.03f; case 12: return 0.30f;
+        case 13: return 0.03f; case 15: return 0.00f; case 16: return 0.04f;
+        case 17: return 0.10f; case 18: return 0.02f; case 19: return 0.85f;
+        case 20: return 0.90f; case 21: return 0.05f; case 23: return 0.70f;
+        case 24: return 0.15f; case 26: return 0.95f; case 27: return 0.99f;
+        case 29: return 0.10f; case 30: return 0.04f; case 32: return 0.10f;
+        case 33: return 0.80f; case 34: return 0.35f; case 35: return 0.08f;
+        case 36: return 0.04f; case 37: return 0.07f; case 38: return 0.00f;
+        case 39: return 0.05f; case 41: return 0.03f; case 43: return 0.08f;
+        case 44: return 0.40f; case 46: return 0.45f; case 47: return 0.05f;
+        case 48: return 0.88f; case 49: return 0.50f; case 50: return 0.20f;
+        case 51: return 0.06f; case 52: return 0.10f; case 53: return 0.04f;
+        case 56: return 0.05f; default: return 0.15f;
+    }
+}
+
 // ── buildGui ─────────────────────────────────────────────────────────────────
 
 void GUIManager::buildGui()
@@ -240,14 +322,15 @@ void GUIManager::buildGui()
     const float menuH = ImGui::GetFrameHeight();
 
     // ── gizmo + grid overlay (fullscreen, behind all windows) ────────────────
-    if (sceneLoaded)
+    if (sceneLoaded || materialPreviewMode != 0)
     {
         const float gizmoW = viewportWidth(io.DisplaySize.x);
         ImGuizmo::Enable(!mouseCapture);
         ImGuizmo::SetOrthographic(false);
         ImGuizmo::SetRect(0.0f, 0.0f, gizmoW, io.DisplaySize.y);
 
-        buildSceneGridAndAxes();
+        if (sceneLoaded)
+            buildSceneGridAndAxes();
 
         ImDrawList* bgList = ImGui::GetForegroundDrawList();
         bgList->PushClipRect(ImVec2(0.0f, 0.0f), ImVec2(gizmoW, io.DisplaySize.y), true);
@@ -259,7 +342,7 @@ void GUIManager::buildGui()
         }
 
         // ── light visualization + gizmo ──────────────────────────────────────
-        if (litVizEnabled)
+        if ((litVizEnabled && sceneLoaded) || materialPreviewMode != 0)
         {
             constexpr int LIGHT_GIZMO_ID = 1;
             ImGuizmo::SetID(LIGHT_GIZMO_ID);
@@ -377,11 +460,14 @@ void GUIManager::buildGui()
         }
 
         // ── gizmo ─────────────────────────────────────────────────────────────
-        ImGuizmo::SetID(2);
-        ImGuizmo::SetDrawlist(bgList);
-        const auto op = (gizmoOp == 0) ? ImGuizmo::TRANSLATE : ImGuizmo::ROTATE;
-        if (sceneGizmoEnabled)
-            ImGuizmo::Manipulate(gizmoView, gizmoProj, op, ImGuizmo::WORLD, sceneMatrix);
+        if (sceneLoaded)
+        {
+            ImGuizmo::SetID(2);
+            ImGuizmo::SetDrawlist(bgList);
+            const auto op = (gizmoOp == 0) ? ImGuizmo::TRANSLATE : ImGuizmo::ROTATE;
+            if (sceneGizmoEnabled)
+                ImGuizmo::Manipulate(gizmoView, gizmoProj, op, ImGuizmo::WORLD, sceneMatrix);
+        }
 
         bgList->PopClipRect();
     }
@@ -421,6 +507,7 @@ void GUIManager::buildGui()
                 }
                 ImGui::EndMenu();
             }
+            materialTestMenuItem(materialPreviewMode);
             ImGui::EndMainMenuBar();
         }
         return;
@@ -488,6 +575,12 @@ void GUIManager::buildGui()
 #endif
         }
         ImGui::PopStyleColor(2);
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.34f, 0.14f, 0.14f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.48f, 0.20f, 0.20f, 1.0f));
+        if (ImGui::SmallButton("Close"))
+            pendingCloseScene = true;
+        ImGui::PopStyleColor(2);
 
         ImGui::Spacing();
         ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.20f, 0.35f, 0.55f, 1.0f));
@@ -499,6 +592,237 @@ void GUIManager::buildGui()
         }
         ImGui::PopStyleColor(3);
         ImGui::Checkbox("Show Labels", &showLabels);
+    }
+
+    // ── material test ────────────────────────────────────────────────────────
+    ImGui::Spacing();
+    const bool materialPreviewActive = materialPreviewMode != 0;
+    if (materialPreviewActive)
+    {
+        ImGui::PushStyleColor(ImGuiCol_Header,        ImVec4(0.45f, 0.28f, 0.06f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.55f, 0.35f, 0.08f, 1.0f));
+    }
+
+    // Keep the header's stored open state synced with the render mode, so menu/button exits stay closed.
+    ImGui::SetNextItemOpen(materialPreviewActive, ImGuiCond_Always);
+    const bool mlOpen = ImGui::CollapsingHeader(
+        materialPreviewActive ? "MATERIAL TEST  [ACTIVE]###MATLAB" : "MATERIAL TEST###MATLAB");
+    if (materialPreviewActive)
+        ImGui::PopStyleColor(2);
+
+    if (mlOpen && !materialPreviewActive)
+        materialPreviewMode = 1;
+    else if (!mlOpen && materialPreviewActive)
+        materialPreviewMode = 0;
+
+    if (materialPreviewMode != 0)
+    {
+        // Active — show full controls
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.75f, 0.20f, 1.0f));
+        ImGui::TextUnformatted("Material Test  [ACTIVE]");
+        ImGui::PopStyleColor();
+        ImGui::Spacing();
+
+        // Auto-populate on mode or material change
+        static int prevMlMode = 0;
+        static int prevMlMat  = 26;
+        bool mlModeChanged = (prevMlMode != materialPreviewMode);
+        bool mlMatChanged  = (prevMlMat  != previewMaterialId);
+        if (mlModeChanged || (materialPreviewMode == 4 && mlMatChanged)) {
+            if (materialPreviewMode == 2) {
+                previewMetallicOvr  = 0.0f;
+            } else if (materialPreviewMode == 3) {
+                previewRoughnessOvr = 0.30f;
+            } else if (materialPreviewMode == 4) {
+                previewRoughnessOvr = mlClassRoughness(previewMaterialId);
+                previewMetallicOvr  = mlClassMetallic(previewMaterialId);
+                previewDiffuseOvr   = mlClassDiffuse(previewMaterialId);
+                previewSpecularOvr  = mlClassSpecular(previewMaterialId);
+            }
+        }
+        prevMlMode = materialPreviewMode;
+        prevMlMat  = previewMaterialId;
+
+            // Mode selector
+            ImGui::Text("Mode");
+            const float modeW = (ImGui::GetContentRegionAvail().x - 12.0f) * 0.25f;
+            auto modeBtn = [&](const char* label, int id) {
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                    materialPreviewMode == id ? ImVec4(0.55f, 0.35f, 0.08f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.68f, 0.45f, 0.12f, 1.0f));
+                if (ImGui::Button(label, ImVec2(modeW, 0))) materialPreviewMode = id;
+                ImGui::PopStyleColor(2);
+            };
+            modeBtn("All##ml",    1); ImGui::SameLine(0, 4);
+            modeBtn("Rough##ml",  2); ImGui::SameLine(0, 4);
+            modeBtn("Metal##ml",  3); ImGui::SameLine(0, 4);
+            modeBtn("Single##ml", 4);
+
+            // Mode description
+            ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.50f, 0.50f, 0.55f, 1.0f));
+            if      (materialPreviewMode == 1) ImGui::TextUnformatted("All 46 DMS material classes (7x7 grid)");
+            else if (materialPreviewMode == 2) ImGui::TextUnformatted("Roughness 0->1, neutral dielectric gray");
+            else if (materialPreviewMode == 3) ImGui::TextUnformatted("Metallic 0->1, neutral gray material");
+            else if (materialPreviewMode == 4) ImGui::TextUnformatted("Single material, adjustable properties");
+            ImGui::PopStyleColor();
+
+            // Material selector — only for mode 4 (sweep modes are material-independent)
+            if (materialPreviewMode == 4)
+            {
+                static const struct { uint32_t id; const char* name; } DMS_CLASSES[] = {
+                    { 1u, "Animal Skin"},    { 2u, "Bone/Teeth/Horn"}, { 3u, "Brickwork"},
+                    { 4u, "Cardboard"},      { 5u, "Carpet/Rug"},      { 6u, "Ceiling Tile"},
+                    { 7u, "Ceramic"},        { 8u, "Chalkboard"},      { 9u, "Clutter"},
+                    {10u, "Concrete"},       {11u, "Cork"},            {12u, "Engineered Stone"},
+                    {13u, "Fabric/Cloth"},   {15u, "Fire"},            {16u, "Foliage"},
+                    {17u, "Food"},           {18u, "Fur"},             {19u, "Gemstone"},
+                    {20u, "Glass"},          {21u, "Hair"},            {23u, "Ice"},
+                    {24u, "Leather"},        {26u, "Metal"},           {27u, "Mirror"},
+                    {29u, "Paint/Plaster"},  {30u, "Paper"},           {32u, "Photo/Painting"},
+                    {33u, "Plastic, Clear"}, {34u, "Plastic, Opaque"},{35u, "Rubber/Latex"},
+                    {36u, "Sand"},           {37u, "Skin/Lips"},       {38u, "Sky"},
+                    {39u, "Snow"},           {41u, "Soil/Mud"},        {43u, "Stone, Natural"},
+                    {44u, "Stone, Polished"},{46u, "Tile"},            {47u, "Wallpaper"},
+                    {48u, "Water"},          {49u, "Wax"},             {50u, "Whiteboard"},
+                    {51u, "Wicker"},         {52u, "Wood"},            {53u, "Wood (Tree)"},
+                    {56u, "Asphalt"}
+                };
+                static const int DMS_COUNT = 46;
+
+                ImGui::Spacing();
+                ImGui::Text("Material");
+                int selIdx = 0;
+                for (int i = 0; i < DMS_COUNT; i++)
+                    if (DMS_CLASSES[i].id == static_cast<uint32_t>(previewMaterialId)) { selIdx = i; break; }
+                ImGui::SetNextItemWidth(-1.0f);
+                if (ImGui::BeginCombo("##mlmat", DMS_CLASSES[selIdx].name))
+                {
+                    for (int i = 0; i < DMS_COUNT; i++)
+                    {
+                        bool sel = (DMS_CLASSES[i].id == static_cast<uint32_t>(previewMaterialId));
+                        if (ImGui::Selectable(DMS_CLASSES[i].name, sel))
+                            previewMaterialId = static_cast<int>(DMS_CLASSES[i].id);
+                        if (sel) ImGui::SetItemDefaultFocus();
+                    }
+                    ImGui::EndCombo();
+                }
+            }
+
+            // Roughness — shown for mode 3 (pin) and mode 4 (editable with class default)
+            if (materialPreviewMode == 3 || materialPreviewMode == 4)
+            {
+                ImGui::Spacing();
+                if (materialPreviewMode == 3)
+                    ImGui::Text("Roughness (pinned)");
+                else
+                    ImGui::Text("Roughness");
+                ImGui::SetNextItemWidth(materialPreviewMode == 4 ? ImGui::GetContentRegionAvail().x - 90.0f : -1.0f);
+                ImGui::SliderFloat("##mlrough", &previewRoughnessOvr, 0.0f, 1.0f, "%.2f");
+                if (materialPreviewMode == 4) {
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Class Def##rr"))
+                        previewRoughnessOvr = mlClassRoughness(previewMaterialId);
+                }
+            }
+
+            // Metallic — shown for mode 2 (pin) and mode 4 (editable with class default)
+            if (materialPreviewMode == 2 || materialPreviewMode == 4)
+            {
+                ImGui::Spacing();
+                if (materialPreviewMode == 2)
+                    ImGui::Text("Metallic (pinned)");
+                else
+                    ImGui::Text("Metallic");
+                ImGui::SetNextItemWidth(materialPreviewMode == 4 ? ImGui::GetContentRegionAvail().x - 90.0f : -1.0f);
+                ImGui::SliderFloat("##mlmetal", &previewMetallicOvr, 0.0f, 1.0f, "%.2f");
+                if (materialPreviewMode == 4) {
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Class Def##rm"))
+                        previewMetallicOvr = mlClassMetallic(previewMaterialId);
+                }
+            }
+
+            // Diffuse + Specular — mode 4 only
+            if (materialPreviewMode == 4)
+            {
+                ImGui::Spacing();
+                ImGui::Text("Diffuse");
+                ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 90.0f);
+                ImGui::SliderFloat("##mldiff", &previewDiffuseOvr, 0.0f, 1.0f, "%.2f");
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Class Def##rd"))
+                    previewDiffuseOvr = mlClassDiffuse(previewMaterialId);
+
+                ImGui::Spacing();
+                ImGui::Text("Specular F0");
+                ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 90.0f);
+                ImGui::SliderFloat("##mlspec", &previewSpecularOvr, 0.0f, 1.0f, "%.2f");
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Class Def##rs"))
+                    previewSpecularOvr = mlClassSpecular(previewMaterialId);
+            }
+
+            // ── Light controls ─────────────────────────────────────────────────
+            ImGui::Spacing();
+            if (ImGui::CollapsingHeader("LIGHT##ml", ImGuiTreeNodeFlags_DefaultOpen))
+            {
+                const float halfW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
+                ImGui::Text("Type");
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                    lightType == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                if (ImGui::Button("Point##mlt", ImVec2(halfW, 0))) lightType = 0;
+                ImGui::PopStyleColor();
+                ImGui::SameLine(0, 4);
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                    lightType == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                if (ImGui::Button("Directional##mlt", ImVec2(-1.0f, 0))) lightType = 1;
+                ImGui::PopStyleColor();
+
+                ImGui::Spacing();
+                if (lightType == 0) {
+                    ImGui::Text("Position");
+                    ImGui::SetNextItemWidth(-1.0f);
+                    ImGui::DragFloat3("##mlpos", lightPositionWorld, 0.05f, -1000.0f, 1000.0f, "%.2f");
+                    ImGui::Text("Range");
+                    ImGui::SetNextItemWidth(-1.0f);
+                    ImGui::SliderFloat("##mlrng", &lightRange, 0.1f, 200.0f, "%.1f");
+                } else {
+                    ImGui::Text("Direction (toward scene)");
+                    ImGui::SetNextItemWidth(-1.0f);
+                    ImGui::DragFloat3("##mldir", lightDirection, 0.01f, -1.0f, 1.0f, "%.2f");
+                }
+
+                ImGui::Spacing();
+                ImGui::Text("Color");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::ColorEdit3("##mllcol", lightColor);
+                ImGui::Text("Intensity");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##mllint", &lightIntensity, 0.0f, 20.0f, "%.2f");
+
+                ImGui::Spacing();
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.45f, 0.50f, 1.0f));
+                ImGui::TextUnformatted("AMBIENT");
+                ImGui::PopStyleColor();
+                ImGui::Separator();
+                ImGui::Spacing();
+                ImGui::Text("Color");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::ColorEdit3("##mlacol", lightAmbientColor);
+                ImGui::Text("Strength");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##mlastr", &lightAmbientStrength, 0.0f, 2.0f, "%.2f");
+            }
+
+            ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.30f, 0.12f, 0.12f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.45f, 0.18f, 0.18f, 1.0f));
+            if (ImGui::Button("Exit Material Test", ImVec2(-1.0f, 0.0f)))
+                materialPreviewMode = 0;
+            ImGui::PopStyleColor(2);
+        ImGui::Spacing();
     }
 
     // ── performance ──────────────────────────────────────────────────────────
@@ -954,6 +1278,7 @@ void GUIManager::buildGui()
             }
             ImGui::EndMenu();
         }
+        materialTestMenuItem(materialPreviewMode);
         ImGui::EndMainMenuBar();
     }
 }

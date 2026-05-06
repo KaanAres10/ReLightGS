@@ -1,0 +1,359 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// set 0 – camera parameters (same layout as main UniformBuffer)
+layout(std140, set = 0, binding = 0) uniform CameraParams {
+    vec4  camera_position;
+    mat4  proj_mat;
+    mat4  view_mat;
+    uint  width;
+    uint  height;
+    float tan_fovx;
+    float tan_fovy;
+};
+
+// set 1 – swapchain output image
+layout(set = 1, binding = 0) uniform writeonly image2D output_image;
+
+// set 2 – light parameters (same layout as LitUniformBuffer)
+layout(std140, set = 2, binding = 0) uniform LitParams {
+    mat4  lightViewMatrix;
+    mat4  lightProjectionMatrix;
+    vec4  lightPositionWorld;    // xyz=pos, w=range
+    vec4  lightColorIntensity;   // xyz=color, w=intensity
+    vec4  ambientColorStrength;  // xyz=color, w=strength
+    vec4  lightDirection;        // xyz=ray direction toward scene, w=unused
+    float specularStrength;
+    uint  lightType;             // 0=point, 1=directional
+    float shadowBias;
+    float _pad;
+};
+
+layout(push_constant) uniform MatLabConstants {
+    uint  materialPreviewMode;   // 1=all 2=roughness sweep 3=metallic sweep 4=single
+    uint  previewMaterialId;     // DMS class ID
+    float previewRoughnessOvr;   // <0 = class default
+    float previewMetallicOvr;    // <0 = class default
+    float previewDiffuseOvr;     // <0 = class default
+    float previewSpecularOvr;    // <0 = class default
+};
+
+layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
+
+const float PI = 3.14159265;
+
+// ── Material tables (mirror of AutoLabeler.cpp) ───────────────────────────────
+
+vec3 getClassAlbedo(uint s) {
+    switch (s) {
+        case  1u: return vec3(0.90, 0.70, 0.55); case  2u: return vec3(0.92, 0.88, 0.78);
+        case  3u: return vec3(0.72, 0.45, 0.32); case  4u: return vec3(0.85, 0.80, 0.65);
+        case  5u: return vec3(0.70, 0.45, 0.30); case  6u: return vec3(0.88, 0.88, 0.85);
+        case  7u: return vec3(0.90, 0.85, 0.75); case  8u: return vec3(0.25, 0.25, 0.22);
+        case  9u: return vec3(0.90, 0.60, 0.10); case 10u: return vec3(0.60, 0.60, 0.58);
+        case 11u: return vec3(0.80, 0.70, 0.50); case 12u: return vec3(0.65, 0.60, 0.55);
+        case 13u: return vec3(0.45, 0.25, 0.60); case 15u: return vec3(1.00, 0.45, 0.05);
+        case 16u: return vec3(0.20, 0.70, 0.20); case 17u: return vec3(0.85, 0.55, 0.30);
+        case 18u: return vec3(0.85, 0.75, 0.60); case 19u: return vec3(0.90, 0.80, 0.20);
+        case 20u: return vec3(0.50, 0.85, 0.95); case 21u: return vec3(0.40, 0.30, 0.20);
+        case 23u: return vec3(0.80, 0.92, 0.98); case 24u: return vec3(0.55, 0.35, 0.20);
+        case 26u: return vec3(0.75, 0.75, 0.80); case 27u: return vec3(0.90, 0.95, 0.98);
+        case 29u: return vec3(0.85, 0.85, 0.82); case 30u: return vec3(0.95, 0.95, 0.85);
+        case 32u: return vec3(0.70, 0.60, 0.80); case 33u: return vec3(0.65, 0.90, 0.85);
+        case 34u: return vec3(0.30, 0.60, 0.90); case 35u: return vec3(0.20, 0.20, 0.20);
+        case 36u: return vec3(0.88, 0.82, 0.62); case 37u: return vec3(0.95, 0.75, 0.65);
+        case 38u: return vec3(0.45, 0.65, 0.95); case 39u: return vec3(0.95, 0.97, 1.00);
+        case 41u: return vec3(0.45, 0.35, 0.20); case 43u: return vec3(0.55, 0.50, 0.45);
+        case 44u: return vec3(0.45, 0.50, 0.55); case 46u: return vec3(0.70, 0.85, 0.90);
+        case 47u: return vec3(0.95, 0.80, 0.85); case 48u: return vec3(0.20, 0.50, 0.90);
+        case 49u: return vec3(0.95, 0.90, 0.50); case 50u: return vec3(0.96, 0.96, 0.96);
+        case 51u: return vec3(0.75, 0.60, 0.35); case 52u: return vec3(0.60, 0.35, 0.15);
+        case 53u: return vec3(0.35, 0.55, 0.20); case 56u: return vec3(0.25, 0.25, 0.25);
+        default:  return vec3(0.70, 0.70, 0.70);
+    }
+}
+
+float getClassRoughness(uint s) {
+    switch (s) {
+        case  1u: return 0.80; case  2u: return 0.65; case  3u: return 0.90;
+        case  4u: return 0.95; case  5u: return 0.95; case  6u: return 0.85;
+        case  7u: return 0.25; case  8u: return 0.90; case  9u: return 0.70;
+        case 10u: return 0.85; case 11u: return 0.90; case 12u: return 0.30;
+        case 13u: return 0.95; case 15u: return 1.00; case 16u: return 0.90;
+        case 17u: return 0.80; case 18u: return 0.95; case 19u: return 0.05;
+        case 20u: return 0.02; case 21u: return 0.75; case 23u: return 0.08;
+        case 24u: return 0.60; case 26u: return 0.20; case 27u: return 0.01;
+        case 29u: return 0.50; case 30u: return 0.90; case 32u: return 0.80;
+        case 33u: return 0.10; case 34u: return 0.40; case 35u: return 0.85;
+        case 36u: return 0.98; case 37u: return 0.75; case 38u: return 1.00;
+        case 39u: return 0.95; case 41u: return 0.98; case 43u: return 0.85;
+        case 44u: return 0.15; case 46u: return 0.15; case 47u: return 0.85;
+        case 48u: return 0.03; case 49u: return 0.30; case 50u: return 0.30;
+        case 51u: return 0.88; case 52u: return 0.55; case 53u: return 0.92;
+        case 56u: return 0.92; default:  return 0.70;
+    }
+}
+
+float getClassMetallic(uint s) {
+    switch (s) { case 26u: return 1.00; case 27u: return 0.95; default: return 0.00; }
+}
+
+float getClassDiffuse(uint s) {
+    switch (s) {
+        case  1u: return 0.72; case  2u: return 0.70; case  3u: return 0.75;
+        case  4u: return 0.80; case  5u: return 0.85; case  6u: return 0.80;
+        case  7u: return 0.65; case  8u: return 0.60; case  9u: return 0.70;
+        case 10u: return 0.75; case 11u: return 0.80; case 12u: return 0.65;
+        case 13u: return 0.85; case 15u: return 0.90; case 16u: return 0.80;
+        case 17u: return 0.75; case 18u: return 0.85; case 19u: return 0.35;
+        case 20u: return 0.25; case 21u: return 0.75; case 23u: return 0.55;
+        case 24u: return 0.72; case 26u: return 0.35; case 27u: return 0.10;
+        case 29u: return 0.82; case 30u: return 0.85; case 32u: return 0.80;
+        case 33u: return 0.30; case 34u: return 0.65; case 35u: return 0.70;
+        case 36u: return 0.80; case 37u: return 0.75; case 38u: return 0.50;
+        case 39u: return 0.90; case 41u: return 0.72; case 43u: return 0.75;
+        case 44u: return 0.60; case 46u: return 0.65; case 47u: return 0.82;
+        case 48u: return 0.20; case 49u: return 0.60; case 50u: return 0.82;
+        case 51u: return 0.78; case 52u: return 0.78; case 53u: return 0.75;
+        case 56u: return 0.55; default:  return 0.70;
+    }
+}
+
+float getClassSpecular(uint s) {
+    switch (s) {
+        case  1u: return 0.05; case  2u: return 0.08; case  3u: return 0.05;
+        case  4u: return 0.02; case  5u: return 0.02; case  6u: return 0.05;
+        case  7u: return 0.45; case  8u: return 0.05; case  9u: return 0.15;
+        case 10u: return 0.08; case 11u: return 0.03; case 12u: return 0.30;
+        case 13u: return 0.03; case 15u: return 0.00; case 16u: return 0.04;
+        case 17u: return 0.10; case 18u: return 0.02; case 19u: return 0.85;
+        case 20u: return 0.90; case 21u: return 0.05; case 23u: return 0.70;
+        case 24u: return 0.15; case 26u: return 0.95; case 27u: return 0.99;
+        case 29u: return 0.10; case 30u: return 0.04; case 32u: return 0.10;
+        case 33u: return 0.80; case 34u: return 0.35; case 35u: return 0.08;
+        case 36u: return 0.04; case 37u: return 0.07; case 38u: return 0.00;
+        case 39u: return 0.05; case 41u: return 0.03; case 43u: return 0.08;
+        case 44u: return 0.40; case 46u: return 0.45; case 47u: return 0.05;
+        case 48u: return 0.88; case 49u: return 0.50; case 50u: return 0.20;
+        case 51u: return 0.06; case 52u: return 0.10; case 53u: return 0.04;
+        case 56u: return 0.05; default:  return 0.15;
+    }
+}
+
+// ── Cook-Torrance GGX BRDF ────────────────────────────────────────────────────
+
+float D_GGX(float NdotH, float roughness) {
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    return a2 / (PI * d * d + 1e-7);
+}
+
+float G_SmithGGX(float NdotV, float NdotL, float roughness) {
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float ggxV = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);
+    float ggxL = NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
+    return 0.5 / (ggxV + ggxL + 1e-7);
+}
+
+vec3 F_Schlick(float VdotH, vec3 F0) {
+    return F0 + (vec3(1.0) - F0) * pow(1.0 - VdotH, 5.0);
+}
+
+vec3 cookTorranceBRDF(vec3 baseColor, float matDiffuse, float matSpecular,
+                      float roughness, float metallic, vec3 N, vec3 V, vec3 L) {
+    roughness = max(roughness, 0.01);
+    vec3  H     = normalize(V + L);
+    float NdotL = max(dot(N, L), 0.0);
+    float NdotV = max(dot(N, V), 1e-4);
+    float NdotH = max(dot(N, H), 0.0);
+    float VdotH = max(dot(V, H), 0.0);
+    float dielectricF0 = 0.16 * matSpecular * matSpecular;
+    vec3  F0    = mix(vec3(dielectricF0), baseColor, metallic);
+    if (NdotL < 1e-5) return vec3(0.0);
+    vec3  kS   = F_Schlick(VdotH, F0);
+    float D    = D_GGX(NdotH, roughness);
+    float G    = G_SmithGGX(NdotV, NdotL, roughness);
+    vec3  spec = D * G * kS;
+    vec3  kD   = (vec3(1.0) - kS) * (1.0 - metallic);
+    return (kD * baseColor * matDiffuse + spec) * NdotL;
+}
+
+// ── Ray helpers ───────────────────────────────────────────────────────────────
+
+// Reconstruct world-space ray for pixel px.
+// view_mat = camView with Vulkan Y/Z flip (no model transform for Material Lab).
+// Returns world-space direction; ro = camera world position.
+vec3 pixelRay(ivec2 px, out vec3 ro) {
+    float u = (float(px.x) + 0.5) / float(width);
+    float v = (float(px.y) + 0.5) / float(height);
+    vec3 vdir = vec3((2.0 * u - 1.0) * tan_fovx,
+                     (2.0 * v - 1.0) * tan_fovy,
+                     1.0);
+    mat4 viewInv = inverse(view_mat);
+    ro = camera_position.xyz;
+    return normalize(mat3(viewInv) * vdir);
+}
+
+// Returns t > 0 on hit, else -1.
+float raySphere(vec3 ro, vec3 rd, vec3 center, float radius) {
+    vec3  oc   = ro - center;
+    float b    = dot(oc, rd);
+    float c    = dot(oc, oc) - radius * radius;
+    float disc = b * b - c;
+    if (disc < 0.0) return -1.0;
+    float sq = sqrt(disc);
+    float t  = -b - sq;
+    if (t > 1e-3) return t;
+    t = -b + sq;
+    return (t > 1e-3) ? t : -1.0;
+}
+
+// Returns t > 0 for intersection with horizontal plane at y = yPlane.
+float rayPlane(vec3 ro, vec3 rd, float yPlane) {
+    if (abs(rd.y) < 1e-6) return -1.0;
+    float t = (yPlane - ro.y) / rd.y;
+    return (t > 1e-3) ? t : -1.0;
+}
+
+// ── Shading helpers ───────────────────────────────────────────────────────────
+
+vec3 getLightDir(vec3 hitPos) {
+    if (lightType == 0u) return normalize(lightPositionWorld.xyz - hitPos);
+    return normalize(-lightDirection.xyz);
+}
+
+vec3 shadeHit(vec3 hitPos, vec3 N, vec3 ro,
+              vec3 baseColor, float roughness, float metallic,
+              float matDiff, float matSpec) {
+    vec3 V       = normalize(ro - hitPos);
+    vec3 L       = getLightDir(hitPos);
+    vec3 brdf    = cookTorranceBRDF(baseColor, matDiff, matSpec, roughness, metallic, N, V, L);
+    vec3 radiance = brdf * lightColorIntensity.rgb * lightColorIntensity.w;
+    vec3 ambient  = baseColor * ambientColorStrength.rgb * ambientColorStrength.w
+                    * matDiff * (1.0 - metallic);
+    return clamp(ambient + radiance, 0.0, 1.0);
+}
+
+// Checkerboard ground
+vec3 groundColor(vec3 hitPos) {
+    ivec2 cell = ivec2(floor(hitPos.xz));
+    float pat  = float((cell.x + cell.y) & 1) * 0.10 + 0.05;
+    return vec3(pat);
+}
+
+// Sky gradient
+vec3 skyColor(vec3 rd) {
+    float t = clamp(rd.y * 0.5 + 0.5, 0.0, 1.0);
+    return mix(vec3(0.07, 0.07, 0.10), vec3(0.15, 0.20, 0.32), t);
+}
+
+// ── Sphere layouts ────────────────────────────────────────────────────────────
+
+// Row-major 7×7 grid: 46 DMS class IDs, last 3 cells = 0
+const uint MAT_IDS[49] = uint[49](
+     1u,  2u,  3u,  4u,  5u,  6u,  7u,
+     8u,  9u, 10u, 11u, 12u, 13u, 15u,
+    16u, 17u, 18u, 19u, 20u, 21u, 23u,
+    24u, 26u, 27u, 29u, 30u, 32u, 33u,
+    34u, 35u, 36u, 37u, 38u, 39u, 41u,
+    43u, 44u, 46u, 47u, 48u, 49u, 50u,
+    51u, 52u, 53u, 56u,  0u,  0u,  0u
+);
+
+const float SPHERE_R    = 0.88;   // sphere radius (world units)
+const float SPHERE_GRID = 2.30;   // center-to-center spacing
+
+// ── main ──────────────────────────────────────────────────────────────────────
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(width) || px.y >= int(height)) return;
+
+    vec3 ro, rd;
+    rd = pixelRay(px, ro);
+
+    float tBest     = 1e30;
+    vec3  colorBest = skyColor(rd);
+
+    // ── Ground plane at y = 0 ─────────────────────────────────────────────────
+    float tGround = rayPlane(ro, rd, 0.0);
+    if (tGround > 0.0 && tGround < tBest) {
+        vec3 gp = ro + rd * tGround;
+        tBest     = tGround;
+        colorBest = shadeHit(gp, vec3(0.0, 1.0, 0.0), ro,
+                             groundColor(gp), 0.85, 0.0, 0.80, 0.04);
+    }
+
+    // ── Spheres ───────────────────────────────────────────────────────────────
+    if (materialPreviewMode == 1u) {
+        // All-materials 7×7 grid
+        for (int row = 0; row < 7; row++) {
+            for (int col = 0; col < 7; col++) {
+                uint segId = MAT_IDS[row * 7 + col];
+                if (segId == 0u) continue;
+                vec3  center = vec3((float(col) - 3.0) * SPHERE_GRID,
+                                     SPHERE_R,
+                                    (float(row) - 3.0) * SPHERE_GRID);
+                float t = raySphere(ro, rd, center, SPHERE_R);
+                if (t > 0.0 && t < tBest) {
+                    tBest = t;
+                    vec3 hp = ro + rd * t;
+                    vec3 N  = normalize(hp - center);
+                    colorBest = shadeHit(hp, N, ro,
+                        getClassAlbedo(segId), getClassRoughness(segId), getClassMetallic(segId),
+                        getClassDiffuse(segId), getClassSpecular(segId));
+                }
+            }
+        }
+    }
+    else if (materialPreviewMode == 2u || materialPreviewMode == 3u) {
+        // Sweep modes use a neutral gray base — independent of any material class.
+        // Mode 2: roughness 0→1, metallic pinned by previewMetallicOvr (default 0 = dielectric).
+        // Mode 3: metallic  0→1, roughness pinned by previewRoughnessOvr (default 0.3).
+        const vec3  baseCol = vec3(0.75, 0.75, 0.75);  // neutral medium gray
+        const float matDiff = 0.80;
+        const float matSpec = 0.50;                     // moderate Fresnel (F0 ≈ 0.04)
+        for (int i = 0; i < 10; i++) {
+            float t_val  = float(i) / 9.0;              // 0.0 → 1.0
+            vec3  center = vec3((float(i) - 4.5) * SPHERE_GRID, SPHERE_R, 0.0);
+            float t = raySphere(ro, rd, center, SPHERE_R);
+            if (t > 0.0 && t < tBest) {
+                tBest = t;
+                vec3  hp = ro + rd * t;
+                vec3  N  = normalize(hp - center);
+                float roughness, metallic;
+                if (materialPreviewMode == 2u) {
+                    roughness = t_val;
+                    metallic  = max(previewMetallicOvr, 0.0);
+                } else {
+                    roughness = max(previewRoughnessOvr, 0.0);
+                    metallic  = t_val;
+                }
+                colorBest = shadeHit(hp, N, ro, baseCol, roughness, metallic, matDiff, matSpec);
+            }
+        }
+    }
+    else if (materialPreviewMode == 4u) {
+        // Single large sphere at origin
+        const float bigR   = 1.4;
+        vec3        center = vec3(0.0, bigR, 0.0);
+        float t = raySphere(ro, rd, center, bigR);
+        if (t > 0.0 && t < tBest) {
+            tBest = t;
+            uint  segId     = previewMaterialId;
+            vec3  hp        = ro + rd * t;
+            vec3  N         = normalize(hp - center);
+            float roughness = (previewRoughnessOvr >= 0.0) ? previewRoughnessOvr : getClassRoughness(segId);
+            float metallic  = (previewMetallicOvr  >= 0.0) ? previewMetallicOvr  : getClassMetallic(segId);
+            float matDiff   = (previewDiffuseOvr   >= 0.0) ? previewDiffuseOvr   : getClassDiffuse(segId);
+            float matSpec   = (previewSpecularOvr  >= 0.0) ? previewSpecularOvr  : getClassSpecular(segId);
+            colorBest = shadeHit(hp, N, ro,
+                getClassAlbedo(segId), roughness, metallic, matDiff, matSpec);
+        }
+    }
+
+    imageStore(output_image, px, vec4(colorBest, 1.0));
+}

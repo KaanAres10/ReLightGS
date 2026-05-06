@@ -62,8 +62,17 @@ public:
         uint32_t depthFilterMode;
         float    depthFilterSharpness;
         float    depthFilterEpsilon;
-        uint32_t isoDepthMode;   // 0 = weighted average, 1 = iso-opacity surface depth
-        uint32_t showLabels;     // 1 = color output by semantic class ID
+        uint32_t isoDepthMode;           // 0=weighted average depth, 1=iso-opacity surface depth
+        uint32_t showLabels;             // 1=color by semantic class ID
+    };
+
+    struct MatLabPushConstants {
+        uint32_t materialPreviewMode;    // 1=all 2=roughness sweep 3=metallic sweep 4=single
+        uint32_t previewMaterialId;      // DMS class ID for sweep/single modes
+        float    previewRoughnessOvr;    // <0 = use class default
+        float    previewMetallicOvr;     // <0 = use class default
+        float    previewDiffuseOvr;      // <0 = use class default
+        float    previewSpecularOvr;     // <0 = use class default
     };
 
     struct DepthVisualizePushConstants {
@@ -91,11 +100,13 @@ public:
     };
 
     struct GaussianMaterial {
-        uint32_t segmentId;
-        float    diffuse;
-        float    specular;
-        float    _pad;
+        uint32_t segmentId;   // DMS class ID (1-56)
+        float    diffuse;     // Lambertian weight [0,1]
+        float    specular;    // Fresnel hint for dielectrics [0,1]
+        float    roughness;   // perceptual roughness [0=mirror, 1=matte]
+        float    metallic;    // 0=dielectric, 1=conductor
     };
+    static_assert(sizeof(GaussianMaterial) == 20, "GaussianMaterial size mismatch");
 
     struct RenderPushConstants {
         uint32_t width;
@@ -165,6 +176,7 @@ private:
     std::shared_ptr<ComputePipeline> sortPipeline;
     std::shared_ptr<ComputePipeline> tileBoundaryPipeline;
     std::shared_ptr<ComputePipeline> depthVisualizePipeline;
+    std::shared_ptr<ComputePipeline> materialLabPipeline;
 
     // Shadow pipelines
     std::shared_ptr<ComputePipeline> shadowPreprocessPipeline;
@@ -224,6 +236,8 @@ private:
     std::shared_ptr<Buffer> shadowTileBoundaryBuffer;
     std::shared_ptr<Buffer> shadowUniformBuffer;  // UniformBuffer layout, light camera params
     std::shared_ptr<Buffer> litUniformBuffer;     // LitUniformBuffer layout, for lit.comp
+    std::shared_ptr<Buffer> matLabCameraBuffer;   // UniformBuffer layout, for material_test.comp
+    std::shared_ptr<Buffer> matLabLitBuffer;      // LitUniformBuffer layout, for material_test.comp
 
     std::shared_ptr<DescriptorSet> inputSet;
 
@@ -266,6 +280,8 @@ private:
 
     void loadSceneToGPU();
 
+    void closeScene();
+
     void resetSceneView();
 
     void updateCameraFromOrbit();
@@ -297,6 +313,10 @@ private:
     void createNormalsPipeline();
 
     void createLitPipeline();
+
+    void createMaterialLabPipeline();
+
+    void updateMatLabUniforms();
 
     void createShadowDepthAccumImage();
 

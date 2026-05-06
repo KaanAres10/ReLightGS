@@ -33,7 +33,8 @@ struct GaussianMaterial {
     uint  segmentId;
     float diffuse;
     float specular;
-    float _pad;
+    float roughness;
+    float metallic;
 };
 layout (std430, set = 2, binding = 0) readonly buffer GaussianMaterials {
     GaussianMaterial mats[];
@@ -79,11 +80,12 @@ void main() {
     vec3  n_acc = vec3(0.0f);   // accumulated analytic normals (mode 3)
     float iso_d = 0.0f;         // iso-opacity picked depth (0 = not yet picked)
 
-    float propDiffuse  = 0.0;
-    float propSpecular = 0.0;
-    float propWeight   = 0.0;
-    float bestContrib  = 0.0;
-    uint  bestGid      = 0xFFFFFFFFu;
+    float propDiffuse   = 0.0;
+    float propSpecular  = 0.0;
+    float propRoughness = 0.0;
+    float propMetallic  = 0.0;
+    float bestContrib   = 0.0;
+    uint  bestGid       = 0xFFFFFFFFu;
 
     if (gl_GlobalInvocationID.x == 10000) {
 //        debugPrintfEXT("c %f %f %f\n", attr[vertex_key].color_radii.x, attr[vertex_key].color_radii.y, attr[vertex_key].color_radii.z);
@@ -124,9 +126,10 @@ void main() {
         }
 
         float contrib = alpha * T;
-        propDiffuse  += mats[vertex_key].diffuse  * contrib;
-        propSpecular += mats[vertex_key].specular * contrib;
-        propWeight   += contrib;
+        propDiffuse   += mats[vertex_key].diffuse   * contrib;
+        propSpecular  += mats[vertex_key].specular  * contrib;
+        propRoughness += mats[vertex_key].roughness * contrib;
+        propMetallic  += mats[vertex_key].metallic  * contrib;
         if (contrib > bestContrib) {
             bestContrib = contrib;
             bestGid     = vertex_key;
@@ -187,7 +190,9 @@ void main() {
     // Always write normal_accum; zero when analytic mode is inactive (normals.comp checks length).
     imageStore(normal_accum,    ivec2(curr_uv), vec4(n_acc, 0.0));
     imageStore(color_accum,     ivec2(curr_uv), vec4(c_raw, 1.0f));
-    float bestSegId = (bestGid != 0xFFFFFFFFu) ? float(mats[bestGid].segmentId) : 0.0;
-    imageStore(property_accum,    ivec2(curr_uv), vec4(propDiffuse, propSpecular, bestSegId, propWeight));
+    // property_accum: (diffuse, specular, roughness, metallic) — all weighted by alpha*T.
+    // Weight for normalization = depth_accum.g (1-T_final), which equals sum(alpha*T).
+    // segId is retrieved in lit.comp from gaussian_id_image + material buffer.
+    imageStore(property_accum, ivec2(curr_uv), vec4(propDiffuse, propSpecular, propRoughness, propMetallic));
     imageStore(gaussian_id_image, ivec2(curr_uv), uvec4(bestGid, 0u, 0u, 0u));
 }

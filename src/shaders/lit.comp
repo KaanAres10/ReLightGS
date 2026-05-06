@@ -67,7 +67,12 @@ layout(push_constant) uniform Constants {
     float depthFilterEpsilon;
     uint  isoDepthMode;         // 0=weighted average depth, 1=iso-opacity surface depth
     uint  showLabels;           // 1=color by semantic class ID instead of lighting
+    uint  shadowsEnabled;       // 0=skip shadow sampling (fully lit)
+    uint  shadowUpdateMode;     // 0=shadow map, 2=baked per-Gaussian visibility
 };
+
+// set 10 – per-Gaussian baked visibility (1.0=lit, 0.0=shadowed)
+layout(std430, set = 10, binding = 0) readonly buffer GaussianVisibility { float visibility[]; };
 
 layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
 
@@ -354,6 +359,7 @@ float ndc2Pix(float v, float S) {
 }
 
 float sampleShadow(vec3 worldPos, vec3 worldNormal, vec3 lightDir) {
+    if (shadowsEnabled == 0u) return 1.0;
     vec4 lv4 = lightViewMatrix * vec4(worldPos, 1.0);
     float receiverDepth = lv4.z;   // positive = in front of light (Vulkan convention)
     if (receiverDepth <= 0.0) return 1.0;
@@ -461,6 +467,8 @@ void main() {
         attenuation = 1.0;
     }
 
+    // All enabled modes (real-time, cached, baked) sample the shadow map.
+    // In baked mode the shadow map is frozen; the lit pass reads from the frozen image.
     float shadowFactor = sampleShadow(worldPos, worldNormal, lightDir);
 
     vec3 brdfResult = cookTorranceBRDF(albedo, pixDiffuse, pixSpecular,

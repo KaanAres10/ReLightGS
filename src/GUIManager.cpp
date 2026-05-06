@@ -1064,8 +1064,13 @@ void GUIManager::buildGui()
             if (ImGui::Button(litVizEnabled ? "Lit  [ON]" : "Lit [OFF]", ImVec2(-1.0f, 0.0f))) {
                 litVizEnabled = !litVizEnabled;
                 if (litVizEnabled) {
-                    depthVizEnabled = false;
-                    normalVizEnabled = false;
+                    depthVizEnabled    = false;
+                    normalVizEnabled   = false;
+                    normalEstMode      = 3;      // Sigma Plane
+                    isoDepthEnabled    = true;
+                    shadowUpdateMode   = 1;      // Cached
+                    shadowDepthMode    = 2;      // Iso-Opacity
+                    shadowIsoThreshold = 0.01f;
                 }
             }
             ImGui::PopStyleColor(2);
@@ -1252,36 +1257,88 @@ void GUIManager::buildGui()
             if (ImGui::CollapsingHeader("SHADOW", ImGuiTreeNodeFlags_DefaultOpen))
             {
                 ImGui::Spacing();
-                ImGui::Text("Bias");
-                ImGui::SetNextItemWidth(-1.0f);
-                ImGui::SliderFloat("##sbias", &shadowBias, 0.0f, 1.0f, "%.4f",
-                                   ImGuiSliderFlags_Logarithmic);
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                    shadowsEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
+                if (ImGui::Button(shadowsEnabled ? "Shadows  [ON]" : "Shadows [OFF]", ImVec2(-1.0f, 0.0f)))
+                    shadowsEnabled = !shadowsEnabled;
+                ImGui::PopStyleColor(2);
 
-                ImGui::Spacing();
-                ImGui::Text("Depth Mode");
-                const float smW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
-                ImGui::PushStyleColor(ImGuiCol_Button,
-                    shadowDepthMode == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-                if (ImGui::Button("Weighted##sdm", ImVec2(smW, 0))) shadowDepthMode = 0;
-                ImGui::PopStyleColor();
-                ImGui::SameLine(0, 4);
-                ImGui::PushStyleColor(ImGuiCol_Button,
-                    shadowDepthMode == 2 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-                if (ImGui::Button("RaDe-GS##sdm", ImVec2(smW, 0))) shadowDepthMode = 2;
-                ImGui::PopStyleColor();
-                ImGui::SameLine(0, 4);
-                ImGui::PushStyleColor(ImGuiCol_Button,
-                    shadowDepthMode == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-                if (ImGui::Button("Iso-Opacity##sdm", ImVec2(-1.0f, 0))) shadowDepthMode = 1;
-                ImGui::PopStyleColor();
-
-                if (shadowDepthMode == 1)
+                if (shadowsEnabled)
                 {
                     ImGui::Spacing();
-                    ImGui::Text("ISO Threshold");
-                    ImGui::SetNextItemWidth(-1.0f);
-                    ImGui::SliderFloat("##shadowIsoT", &shadowIsoThreshold, 0.01f, 0.99f, "%.2f");
-                }
+                    ImGui::Text("Update Mode");
+                    const float umW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
+                    ImGui::PushStyleColor(ImGuiCol_Button,
+                        shadowUpdateMode == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                    if (ImGui::Button("Real-time##sum", ImVec2(umW, 0))) shadowUpdateMode = 0;
+                    ImGui::PopStyleColor();
+                    ImGui::SameLine(0, 4);
+                    ImGui::PushStyleColor(ImGuiCol_Button,
+                        shadowUpdateMode == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                    if (ImGui::Button("Cached##sum", ImVec2(umW, 0))) shadowUpdateMode = 1;
+                    ImGui::PopStyleColor();
+                    ImGui::SameLine(0, 4);
+                    ImGui::PushStyleColor(ImGuiCol_Button,
+                        shadowUpdateMode == 2 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                    if (ImGui::Button("Baked##sum", ImVec2(-1.0f, 0))) shadowUpdateMode = 2;
+                    ImGui::PopStyleColor();
+
+                    if (shadowUpdateMode == 2)
+                    {
+                        ImGui::Spacing();
+                        if (ImGui::Button("Bake Now", ImVec2(-1.0f, 0.0f)))
+                            shadowBakePending = true;
+                        if (shadowBaked) {
+                            ImGui::Spacing();
+                            ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.55f, 0.18f, 0.18f, 1.0f));
+                            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.70f, 0.25f, 0.25f, 1.0f));
+                            if (ImGui::Button("Delete Bake", ImVec2(-1.0f, 0.0f)))
+                                shadowDeletePending = true;
+                            ImGui::PopStyleColor(2);
+                        }
+                        ImGui::Spacing();
+                        ImGui::PushStyleColor(ImGuiCol_Text, shadowBaked
+                            ? ImVec4(0.40f, 0.80f, 0.40f, 1.0f)
+                            : ImVec4(0.55f, 0.55f, 0.55f, 1.0f));
+                        ImGui::TextUnformatted(shadowBaked ? "Status: baked" : "Status: not baked");
+                        ImGui::PopStyleColor();
+                    }
+                    else
+                    {
+                        ImGui::Spacing();
+                        ImGui::Text("Bias");
+                        ImGui::SetNextItemWidth(-1.0f);
+                        ImGui::SliderFloat("##sbias", &shadowBias, 0.0f, 1.0f, "%.4f",
+                                           ImGuiSliderFlags_Logarithmic);
+
+                        ImGui::Spacing();
+                        ImGui::Text("Depth Mode");
+                        const float smW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
+                        ImGui::PushStyleColor(ImGuiCol_Button,
+                            shadowDepthMode == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                        if (ImGui::Button("Weighted##sdm", ImVec2(smW, 0))) shadowDepthMode = 0;
+                        ImGui::PopStyleColor();
+                        ImGui::SameLine(0, 4);
+                        ImGui::PushStyleColor(ImGuiCol_Button,
+                            shadowDepthMode == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                        if (ImGui::Button("RaDe-GS##sdm", ImVec2(smW, 0))) shadowDepthMode = 1;
+                        ImGui::PopStyleColor();
+                        ImGui::SameLine(0, 4);
+                        ImGui::PushStyleColor(ImGuiCol_Button,
+                            shadowDepthMode == 2 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                        if (ImGui::Button("Iso-Opacity##sdm", ImVec2(-1.0f, 0))) shadowDepthMode = 2;
+                        ImGui::PopStyleColor();
+
+                        if (shadowDepthMode == 2)
+                        {
+                            ImGui::Spacing();
+                            ImGui::Text("ISO Threshold");
+                            ImGui::SetNextItemWidth(-1.0f);
+                            ImGui::SliderFloat("##shadowIsoT", &shadowIsoThreshold, 0.01f, 0.99f, "%.2f");
+                        }
+                    }
+                } // if (shadowsEnabled)
                 ImGui::Spacing();
             }
         }

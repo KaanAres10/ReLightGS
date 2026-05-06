@@ -45,15 +45,15 @@ void main() {
         float test_T = T * (1.0 - alpha);
         if (test_T < 0.0001) break;
 
-        // Iso-opacity mode: record first splat that pushes T below threshold.
-        if (shadowDepthMode == 1u && iso_picked == 0.0 && test_T < shadowIsoThreshold) {
+        // Iso-opacity mode (2): record first splat that pushes T below threshold.
+        if (shadowDepthMode == 2u && iso_picked == 0.0 && test_T < shadowIsoThreshold) {
             iso_d      = attr[vi].depth;
             iso_picked = 1.0;
         }
 
-        // Per-splat depth: center depth (modes 0/1) or RaDe-GS per-pixel (mode 2).
+        // Per-splat depth: center depth (modes 0/2) or RaDe-GS per-pixel (mode 1).
         float gsDepth;
-        if (shadowDepthMode == 2u) {
+        if (shadowDepthMode == 1u) {
             vec4 rp = attr[vi].ray_plane;
             float perturb = clamp(rp.x * dist.x + rp.y * dist.y, -rp.z, rp.z * 0.5);
             gsDepth = rp.z - perturb;
@@ -68,11 +68,11 @@ void main() {
     // Output format: R = depth numerator, G = weight denominator.
     // lit.comp reads storedZ = R / G (and skips if G < MIN_WEIGHT).
     vec4 result;
-    if (shadowDepthMode == 1u) {
+    if (shadowDepthMode == 2u) {
         // iso_picked=1 → storedZ = iso_d / 1 = iso_d; iso_picked=0 → G<MIN_WEIGHT → lit.
         result = vec4(iso_d, iso_picked, 0.0, 0.0);
     } else {
-        // Weighted mean (mode 0) or RaDe-GS weighted mean (mode 2).
+        // Weighted mean (mode 0) or RaDe-GS weighted mean (mode 1).
         result = vec4(weightedDepth, 1.0 - T, 0.0, 0.0);
     }
     imageStore(shadow_depth_accum, ivec2(px), result);

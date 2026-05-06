@@ -292,6 +292,7 @@ void Renderer::initialize()
         createNormalsPipeline();
         createShadowPipelines();
         createLitPipeline();
+        createBakeVisibilityPipeline();
         createMaterialLabPipeline();
         recordPreprocessCommandBuffer();
         recordShadowPreprocessCommandBuffer();
@@ -750,6 +751,8 @@ void Renderer::loadScene(const std::string &path)
     shadowPreprocessSortPipeline.reset();
     shadowTileBoundaryPipeline.reset();
     shadowRenderPipeline.reset();
+    bakeVisibilityPipeline.reset();
+    shadowCacheValid = false;
 
     loadSceneToGPU();
     resetSceneView();
@@ -771,6 +774,7 @@ void Renderer::loadScene(const std::string &path)
     createNormalsPipeline();
     createShadowPipelines();
     createLitPipeline();
+    createBakeVisibilityPipeline();
     createMaterialLabPipeline();
     recordPreprocessCommandBuffer();
     recordShadowPreprocessCommandBuffer();
@@ -1432,6 +1436,13 @@ void Renderer::createLitPipeline()
     litMaterialSet->build();
     litPipeline->addDescriptorSet(9, litMaterialSet);
 
+    // set 10: per-Gaussian baked visibility buffer
+    auto litVisibilitySet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    litVisibilitySet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                                vk::ShaderStageFlagBits::eCompute, gaussianVisibilityBuffer);
+    litVisibilitySet->build();
+    litPipeline->addDescriptorSet(10, litVisibilitySet);
+
     litPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(NormalsPushConstants));
     litPipeline->build();
 }
@@ -1591,6 +1602,14 @@ void Renderer::createShadowPipelines()
 {
     constexpr uint32_t shadowTileCount = (SHADOW_MAP_SIZE / 16) * (SHADOW_MAP_SIZE / 16);
 
+    gaussianVisibilityBuffer = Buffer::storage(context, scene->getNumVertices() * sizeof(float), false);
+    {
+        // Initialize to 1.0f (fully lit) so baked mode shows no shadows before first bake
+        auto cmd = context->beginOneTimeCommandBuffer();
+        cmd->fillBuffer(gaussianVisibilityBuffer->buffer, 0, VK_WHOLE_SIZE, 0x3F800000u);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+    }
+
     shadowVertexAttributeBuffer = Buffer::storage(context, scene->getNumVertices() * sizeof(VertexAttributeBuffer), false);
     shadowTileOverlapBuffer = Buffer::storage(context, scene->getNumVertices() * sizeof(uint32_t), false);
     shadowPrefixSumPingBuffer = Buffer::storage(context, scene->getNumVertices() * sizeof(uint32_t), false);
@@ -1679,6 +1698,27 @@ void Renderer::createShadowPipelines()
     shadowRenderPipeline->addDescriptorSet(1, shadowRenderOutputSet);
     shadowRenderPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(ShadowRenderPushConstants));
     shadowRenderPipeline->build();
+}
+
+void Renderer::createBakeVisibilityPipeline()
+{
+    bakeVisibilityPipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "bake_visibility",
+                                          SPV_BAKE_VISIBILITY, SPV_BAKE_VISIBILITY_len));
+
+    auto bakeSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    bakeSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                       vk::ShaderStageFlagBits::eCompute, shadowVertexAttributeBuffer);
+    bakeSet->bindImageToDescriptorSet(1, vk::DescriptorType::eStorageImage,
+                                      vk::ShaderStageFlagBits::eCompute, shadowDepthAccumImage);
+    bakeSet->bindBufferToDescriptorSet(2, vk::DescriptorType::eStorageBuffer,
+                                       vk::ShaderStageFlagBits::eCompute, gaussianVisibilityBuffer);
+    bakeSet->build();
+
+    bakeVisibilityPipeline->addDescriptorSet(0, bakeSet);
+    struct BakePushConstants { uint32_t numGaussians; float shadowBias; };
+    bakeVisibilityPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(BakePushConstants));
+    bakeVisibilityPipeline->build();
 }
 
 void Renderer::updateLitUniforms()
@@ -1910,13 +1950,42 @@ startOfRenderLoop:
         if (guiManager.litVizEnabled)
         {
             updateLitUniforms();
-            auto shadowSubmitInfo = vk::SubmitInfo{}.setCommandBuffers(shadowPreprocessCommandBuffer.get());
-            context->queues[VulkanContext::Queue::COMPUTE].queue.submit(shadowSubmitInfo, inflightFences[0].get());
 
-            ret = context->device->waitForFences(inflightFences[0].get(), VK_TRUE, UINT64_MAX);
-            if (ret != vk::Result::eSuccess)
-                throw std::runtime_error("Failed to wait for shadow preprocess fence");
-            context->device->resetFences(inflightFences[0].get());
+            // Build cache key from light + scene state
+            ShadowCacheKey key{};
+            std::memcpy(key.lightPos,    guiManager.lightPositionWorld, sizeof(key.lightPos));
+            std::memcpy(key.lightDir,    guiManager.lightDirection,     sizeof(key.lightDir));
+            key.lightType            = guiManager.lightType;
+            std::memcpy(key.sceneMatrix, guiManager.sceneMatrix,        sizeof(key.sceneMatrix));
+            key.shadowDepthMode      = guiManager.shadowDepthMode;
+            key.shadowIsoThreshold   = guiManager.shadowIsoThreshold;
+
+            bool lightChanged = !shadowCacheValid || !(key == lastShadowKey);
+            int  mode = guiManager.shadowUpdateMode;
+
+            shadowRenderThisFrame_ =
+                guiManager.shadowsEnabled &&
+                (mode == 0 ||
+                 (mode == 1 && lightChanged) ||
+                 (mode == 2 && guiManager.shadowBakePending));
+
+            if (shadowRenderThisFrame_)
+            {
+                auto shadowSubmitInfo = vk::SubmitInfo{}.setCommandBuffers(shadowPreprocessCommandBuffer.get());
+                context->queues[VulkanContext::Queue::COMPUTE].queue.submit(shadowSubmitInfo, inflightFences[0].get());
+
+                ret = context->device->waitForFences(inflightFences[0].get(), VK_TRUE, UINT64_MAX);
+                if (ret != vk::Result::eSuccess)
+                    throw std::runtime_error("Failed to wait for shadow preprocess fence");
+                context->device->resetFences(inflightFences[0].get());
+
+                lastShadowKey    = key;
+                shadowCacheValid = true;
+            }
+        }
+        else
+        {
+            shadowRenderThisFrame_ = false;
         }
     }
     else if (guiManager.materialPreviewMode != 0)
@@ -2224,11 +2293,44 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
 
     vertexAttributeBuffer->computeWriteReadBarrier(renderCommandBuffer.get());
 
+    // Delete bake: clear the frozen shadow map and reset state
+    if (guiManager.shadowDeletePending) {
+        guiManager.shadowDeletePending = false;
+        guiManager.shadowBaked         = false;
+        shadowCacheValid               = false;
+
+        vk::ImageMemoryBarrier cb{};
+        cb.srcAccessMask       = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
+        cb.dstAccessMask       = vk::AccessFlagBits::eTransferWrite;
+        cb.oldLayout           = vk::ImageLayout::eGeneral;
+        cb.newLayout           = vk::ImageLayout::eTransferDstOptimal;
+        cb.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        cb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        cb.image               = shadowDepthAccumImage->image;
+        cb.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+        renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                                             vk::PipelineStageFlagBits::eTransfer,
+                                             {}, nullptr, nullptr, cb);
+
+        renderCommandBuffer->clearColorImage(shadowDepthAccumImage->image,
+            vk::ImageLayout::eTransferDstOptimal,
+            vk::ClearColorValue(std::array<float, 4>{0.f, 0.f, 0.f, 0.f}),
+            vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1});
+
+        cb.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
+        cb.dstAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
+        cb.oldLayout     = vk::ImageLayout::eTransferDstOptimal;
+        cb.newLayout     = vk::ImageLayout::eGeneral;
+        renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+                                             vk::PipelineStageFlagBits::eComputeShader,
+                                             {}, nullptr, nullptr, cb);
+    }
+
     const auto iters = static_cast<uint32_t>(std::ceil(std::log2(static_cast<float>(scene->getNumVertices()))));
     auto numGroups = (scene->getNumVertices() + 255) / 256;
 
     // ── shadow pass (runs first, uses shared sort buffers) ───────────────────
-    if (guiManager.litVizEnabled && !guiManager.depthVizEnabled)
+    if (guiManager.litVizEnabled && !guiManager.depthVizEnabled && shadowRenderThisFrame_)
     {
         uint32_t shadowNumInstances = shadowTotalSumBufferHost->readOne<uint32_t>();
 
@@ -2324,6 +2426,12 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
             vk::PipelineStageFlagBits::eComputeShader,
             vk::PipelineStageFlagBits::eComputeShader,
             {}, nullptr, nullptr, shadowBarrier);
+
+        // Shadow map is now populated; mark bake complete so the GUI status updates.
+        if (guiManager.shadowUpdateMode == 2 && guiManager.shadowBakePending) {
+            guiManager.shadowBakePending = false;
+            guiManager.shadowBaked       = true;
+        }
     }
 
     preprocessSortPipeline->bind(renderCommandBuffer, 0, iters % 2 == 0 ? 0 : 1);
@@ -2568,14 +2676,16 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         else if (runLitViz)
         {
             litPipeline->bind(renderCommandBuffer, 0,
-                              std::vector<uint32_t>{0, 0, 0, 0, 0, currentImageIndex, 0, 0, 0, 0});
+                              std::vector<uint32_t>{0, 0, 0, 0, 0, currentImageIndex, 0, 0, 0, 0, 0});
             NormalsPushConstants npc{
                 static_cast<uint32_t>(guiManager.normalEstMode),
                 static_cast<uint32_t>(guiManager.depthFilterMode),
                 guiManager.depthFilterSharpness,
                 guiManager.depthFilterEpsilon,
                 guiManager.isoDepthEnabled ? 1u : 0u,
-                guiManager.showLabels      ? 1u : 0u};
+                guiManager.showLabels      ? 1u : 0u,
+                guiManager.shadowsEnabled  ? 1u : 0u,
+                static_cast<uint32_t>(guiManager.shadowUpdateMode)};
             renderCommandBuffer->pushConstants(litPipeline->pipelineLayout.get(),
                                                vk::ShaderStageFlagBits::eCompute, 0,
                                                sizeof(NormalsPushConstants), &npc);

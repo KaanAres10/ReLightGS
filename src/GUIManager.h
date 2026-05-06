@@ -64,7 +64,12 @@ public:
     bool  isoDepthEnabled     = false;
     float isoDepthThreshold   = 0.7f;
 
-    int   shadowDepthMode     = 0;    // 0=weighted mean, 1=iso-opacity, 2=RaDe-GS
+    bool  shadowsEnabled      = true;
+    int   shadowUpdateMode    = 0;    // 0=real-time, 1=cached, 2=baked
+    bool  shadowBakePending    = false;
+    bool  shadowBaked          = false;
+    bool  shadowDeletePending  = false;
+    int   shadowDepthMode     = 0;    // 0=weighted mean, 1=RaDe-GS, 2=iso-opacity
     float shadowIsoThreshold  = 0.7f;
 
     bool gridEnabled = true;

@@ -1,0 +1,43 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// Shadow-space vertex attributes (center UV + depth computed by shadow preprocess)
+layout(std430, set = 0, binding = 0) readonly buffer ShadowAttr { VertexAttribute shadowAttr[]; };
+
+// Shadow depth accumulation image (R=weighted depth, G=weight)
+layout(rgba32f, set = 0, binding = 1) uniform readonly image2D shadow_depth_accum;
+
+// Per-Gaussian visibility output: 1.0 = lit, 0.0 = shadowed
+layout(std430, set = 0, binding = 2) writeonly buffer Visibility { float visibility[]; };
+
+layout(push_constant) uniform PC {
+    uint  numGaussians;
+    float shadowBias;
+};
+
+const float MIN_WEIGHT = 0.01;
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    if (idx >= numGaussians) return;
+
+    float centerDepth = shadowAttr[idx].depth;
+    vec2  centerUV    = shadowAttr[idx].uv;  // shadow-map pixel coords
+
+    // Gaussians behind the light or with zero depth are considered lit
+    if (centerDepth <= 0.0) {
+        visibility[idx] = 1.0;
+        return;
+    }
+
+    ivec2 sp = clamp(ivec2(centerUV), ivec2(0), ivec2(SHADOW_MAP_SIZE - 1));
+    vec4  s  = imageLoad(shadow_depth_accum, sp);
+
+    float vis = 1.0;
+    if (s.g >= MIN_WEIGHT) {
+        float storedZ = s.r / s.g;
+        vis = (centerDepth <= storedZ + shadowBias) ? 1.0 : 0.0;
+    }
+    visibility[idx] = vis;
+}

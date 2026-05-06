@@ -4,6 +4,7 @@
 #define GLM_SWIZZLE
 
 #include <atomic>
+#include <cstring>
 #include "3dgs.h"
 
 #include "vulkan/Window.h"
@@ -64,10 +65,12 @@ public:
         float    depthFilterEpsilon;
         uint32_t isoDepthMode;           // 0=weighted average depth, 1=iso-opacity surface depth
         uint32_t showLabels;             // 1=color by semantic class ID
+        uint32_t shadowsEnabled;         // 0=no shadow sampling (returns 1.0)
+        uint32_t shadowUpdateMode;       // 0=shadow map, 2=baked per-Gaussian visibility
     };
 
     struct ShadowRenderPushConstants {
-        uint32_t shadowDepthMode;    // 0=weighted mean, 1=iso-opacity, 2=RaDe-GS per-pixel
+        uint32_t shadowDepthMode;    // 0=weighted mean, 1=RaDe-GS per-pixel, 2=iso-opacity
         float    shadowIsoThreshold; // transmittance threshold for iso mode (e.g. 0.7)
     };
 
@@ -189,6 +192,7 @@ private:
     std::shared_ptr<ComputePipeline> shadowPreprocessSortPipeline;
     std::shared_ptr<ComputePipeline> shadowTileBoundaryPipeline;
     std::shared_ptr<ComputePipeline> shadowRenderPipeline;
+    std::shared_ptr<ComputePipeline> bakeVisibilityPipeline;
 
     std::shared_ptr<Buffer> uniformBuffer;
     std::shared_ptr<Buffer> vertexAttributeBuffer;
@@ -233,6 +237,7 @@ private:
     AutoLabeler autoLabeler;
 
     // Shadow-specific buffers
+    std::shared_ptr<Buffer> gaussianVisibilityBuffer;    // float per Gaussian, baked mode
     std::shared_ptr<Buffer> shadowVertexAttributeBuffer;
     std::shared_ptr<Buffer> shadowTileOverlapBuffer;
     std::shared_ptr<Buffer> shadowPrefixSumPingBuffer;
@@ -248,6 +253,22 @@ private:
 
     std::atomic<bool> running = true;
     bool sceneLoaded = false;
+
+    // Cached/baked shadow mode state
+    struct ShadowCacheKey {
+        float lightPos[3]    = {};
+        float lightDir[3]    = {};
+        int   lightType      = -1;
+        float sceneMatrix[16]= {};
+        int   shadowDepthMode    = -1;
+        float shadowIsoThreshold = -1.0f;
+        bool operator==(const ShadowCacheKey& o) const {
+            return std::memcmp(this, &o, sizeof(*this)) == 0;
+        }
+    };
+    ShadowCacheKey lastShadowKey{};
+    bool shadowCacheValid      = false;
+    bool shadowRenderThisFrame_ = false;
 
     std::vector<vk::UniqueFence> inflightFences;
 
@@ -326,6 +347,8 @@ private:
     void createShadowDepthAccumImage();
 
     void createShadowPipelines();
+
+    void createBakeVisibilityPipeline();
 
     void updateLitUniforms();
 

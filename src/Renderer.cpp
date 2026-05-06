@@ -1677,6 +1677,7 @@ void Renderer::createShadowPipelines()
     shadowRenderOutputSet->build();
     shadowRenderPipeline->addDescriptorSet(0, shadowRenderInputSet);
     shadowRenderPipeline->addDescriptorSet(1, shadowRenderOutputSet);
+    shadowRenderPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(ShadowRenderPushConstants));
     shadowRenderPipeline->build();
 }
 
@@ -2300,6 +2301,13 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
 
         // Shadow render → shadowDepthAccumImage
         shadowRenderPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0});
+        ShadowRenderPushConstants srpc{
+            static_cast<uint32_t>(guiManager.shadowDepthMode),
+            guiManager.shadowIsoThreshold
+        };
+        renderCommandBuffer->pushConstants(shadowRenderPipeline->pipelineLayout.get(),
+                                           vk::ShaderStageFlagBits::eCompute, 0,
+                                           sizeof(ShadowRenderPushConstants), &srpc);
         renderCommandBuffer->dispatch(SHADOW_MAP_SIZE / TILE_WIDTH, SHADOW_MAP_SIZE / TILE_HEIGHT, 1);
 
         // Barrier: shadow render write → lit pass read

@@ -966,6 +966,23 @@ void GUIManager::buildGui()
             memcpy(sceneMatrix, identity, sizeof(identity));
         }
         ImGui::PopStyleColor(2);
+
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Button,
+                              gridEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
+                                          : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
+        if (ImGui::Button(gridEnabled ? "Grid & Axes  [ON]" : "Grid & Axes [OFF]", ImVec2(-1.0f, 0.0f)))
+            gridEnabled = !gridEnabled;
+        ImGui::PopStyleColor(2);
+
+        if (gridEnabled)
+        {
+            ImGui::Spacing();
+            ImGui::Text("Grid size");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##gsize", &gridSize, 1.0f, 100.0f, "%.0f");
+        }
     }
 
     // ── camera controls ───────────────────────────────────────────────────────
@@ -1165,95 +1182,110 @@ void GUIManager::buildGui()
         if (litVizEnabled)
         {
             ImGui::Spacing();
-            sectionLabel("LIGHT");
+            if (ImGui::CollapsingHeader("LIGHT", ImGuiTreeNodeFlags_DefaultOpen))
+            {
+                ImGui::Spacing();
+                ImGui::Text("Type");
+                const float typeW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                    lightType == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                if (ImGui::Button("Point##lt", ImVec2(typeW, 0.0f))) lightType = 0;
+                ImGui::PopStyleColor();
+                ImGui::SameLine(0, 4);
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                    lightType == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                if (ImGui::Button("Directional##lt", ImVec2(-1.0f, 0.0f))) lightType = 1;
+                ImGui::PopStyleColor();
 
-            ImGui::Text("Type");
-            const float typeW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
-            ImGui::PushStyleColor(ImGuiCol_Button,
-                lightType == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-            if (ImGui::Button("Point##lt", ImVec2(typeW, 0.0f))) lightType = 0;
-            ImGui::PopStyleColor();
-            ImGui::SameLine(0, 4);
-            ImGui::PushStyleColor(ImGuiCol_Button,
-                lightType == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-            if (ImGui::Button("Directional##lt", ImVec2(-1.0f, 0.0f))) lightType = 1;
-            ImGui::PopStyleColor();
+                ImGui::Spacing();
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                    lightGizmoEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
+                if (ImGui::Button(lightGizmoEnabled ? "Light Gizmo  [ON]" : "Light Gizmo [OFF]", ImVec2(-1.0f, 0.0f)))
+                    lightGizmoEnabled = !lightGizmoEnabled;
+                ImGui::PopStyleColor(2);
 
-            ImGui::Spacing();
-            ImGui::PushStyleColor(ImGuiCol_Button,
-                lightGizmoEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
-            if (ImGui::Button(lightGizmoEnabled ? "Light Gizmo  [ON]" : "Light Gizmo [OFF]", ImVec2(-1.0f, 0.0f)))
-                lightGizmoEnabled = !lightGizmoEnabled;
-            ImGui::PopStyleColor(2);
+                ImGui::Spacing();
+                if (lightType == 0) {
+                    ImGui::Text("Position");
+                    ImGui::SetNextItemWidth(-1.0f);
+                    ImGui::DragFloat3("##lpos", lightPositionWorld, 0.05f, -1000.0f, 1000.0f, "%.2f");
+                    ImGui::Text("Range");
+                    ImGui::SetNextItemWidth(-1.0f);
+                    ImGui::SliderFloat("##lrng", &lightRange, 0.1f, 200.0f, "%.1f");
+                } else {
+                    ImGui::Text("Direction (ray toward scene)");
+                    ImGui::SetNextItemWidth(-1.0f);
+                    ImGui::DragFloat3("##ldir", lightDirection, 0.01f, -1.0f, 1.0f, "%.2f");
+                }
 
-            ImGui::Spacing();
-            if (lightType == 0) {
-                ImGui::Text("Position");
+                ImGui::Spacing();
+                ImGui::Text("Color");
                 ImGui::SetNextItemWidth(-1.0f);
-                ImGui::DragFloat3("##lpos", lightPositionWorld, 0.05f, -1000.0f, 1000.0f, "%.2f");
-                ImGui::Text("Range");
+                ImGui::ColorEdit3("##lcol", lightColor);
+
+                ImGui::Spacing();
+                ImGui::Text("Intensity");
                 ImGui::SetNextItemWidth(-1.0f);
-                ImGui::SliderFloat("##lrng", &lightRange, 0.1f, 200.0f, "%.1f");
-            } else {
-                ImGui::Text("Direction (ray toward scene)");
-                ImGui::SetNextItemWidth(-1.0f);
-                ImGui::DragFloat3("##ldir", lightDirection, 0.01f, -1.0f, 1.0f, "%.2f");
+                ImGui::SliderFloat("##lint", &lightIntensity, 0.0f, 20.0f, "%.2f");
+                ImGui::Spacing();
             }
 
-            ImGui::Spacing();
-            ImGui::Text("Color");
-            ImGui::SetNextItemWidth(-1.0f);
-            ImGui::ColorEdit3("##lcol", lightColor);
+            if (ImGui::CollapsingHeader("AMBIENT", ImGuiTreeNodeFlags_DefaultOpen))
+            {
+                ImGui::Spacing();
+                ImGui::Text("Color");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::ColorEdit3("##acol", lightAmbientColor);
 
-            ImGui::Spacing();
-            ImGui::Text("Intensity");
-            ImGui::SetNextItemWidth(-1.0f);
-            ImGui::SliderFloat("##lint", &lightIntensity, 0.0f, 20.0f, "%.2f");
+                ImGui::Text("Strength");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##astr", &lightAmbientStrength, 0.0f, 2.0f, "%.2f");
 
-            ImGui::Spacing();
-            sectionLabel("AMBIENT");
+                ImGui::Spacing();
+                ImGui::Text("Specular");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##spec", &lightSpecularStrength, 0.0f, 2.0f, "%.2f");
+                ImGui::Spacing();
+            }
 
-            ImGui::Text("Color");
-            ImGui::SetNextItemWidth(-1.0f);
-            ImGui::ColorEdit3("##acol", lightAmbientColor);
+            if (ImGui::CollapsingHeader("SHADOW", ImGuiTreeNodeFlags_DefaultOpen))
+            {
+                ImGui::Spacing();
+                ImGui::Text("Bias");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##sbias", &shadowBias, 0.0f, 1.0f, "%.4f",
+                                   ImGuiSliderFlags_Logarithmic);
 
-            ImGui::Text("Strength");
-            ImGui::SetNextItemWidth(-1.0f);
-            ImGui::SliderFloat("##astr", &lightAmbientStrength, 0.0f, 2.0f, "%.2f");
+                ImGui::Spacing();
+                ImGui::Text("Depth Mode");
+                const float smW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                    shadowDepthMode == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                if (ImGui::Button("Weighted##sdm", ImVec2(smW, 0))) shadowDepthMode = 0;
+                ImGui::PopStyleColor();
+                ImGui::SameLine(0, 4);
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                    shadowDepthMode == 2 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                if (ImGui::Button("RaDe-GS##sdm", ImVec2(smW, 0))) shadowDepthMode = 2;
+                ImGui::PopStyleColor();
+                ImGui::SameLine(0, 4);
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                    shadowDepthMode == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                if (ImGui::Button("Iso-Opacity##sdm", ImVec2(-1.0f, 0))) shadowDepthMode = 1;
+                ImGui::PopStyleColor();
 
-            ImGui::Spacing();
-            ImGui::Text("Specular");
-            ImGui::SetNextItemWidth(-1.0f);
-            ImGui::SliderFloat("##spec", &lightSpecularStrength, 0.0f, 2.0f, "%.2f");
-
-            ImGui::Spacing();
-            sectionLabel("SHADOW");
-
-            ImGui::Text("Bias");
-            ImGui::SetNextItemWidth(-1.0f);
-            ImGui::SliderFloat("##sbias", &shadowBias, 0.0f, 1.0f, "%.4f",
-                               ImGuiSliderFlags_Logarithmic);
+                if (shadowDepthMode == 1)
+                {
+                    ImGui::Spacing();
+                    ImGui::Text("ISO Threshold");
+                    ImGui::SetNextItemWidth(-1.0f);
+                    ImGui::SliderFloat("##shadowIsoT", &shadowIsoThreshold, 0.01f, 0.99f, "%.2f");
+                }
+                ImGui::Spacing();
+            }
         }
 
-        ImGui::Spacing();
-
-        // grid + axes toggle (single button)
-        ImGui::PushStyleColor(ImGuiCol_Button,
-                              gridEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
-                                          : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
-        if (ImGui::Button(gridEnabled ? "Grid & Axes  [ON]" : "Grid & Axes [OFF]", ImVec2(-1.0f, 0.0f)))
-            gridEnabled = !gridEnabled;
-        ImGui::PopStyleColor(2);
-
-        if (gridEnabled)
-        {
-            ImGui::Spacing();
-            ImGui::Text("Grid size");
-            ImGui::SetNextItemWidth(-1.0f);
-            ImGui::SliderFloat("##gsize", &gridSize, 1.0f, 100.0f, "%.0f");
-        }
     }
 
     ImGui::End();

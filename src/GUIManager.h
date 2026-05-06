@@ -64,6 +64,9 @@ public:
     bool  isoDepthEnabled     = false;
     float isoDepthThreshold   = 0.7f;
 
+    int   shadowDepthMode     = 0;    // 0=weighted mean, 1=iso-opacity, 2=RaDe-GS
+    float shadowIsoThreshold  = 0.7f;
+
     bool gridEnabled = true;
     float gridSize = 10.0f;
 

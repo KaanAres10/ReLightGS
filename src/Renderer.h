@@ -66,6 +66,11 @@ public:
         uint32_t showLabels;             // 1=color by semantic class ID
     };
 
+    struct ShadowRenderPushConstants {
+        uint32_t shadowDepthMode;    // 0=weighted mean, 1=iso-opacity, 2=RaDe-GS per-pixel
+        float    shadowIsoThreshold; // transmittance threshold for iso mode (e.g. 0.7)
+    };
+
     struct MatLabPushConstants {
         uint32_t materialPreviewMode;    // 1=all 2=roughness sweep 3=metallic sweep 4=single
         uint32_t previewMaterialId;      // DMS class ID for sweep/single modes

@@ -8,17 +8,22 @@ layout(std430, set = 0, binding = 2) readonly buffer SortedVerts { uint sorted_v
 
 layout(rgba32f, set = 1, binding = 0) uniform writeonly image2D shadow_depth_accum;
 
+layout(push_constant) uniform Constants {
+    uint  shadowDepthMode;    // 0=weighted mean, 1=iso-opacity, 2=RaDe-GS per-pixel
+    float shadowIsoThreshold; // transmittance threshold for iso mode (e.g. 0.7)
+};
+
 layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
 
 void main() {
-    const uint SH_W     = SHADOW_MAP_SIZE;
-    const uint SH_H     = SHADOW_MAP_SIZE;
-    const uint TILES_W  = SHADOW_MAP_SIZE / TILE_WIDTH;
+    const uint SH_W    = SHADOW_MAP_SIZE;
+    const uint SH_H    = SHADOW_MAP_SIZE;
+    const uint TILES_W = SHADOW_MAP_SIZE / TILE_WIDTH;
 
-    uint tileX  = gl_WorkGroupID.x;
-    uint tileY  = gl_WorkGroupID.y;
-    uvec2 px    = uvec2(tileX * TILE_WIDTH  + gl_LocalInvocationID.x,
-                        tileY * TILE_HEIGHT + gl_LocalInvocationID.y);
+    uint tileX = gl_WorkGroupID.x;
+    uint tileY = gl_WorkGroupID.y;
+    uvec2 px   = uvec2(tileX * TILE_WIDTH  + gl_LocalInvocationID.x,
+                       tileY * TILE_HEIGHT + gl_LocalInvocationID.y);
     if (px.x >= SH_W || px.y >= SH_H) return;
 
     uint start = boundaries[(tileX + tileY * TILES_W) * 2];
@@ -26,6 +31,8 @@ void main() {
 
     float T            = 1.0;
     float weightedDepth = 0.0;
+    float iso_d        = 0.0;  // iso-opacity: picked surface depth
+    float iso_picked   = 0.0;  // 1.0 once a splat drives T below threshold
 
     for (uint i = start; i < end; i++) {
         uint vi    = sorted_vertices[i];
@@ -37,9 +44,36 @@ void main() {
         if (alpha < 1.0 / 255.0) continue;
         float test_T = T * (1.0 - alpha);
         if (test_T < 0.0001) break;
-        weightedDepth += attr[vi].depth * alpha * T;
+
+        // Iso-opacity mode: record first splat that pushes T below threshold.
+        if (shadowDepthMode == 1u && iso_picked == 0.0 && test_T < shadowIsoThreshold) {
+            iso_d      = attr[vi].depth;
+            iso_picked = 1.0;
+        }
+
+        // Per-splat depth: center depth (modes 0/1) or RaDe-GS per-pixel (mode 2).
+        float gsDepth;
+        if (shadowDepthMode == 2u) {
+            vec4 rp = attr[vi].ray_plane;
+            float perturb = clamp(rp.x * dist.x + rp.y * dist.y, -rp.z, rp.z * 0.5);
+            gsDepth = rp.z - perturb;
+        } else {
+            gsDepth = attr[vi].depth;
+        }
+
+        weightedDepth += gsDepth * alpha * T;
         T = test_T;
     }
 
-    imageStore(shadow_depth_accum, ivec2(px), vec4(weightedDepth, 1.0 - T, 0.0, 0.0));
+    // Output format: R = depth numerator, G = weight denominator.
+    // lit.comp reads storedZ = R / G (and skips if G < MIN_WEIGHT).
+    vec4 result;
+    if (shadowDepthMode == 1u) {
+        // iso_picked=1 → storedZ = iso_d / 1 = iso_d; iso_picked=0 → G<MIN_WEIGHT → lit.
+        result = vec4(iso_d, iso_picked, 0.0, 0.0);
+    } else {
+        // Weighted mean (mode 0) or RaDe-GS weighted mean (mode 2).
+        result = vec4(weightedDepth, 1.0 - T, 0.0, 0.0);
+    }
+    imageStore(shadow_depth_accum, ivec2(px), result);
 }

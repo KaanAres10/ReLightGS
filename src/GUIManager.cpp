@@ -14,18 +14,24 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <commdlg.h>
-static std::string openFileDialog()
+static std::string openFileDialog(const char *filter = "Scene Files\0*.ply;*.png\0Gaussian Splat Files\0*.ply\0Captured Scene Images\0*.png\0All Files\0*.*\0",
+                                  const char *title = "Open Scene")
 {
     OPENFILENAMEA ofn = {};
     char szFile[MAX_PATH] = {};
     ofn.lStructSize = sizeof(ofn);
     ofn.lpstrFile = szFile;
     ofn.nMaxFile = sizeof(szFile);
-    ofn.lpstrFilter = "Scene Files\0*.ply;*.png\0Gaussian Splat Files\0*.ply\0Captured Scene Images\0*.png\0All Files\0*.*\0";
+    ofn.lpstrFilter = filter;
     ofn.nFilterIndex = 1;
-    ofn.lpstrTitle = "Open Scene";
+    ofn.lpstrTitle = title;
     ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
     return GetOpenFileNameA(&ofn) ? std::string(szFile) : std::string{};
+}
+
+static std::string openCameraJsonDialog()
+{
+    return openFileDialog("Camera JSON Files\0*.json\0All Files\0*.*\0", "Load Camera JSON");
 }
 #endif
 
@@ -135,39 +141,40 @@ static void readonlyXYZ(const char *label, float x, float y, float z, const char
     ImGui::PopStyleColor(2);
 }
 
-static void drawOrientationAxis(ImDrawList* drawList, const glm::mat4& view, ImVec2 pos, float size)
+static void drawOrientationAxis(ImDrawList *drawList, const glm::mat4 &view, ImVec2 pos, float size)
 {
-    struct AxisArrow {
+    struct AxisArrow
+    {
         glm::vec3 axis;
         ImU32 color;
         float z;
     };
 
-    std::array<AxisArrow, 3> arrows = {{
-        {glm::vec3(1, 0, 0), IM_COL32(200, 0, 0, 255), 0.0f},
-        {glm::vec3(0, 1, 0), IM_COL32(0, 200, 0, 255), 0.0f},
-        {glm::vec3(0, 0, 1), IM_COL32(0, 0, 200, 255), 0.0f}
-    }};
+    std::array<AxisArrow, 3> arrows = {{{glm::vec3(1, 0, 0), IM_COL32(200, 0, 0, 255), 0.0f},
+                                        {glm::vec3(0, 1, 0), IM_COL32(0, 200, 0, 255), 0.0f},
+                                        {glm::vec3(0, 0, 1), IM_COL32(0, 0, 200, 255), 0.0f}}};
 
-    for (auto& arrow : arrows) {
+    for (auto &arrow : arrows)
+    {
         glm::vec3 v = glm::vec3(view * glm::vec4(arrow.axis, 0.0f));
         arrow.axis = v;
         arrow.z = v.z;
     }
 
-    std::sort(arrows.begin(), arrows.end(), [](const AxisArrow& a, const AxisArrow& b) {
-        return a.z < b.z;
-    });
+    std::sort(arrows.begin(), arrows.end(), [](const AxisArrow &a, const AxisArrow &b)
+              { return a.z < b.z; });
 
     drawList->AddCircleFilled(pos, 3.0f, IM_COL32(230, 230, 230, 255));
 
-    for (const auto& arrow : arrows) {
+    for (const auto &arrow : arrows)
+    {
         ImVec2 tip(pos.x + arrow.axis.x * size, pos.y - arrow.axis.y * size);
         drawList->AddLine(pos, tip, arrow.color, 2.0f);
 
         ImVec2 dir(tip.x - pos.x, tip.y - pos.y);
         float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-        if (len < 1.0f) {
+        if (len < 1.0f)
+        {
             continue;
         }
         dir.x /= len;
@@ -183,59 +190,70 @@ static void drawOrientationAxis(ImDrawList* drawList, const glm::mat4& view, ImV
     }
 }
 
-static void drawWorldAxes(ImDrawList* drawList, const float* view, const float* proj,
+static void drawWorldAxes(ImDrawList *drawList, const float *view, const float *proj,
                           float gridSize, float viewportWidth, float viewportHeight);
 
 void GUIManager::buildSceneGridAndAxes()
 {
-    if (!sceneLoaded || !gridEnabled) {
+    if (!sceneLoaded || !gridEnabled)
+    {
         return;
     }
 
-    const ImGuiIO& io = ImGui::GetIO();
+    const ImGuiIO &io = ImGui::GetIO();
     const float gizmoW = viewportWidth(io.DisplaySize.x);
 
     ImGuizmo::SetOrthographic(false);
     ImGuizmo::SetRect(0.0f, 0.0f, gizmoW, io.DisplaySize.y);
 
-    ImDrawList* bgList = ImGui::GetBackgroundDrawList();
+    ImDrawList *bgList = ImGui::GetBackgroundDrawList();
     bgList->PushClipRect(ImVec2(0.0f, 0.0f), ImVec2(gizmoW, io.DisplaySize.y), true);
 
     ImGuizmo::SetDrawlist(bgList);
-    static const float identity[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+    static const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     ImGuizmo::DrawGrid(gizmoView, gizmoProj, identity, gridSize);
-    drawWorldAxes(bgList, gizmoView, gizmoProj, gridSize, gizmoW, io.DisplaySize.y);
+    if (!captureFramePending && !captureFrameInProgress)
+    {
+        drawWorldAxes(bgList, gizmoView, gizmoProj, gridSize, gizmoW, io.DisplaySize.y);
+    }
 
     bgList->PopClipRect();
 }
 
-static void drawWorldAxes(ImDrawList* drawList, const float* view, const float* proj,
+static void drawWorldAxes(ImDrawList *drawList, const float *view, const float *proj,
                           float gridSize, float viewportWidth, float viewportHeight)
 {
     const glm::mat4 VP = glm::make_mat4(proj) * glm::make_mat4(view);
 
-    auto projectClip = [&](const glm::vec4& clip) -> ImVec2 {
+    auto projectClip = [&](const glm::vec4 &clip) -> ImVec2
+    {
         float inv = 1.0f / clip.w;
         return ImVec2((clip.x * inv * 0.5f + 0.5f) * viewportWidth,
                       (0.5f - clip.y * inv * 0.5f) * viewportHeight);
     };
 
-    auto drawAxis = [&](const glm::vec3& end, ImU32 color) {
+    auto drawAxis = [&](const glm::vec3 &end, ImU32 color)
+    {
         glm::vec4 a = VP * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
         glm::vec4 b = VP * glm::vec4(end, 1.0f);
         constexpr float minW = 0.001f;
 
-        if (a.w <= minW && b.w <= minW) {
+        if (a.w <= minW && b.w <= minW)
+        {
             return;
         }
 
-        if (a.w <= minW || b.w <= minW) {
+        if (a.w <= minW || b.w <= minW)
+        {
             float t = (minW - a.w) / (b.w - a.w);
             t = (std::max)(0.0f, (std::min)(1.0f, t));
             glm::vec4 clipped = a + (b - a) * t;
-            if (a.w <= minW) {
+            if (a.w <= minW)
+            {
                 a = clipped;
-            } else {
+            }
+            else
+            {
                 b = clipped;
             }
         }
@@ -243,77 +261,326 @@ static void drawWorldAxes(ImDrawList* drawList, const float* view, const float* 
         drawList->AddLine(projectClip(a), projectClip(b), color, 2.0f);
     };
 
-    drawAxis(glm::vec3(gridSize, 0.0f, 0.0f), IM_COL32(220, 50,  50,  230));
-    drawAxis(glm::vec3(0.0f, gridSize, 0.0f), IM_COL32(50,  200, 50,  230));
-    drawAxis(glm::vec3(0.0f, 0.0f, gridSize), IM_COL32(80,  120, 255, 230));
+    drawAxis(glm::vec3(gridSize, 0.0f, 0.0f), IM_COL32(220, 50, 50, 230));
+    drawAxis(glm::vec3(0.0f, gridSize, 0.0f), IM_COL32(50, 200, 50, 230));
+    drawAxis(glm::vec3(0.0f, 0.0f, gridSize), IM_COL32(80, 120, 255, 230));
 }
 
 // ── Material Test class property helpers (match AutoLabeler.cpp + material_test.comp) ──
 
-static float mlClassRoughness(int id) {
-    switch (id) {
-        case  1: return 0.80f; case  2: return 0.65f; case  3: return 0.90f;
-        case  4: return 0.95f; case  5: return 0.95f; case  6: return 0.85f;
-        case  7: return 0.25f; case  8: return 0.90f; case  9: return 0.70f;
-        case 10: return 0.85f; case 11: return 0.90f; case 12: return 0.30f;
-        case 13: return 0.95f; case 15: return 1.00f; case 16: return 0.90f;
-        case 17: return 0.80f; case 18: return 0.95f; case 19: return 0.05f;
-        case 20: return 0.02f; case 21: return 0.75f; case 23: return 0.08f;
-        case 24: return 0.60f; case 26: return 0.20f; case 27: return 0.01f;
-        case 29: return 0.50f; case 30: return 0.90f; case 32: return 0.80f;
-        case 33: return 0.10f; case 34: return 0.40f; case 35: return 0.85f;
-        case 36: return 0.98f; case 37: return 0.75f; case 38: return 1.00f;
-        case 39: return 0.95f; case 41: return 0.98f; case 43: return 0.85f;
-        case 44: return 0.15f; case 46: return 0.15f; case 47: return 0.85f;
-        case 48: return 0.03f; case 49: return 0.30f; case 50: return 0.30f;
-        case 51: return 0.88f; case 52: return 0.55f; case 53: return 0.92f;
-        case 56: return 0.92f; default: return 0.70f;
+static float mlClassRoughness(int id)
+{
+    switch (id)
+    {
+    case 1:
+        return 0.80f;
+    case 2:
+        return 0.65f;
+    case 3:
+        return 0.90f;
+    case 4:
+        return 0.95f;
+    case 5:
+        return 0.95f;
+    case 6:
+        return 0.85f;
+    case 7:
+        return 0.25f;
+    case 8:
+        return 0.90f;
+    case 9:
+        return 0.70f;
+    case 10:
+        return 0.85f;
+    case 11:
+        return 0.90f;
+    case 12:
+        return 0.30f;
+    case 13:
+        return 0.95f;
+    case 15:
+        return 1.00f;
+    case 16:
+        return 0.90f;
+    case 17:
+        return 0.80f;
+    case 18:
+        return 0.95f;
+    case 19:
+        return 0.05f;
+    case 20:
+        return 0.02f;
+    case 21:
+        return 0.75f;
+    case 23:
+        return 0.08f;
+    case 24:
+        return 0.60f;
+    case 26:
+        return 0.20f;
+    case 27:
+        return 0.01f;
+    case 29:
+        return 0.50f;
+    case 30:
+        return 0.90f;
+    case 32:
+        return 0.80f;
+    case 33:
+        return 0.10f;
+    case 34:
+        return 0.40f;
+    case 35:
+        return 0.85f;
+    case 36:
+        return 0.98f;
+    case 37:
+        return 0.75f;
+    case 38:
+        return 1.00f;
+    case 39:
+        return 0.95f;
+    case 41:
+        return 0.98f;
+    case 43:
+        return 0.85f;
+    case 44:
+        return 0.15f;
+    case 46:
+        return 0.15f;
+    case 47:
+        return 0.85f;
+    case 48:
+        return 0.03f;
+    case 49:
+        return 0.30f;
+    case 50:
+        return 0.30f;
+    case 51:
+        return 0.88f;
+    case 52:
+        return 0.55f;
+    case 53:
+        return 0.92f;
+    case 56:
+        return 0.92f;
+    default:
+        return 0.70f;
     }
 }
 
-static float mlClassMetallic(int id) {
-    switch (id) { case 26: return 1.00f; case 27: return 0.95f; default: return 0.00f; }
-}
-
-static float mlClassDiffuse(int id) {
-    switch (id) {
-        case  1: return 0.72f; case  2: return 0.70f; case  3: return 0.75f;
-        case  4: return 0.80f; case  5: return 0.85f; case  6: return 0.80f;
-        case  7: return 0.65f; case  8: return 0.60f; case  9: return 0.70f;
-        case 10: return 0.75f; case 11: return 0.80f; case 12: return 0.65f;
-        case 13: return 0.85f; case 15: return 0.90f; case 16: return 0.80f;
-        case 17: return 0.75f; case 18: return 0.85f; case 19: return 0.35f;
-        case 20: return 0.25f; case 21: return 0.75f; case 23: return 0.55f;
-        case 24: return 0.72f; case 26: return 0.35f; case 27: return 0.10f;
-        case 29: return 0.82f; case 30: return 0.85f; case 32: return 0.80f;
-        case 33: return 0.30f; case 34: return 0.65f; case 35: return 0.70f;
-        case 36: return 0.80f; case 37: return 0.75f; case 38: return 0.50f;
-        case 39: return 0.90f; case 41: return 0.72f; case 43: return 0.75f;
-        case 44: return 0.60f; case 46: return 0.65f; case 47: return 0.82f;
-        case 48: return 0.20f; case 49: return 0.60f; case 50: return 0.82f;
-        case 51: return 0.78f; case 52: return 0.78f; case 53: return 0.75f;
-        case 56: return 0.55f; default: return 0.70f;
+static float mlClassMetallic(int id)
+{
+    switch (id)
+    {
+    case 26:
+        return 1.00f;
+    case 27:
+        return 0.95f;
+    default:
+        return 0.00f;
     }
 }
 
-static float mlClassSpecular(int id) {
-    switch (id) {
-        case  1: return 0.05f; case  2: return 0.08f; case  3: return 0.05f;
-        case  4: return 0.02f; case  5: return 0.02f; case  6: return 0.05f;
-        case  7: return 0.45f; case  8: return 0.05f; case  9: return 0.15f;
-        case 10: return 0.08f; case 11: return 0.03f; case 12: return 0.30f;
-        case 13: return 0.03f; case 15: return 0.00f; case 16: return 0.04f;
-        case 17: return 0.10f; case 18: return 0.02f; case 19: return 0.85f;
-        case 20: return 0.90f; case 21: return 0.05f; case 23: return 0.70f;
-        case 24: return 0.15f; case 26: return 0.95f; case 27: return 0.99f;
-        case 29: return 0.10f; case 30: return 0.04f; case 32: return 0.10f;
-        case 33: return 0.80f; case 34: return 0.35f; case 35: return 0.08f;
-        case 36: return 0.04f; case 37: return 0.07f; case 38: return 0.00f;
-        case 39: return 0.05f; case 41: return 0.03f; case 43: return 0.08f;
-        case 44: return 0.40f; case 46: return 0.45f; case 47: return 0.05f;
-        case 48: return 0.88f; case 49: return 0.50f; case 50: return 0.20f;
-        case 51: return 0.06f; case 52: return 0.10f; case 53: return 0.04f;
-        case 56: return 0.05f; default: return 0.15f;
+static float mlClassDiffuse(int id)
+{
+    switch (id)
+    {
+    case 1:
+        return 0.72f;
+    case 2:
+        return 0.70f;
+    case 3:
+        return 0.75f;
+    case 4:
+        return 0.80f;
+    case 5:
+        return 0.85f;
+    case 6:
+        return 0.80f;
+    case 7:
+        return 0.65f;
+    case 8:
+        return 0.60f;
+    case 9:
+        return 0.70f;
+    case 10:
+        return 0.75f;
+    case 11:
+        return 0.80f;
+    case 12:
+        return 0.65f;
+    case 13:
+        return 0.85f;
+    case 15:
+        return 0.90f;
+    case 16:
+        return 0.80f;
+    case 17:
+        return 0.75f;
+    case 18:
+        return 0.85f;
+    case 19:
+        return 0.35f;
+    case 20:
+        return 0.25f;
+    case 21:
+        return 0.75f;
+    case 23:
+        return 0.55f;
+    case 24:
+        return 0.72f;
+    case 26:
+        return 0.35f;
+    case 27:
+        return 0.10f;
+    case 29:
+        return 0.82f;
+    case 30:
+        return 0.85f;
+    case 32:
+        return 0.80f;
+    case 33:
+        return 0.30f;
+    case 34:
+        return 0.65f;
+    case 35:
+        return 0.70f;
+    case 36:
+        return 0.80f;
+    case 37:
+        return 0.75f;
+    case 38:
+        return 0.50f;
+    case 39:
+        return 0.90f;
+    case 41:
+        return 0.72f;
+    case 43:
+        return 0.75f;
+    case 44:
+        return 0.60f;
+    case 46:
+        return 0.65f;
+    case 47:
+        return 0.82f;
+    case 48:
+        return 0.20f;
+    case 49:
+        return 0.60f;
+    case 50:
+        return 0.82f;
+    case 51:
+        return 0.78f;
+    case 52:
+        return 0.78f;
+    case 53:
+        return 0.75f;
+    case 56:
+        return 0.55f;
+    default:
+        return 0.70f;
+    }
+}
+
+static float mlClassSpecular(int id)
+{
+    switch (id)
+    {
+    case 1:
+        return 0.05f;
+    case 2:
+        return 0.08f;
+    case 3:
+        return 0.05f;
+    case 4:
+        return 0.02f;
+    case 5:
+        return 0.02f;
+    case 6:
+        return 0.05f;
+    case 7:
+        return 0.45f;
+    case 8:
+        return 0.05f;
+    case 9:
+        return 0.15f;
+    case 10:
+        return 0.08f;
+    case 11:
+        return 0.03f;
+    case 12:
+        return 0.30f;
+    case 13:
+        return 0.03f;
+    case 15:
+        return 0.00f;
+    case 16:
+        return 0.04f;
+    case 17:
+        return 0.10f;
+    case 18:
+        return 0.02f;
+    case 19:
+        return 0.85f;
+    case 20:
+        return 0.90f;
+    case 21:
+        return 0.05f;
+    case 23:
+        return 0.70f;
+    case 24:
+        return 0.15f;
+    case 26:
+        return 0.95f;
+    case 27:
+        return 0.99f;
+    case 29:
+        return 0.10f;
+    case 30:
+        return 0.04f;
+    case 32:
+        return 0.10f;
+    case 33:
+        return 0.80f;
+    case 34:
+        return 0.35f;
+    case 35:
+        return 0.08f;
+    case 36:
+        return 0.04f;
+    case 37:
+        return 0.07f;
+    case 38:
+        return 0.00f;
+    case 39:
+        return 0.05f;
+    case 41:
+        return 0.03f;
+    case 43:
+        return 0.08f;
+    case 44:
+        return 0.40f;
+    case 46:
+        return 0.45f;
+    case 47:
+        return 0.05f;
+    case 48:
+        return 0.88f;
+    case 49:
+        return 0.50f;
+    case 50:
+        return 0.20f;
+    case 51:
+        return 0.06f;
+    case 52:
+        return 0.10f;
+    case 53:
+        return 0.04f;
+    case 56:
+        return 0.05f;
+    default:
+        return 0.15f;
     }
 }
 
@@ -335,9 +602,10 @@ void GUIManager::buildGui()
         if (sceneLoaded)
             buildSceneGridAndAxes();
 
-        ImDrawList* bgList = ImGui::GetForegroundDrawList();
+        ImDrawList *bgList = ImGui::GetForegroundDrawList();
         bgList->PushClipRect(ImVec2(0.0f, 0.0f), ImVec2(gizmoW, io.DisplaySize.y), true);
 
+        if (!captureFramePending && !captureFrameInProgress)
         {
             const float axisSize = 26.0f;
             ImVec2 pos(axisSize * 1.15f, io.DisplaySize.y - axisSize * 1.15f);
@@ -352,45 +620,53 @@ void GUIManager::buildGui()
 
             const glm::mat4 VP = glm::make_mat4(gizmoProj) * glm::make_mat4(gizmoView);
             const float W = gizmoW, H = io.DisplaySize.y;
-            auto project = [&](float wx, float wy, float wz) -> std::pair<ImVec2, bool> {
+            auto project = [&](float wx, float wy, float wz) -> std::pair<ImVec2, bool>
+            {
                 glm::vec4 clip = VP * glm::vec4(wx, wy, wz, 1.0f);
-                if (clip.w <= 0.0f) return {{0,0}, false};
+                if (clip.w <= 0.0f)
+                    return {{0, 0}, false};
                 float inv = 1.0f / clip.w;
                 return {ImVec2((clip.x * inv * 0.5f + 0.5f) * W,
-                               (0.5f - clip.y * inv * 0.5f) * H), true};
+                               (0.5f - clip.y * inv * 0.5f) * H),
+                        true};
             };
 
             const ImU32 baseCol = IM_COL32(255, 210, 80, 220);
-            const ImU32 selCol  = IM_COL32(100, 180, 255, 220);
-            const ImU32 col     = lightGizmoEnabled ? selCol : baseCol;
+            const ImU32 selCol = IM_COL32(100, 180, 255, 220);
+            const ImU32 col = lightGizmoEnabled ? selCol : baseCol;
 
             if (lightType == 0)
             {
                 // Point light: 3D wireframe sphere (3 great circles) + center dot
                 const glm::vec3 lp(lightPositionWorld[0], lightPositionWorld[1], lightPositionWorld[2]);
-                constexpr float R      = 0.35f;
-                constexpr int   SEGS   = 32;
+                constexpr float R = 0.35f;
+                constexpr int SEGS = 32;
                 constexpr float TWO_PI = 6.28318530f;
 
-                for (int i = 0; i < SEGS; i++) {
-                    float a0 = i * TWO_PI / SEGS, a1 = (i+1) * TWO_PI / SEGS;
-                    float cs0 = cosf(a0)*R, sn0 = sinf(a0)*R;
-                    float cs1 = cosf(a1)*R, sn1 = sinf(a1)*R;
+                for (int i = 0; i < SEGS; i++)
+                {
+                    float a0 = i * TWO_PI / SEGS, a1 = (i + 1) * TWO_PI / SEGS;
+                    float cs0 = cosf(a0) * R, sn0 = sinf(a0) * R;
+                    float cs1 = cosf(a1) * R, sn1 = sinf(a1) * R;
                     // XY equator
-                    auto [pa, oka] = project(lp.x+cs0, lp.y+sn0, lp.z);
-                    auto [pb, okb] = project(lp.x+cs1, lp.y+sn1, lp.z);
-                    if (oka && okb) bgList->AddLine(pa, pb, col, 1.5f);
+                    auto [pa, oka] = project(lp.x + cs0, lp.y + sn0, lp.z);
+                    auto [pb, okb] = project(lp.x + cs1, lp.y + sn1, lp.z);
+                    if (oka && okb)
+                        bgList->AddLine(pa, pb, col, 1.5f);
                     // XZ meridian
-                    auto [qa, qka] = project(lp.x+cs0, lp.y, lp.z+sn0);
-                    auto [qb, qkb] = project(lp.x+cs1, lp.y, lp.z+sn1);
-                    if (qka && qkb) bgList->AddLine(qa, qb, col, 1.5f);
+                    auto [qa, qka] = project(lp.x + cs0, lp.y, lp.z + sn0);
+                    auto [qb, qkb] = project(lp.x + cs1, lp.y, lp.z + sn1);
+                    if (qka && qkb)
+                        bgList->AddLine(qa, qb, col, 1.5f);
                     // YZ meridian
-                    auto [ra, rka] = project(lp.x, lp.y+cs0, lp.z+sn0);
-                    auto [rb, rkb] = project(lp.x, lp.y+cs1, lp.z+sn1);
-                    if (rka && rkb) bgList->AddLine(ra, rb, col, 1.5f);
+                    auto [ra, rka] = project(lp.x, lp.y + cs0, lp.z + sn0);
+                    auto [rb, rkb] = project(lp.x, lp.y + cs1, lp.z + sn1);
+                    if (rka && rkb)
+                        bgList->AddLine(ra, rb, col, 1.5f);
                 }
                 auto [ctr, ctrOk] = project(lp.x, lp.y, lp.z);
-                if (ctrOk) bgList->AddCircleFilled(ctr, 3.5f, col);
+                if (ctrOk)
+                    bgList->AddCircleFilled(ctr, 3.5f, col);
 
                 if (!ImGuizmo::IsUsing())
                 {
@@ -411,16 +687,19 @@ void GUIManager::buildGui()
                     glm::vec3 head = tail + dir * arrowLen;
                     auto [ps, os] = project(tail.x, tail.y, tail.z);
                     auto [pe, oe] = project(head.x, head.y, head.z);
-                    if (!os || !oe) continue;
+                    if (!os || !oe)
+                        continue;
                     bgList->AddLine(ps, pe, col, 2.0f);
                     float dx = pe.x - ps.x, dy = pe.y - ps.y;
                     float l2d = sqrtf(dx * dx + dy * dy);
-                    if (l2d < 1.0f) continue;
-                    dx /= l2d; dy /= l2d;
+                    if (l2d < 1.0f)
+                        continue;
+                    dx /= l2d;
+                    dy /= l2d;
                     const float hs = 8.0f;
                     bgList->AddTriangleFilled(pe,
-                        ImVec2(pe.x - dx * hs + (-dy) * hs * 0.45f, pe.y - dy * hs + dx * hs * 0.45f),
-                        ImVec2(pe.x - dx * hs - (-dy) * hs * 0.45f, pe.y - dy * hs - dx * hs * 0.45f), col);
+                                              ImVec2(pe.x - dx * hs + (-dy) * hs * 0.45f, pe.y - dy * hs + dx * hs * 0.45f),
+                                              ImVec2(pe.x - dx * hs - (-dy) * hs * 0.45f, pe.y - dy * hs - dx * hs * 0.45f), col);
                 }
                 if (!ImGuizmo::IsUsing())
                 {
@@ -453,7 +732,8 @@ void GUIManager::buildGui()
                 {
                     float dx = lightMatrix[8], dy = lightMatrix[9], dz = lightMatrix[10];
                     float len = sqrtf(dx * dx + dy * dy + dz * dz);
-                    if (len > 0.001f) {
+                    if (len > 0.001f)
+                    {
                         lightDirection[0] = dx / len;
                         lightDirection[1] = dy / len;
                         lightDirection[2] = dz / len;
@@ -586,9 +866,9 @@ void GUIManager::buildGui()
         ImGui::PopStyleColor(2);
 
         ImGui::Spacing();
-        ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.20f, 0.35f, 0.55f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.35f, 0.55f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.28f, 0.46f, 0.70f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(0.15f, 0.28f, 0.45f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.15f, 0.28f, 0.45f, 1.0f));
         if (ImGui::Button("Auto Label Scene", ImVec2(-1.0f, 0.0f)))
         {
             autoLabelPending = true;
@@ -603,9 +883,9 @@ void GUIManager::buildGui()
     const bool captureBusy = captureFramePending || captureFrameInProgress;
     if (captureBusy)
         ImGui::BeginDisabled();
-    ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.18f, 0.34f, 0.46f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.34f, 0.46f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.46f, 0.62f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(0.13f, 0.26f, 0.36f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.13f, 0.26f, 0.36f, 1.0f));
     if (ImGui::Button("Capture", ImVec2(-1.0f, 0.0f)))
     {
         captureFramePending = true;
@@ -626,7 +906,7 @@ void GUIManager::buildGui()
     const bool materialPreviewActive = materialPreviewMode != 0;
     if (materialPreviewActive)
     {
-        ImGui::PushStyleColor(ImGuiCol_Header,        ImVec4(0.45f, 0.28f, 0.06f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.45f, 0.28f, 0.06f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.55f, 0.35f, 0.08f, 1.0f));
     }
 
@@ -653,202 +933,217 @@ void GUIManager::buildGui()
 
         // Auto-populate on mode or material change
         static int prevMlMode = 0;
-        static int prevMlMat  = 26;
+        static int prevMlMat = 26;
         bool mlModeChanged = (prevMlMode != materialPreviewMode);
-        bool mlMatChanged  = (prevMlMat  != previewMaterialId);
-        if (mlModeChanged || (materialPreviewMode == 4 && mlMatChanged)) {
-            if (materialPreviewMode == 2) {
-                previewMetallicOvr  = 0.0f;
-            } else if (materialPreviewMode == 3) {
+        bool mlMatChanged = (prevMlMat != previewMaterialId);
+        if (mlModeChanged || (materialPreviewMode == 4 && mlMatChanged))
+        {
+            if (materialPreviewMode == 2)
+            {
+                previewMetallicOvr = 0.0f;
+            }
+            else if (materialPreviewMode == 3)
+            {
                 previewRoughnessOvr = 0.30f;
-            } else if (materialPreviewMode == 4) {
+            }
+            else if (materialPreviewMode == 4)
+            {
                 previewRoughnessOvr = mlClassRoughness(previewMaterialId);
-                previewMetallicOvr  = mlClassMetallic(previewMaterialId);
-                previewDiffuseOvr   = mlClassDiffuse(previewMaterialId);
-                previewSpecularOvr  = mlClassSpecular(previewMaterialId);
+                previewMetallicOvr = mlClassMetallic(previewMaterialId);
+                previewDiffuseOvr = mlClassDiffuse(previewMaterialId);
+                previewSpecularOvr = mlClassSpecular(previewMaterialId);
             }
         }
         prevMlMode = materialPreviewMode;
-        prevMlMat  = previewMaterialId;
+        prevMlMat = previewMaterialId;
 
-            // Mode selector
-            ImGui::Text("Mode");
-            const float modeW = (ImGui::GetContentRegionAvail().x - 12.0f) * 0.25f;
-            auto modeBtn = [&](const char* label, int id) {
-                ImGui::PushStyleColor(ImGuiCol_Button,
-                    materialPreviewMode == id ? ImVec4(0.55f, 0.35f, 0.08f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.68f, 0.45f, 0.12f, 1.0f));
-                if (ImGui::Button(label, ImVec2(modeW, 0))) materialPreviewMode = id;
-                ImGui::PopStyleColor(2);
-            };
-            modeBtn("All##ml",    1); ImGui::SameLine(0, 4);
-            modeBtn("Rough##ml",  2); ImGui::SameLine(0, 4);
-            modeBtn("Metal##ml",  3); ImGui::SameLine(0, 4);
-            modeBtn("Single##ml", 4);
+        // Mode selector
+        ImGui::Text("Mode");
+        const float modeW = (ImGui::GetContentRegionAvail().x - 12.0f) * 0.25f;
+        auto modeBtn = [&](const char *label, int id)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                                  materialPreviewMode == id ? ImVec4(0.55f, 0.35f, 0.08f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.68f, 0.45f, 0.12f, 1.0f));
+            if (ImGui::Button(label, ImVec2(modeW, 0)))
+                materialPreviewMode = id;
+            ImGui::PopStyleColor(2);
+        };
+        modeBtn("All##ml", 1);
+        ImGui::SameLine(0, 4);
+        modeBtn("Rough##ml", 2);
+        ImGui::SameLine(0, 4);
+        modeBtn("Metal##ml", 3);
+        ImGui::SameLine(0, 4);
+        modeBtn("Single##ml", 4);
 
-            // Mode description
+        // Mode description
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.50f, 0.50f, 0.55f, 1.0f));
+        if (materialPreviewMode == 1)
+            ImGui::TextUnformatted("All 46 DMS material classes (7x7 grid)");
+        else if (materialPreviewMode == 2)
+            ImGui::TextUnformatted("Roughness 0->1, neutral dielectric gray");
+        else if (materialPreviewMode == 3)
+            ImGui::TextUnformatted("Metallic 0->1, neutral gray material");
+        else if (materialPreviewMode == 4)
+            ImGui::TextUnformatted("Single material, adjustable properties");
+        ImGui::PopStyleColor();
+
+        // Material selector — only for mode 4 (sweep modes are material-independent)
+        if (materialPreviewMode == 4)
+        {
+            static const struct
+            {
+                uint32_t id;
+                const char *name;
+            } DMS_CLASSES[] = {
+                {1u, "Animal Skin"}, {2u, "Bone/Teeth/Horn"}, {3u, "Brickwork"}, {4u, "Cardboard"}, {5u, "Carpet/Rug"}, {6u, "Ceiling Tile"}, {7u, "Ceramic"}, {8u, "Chalkboard"}, {9u, "Clutter"}, {10u, "Concrete"}, {11u, "Cork"}, {12u, "Engineered Stone"}, {13u, "Fabric/Cloth"}, {15u, "Fire"}, {16u, "Foliage"}, {17u, "Food"}, {18u, "Fur"}, {19u, "Gemstone"}, {20u, "Glass"}, {21u, "Hair"}, {23u, "Ice"}, {24u, "Leather"}, {26u, "Metal"}, {27u, "Mirror"}, {29u, "Paint/Plaster"}, {30u, "Paper"}, {32u, "Photo/Painting"}, {33u, "Plastic, Clear"}, {34u, "Plastic, Opaque"}, {35u, "Rubber/Latex"}, {36u, "Sand"}, {37u, "Skin/Lips"}, {38u, "Sky"}, {39u, "Snow"}, {41u, "Soil/Mud"}, {43u, "Stone, Natural"}, {44u, "Stone, Polished"}, {46u, "Tile"}, {47u, "Wallpaper"}, {48u, "Water"}, {49u, "Wax"}, {50u, "Whiteboard"}, {51u, "Wicker"}, {52u, "Wood"}, {53u, "Wood (Tree)"}, {56u, "Asphalt"}};
+            static const int DMS_COUNT = 46;
+
             ImGui::Spacing();
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.50f, 0.50f, 0.55f, 1.0f));
-            if      (materialPreviewMode == 1) ImGui::TextUnformatted("All 46 DMS material classes (7x7 grid)");
-            else if (materialPreviewMode == 2) ImGui::TextUnformatted("Roughness 0->1, neutral dielectric gray");
-            else if (materialPreviewMode == 3) ImGui::TextUnformatted("Metallic 0->1, neutral gray material");
-            else if (materialPreviewMode == 4) ImGui::TextUnformatted("Single material, adjustable properties");
+            ImGui::Text("Material");
+            int selIdx = 0;
+            for (int i = 0; i < DMS_COUNT; i++)
+                if (DMS_CLASSES[i].id == static_cast<uint32_t>(previewMaterialId))
+                {
+                    selIdx = i;
+                    break;
+                }
+            ImGui::SetNextItemWidth(-1.0f);
+            if (ImGui::BeginCombo("##mlmat", DMS_CLASSES[selIdx].name))
+            {
+                for (int i = 0; i < DMS_COUNT; i++)
+                {
+                    bool sel = (DMS_CLASSES[i].id == static_cast<uint32_t>(previewMaterialId));
+                    if (ImGui::Selectable(DMS_CLASSES[i].name, sel))
+                        previewMaterialId = static_cast<int>(DMS_CLASSES[i].id);
+                    if (sel)
+                        ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+        }
+
+        // Roughness — shown for mode 3 (pin) and mode 4 (editable with class default)
+        if (materialPreviewMode == 3 || materialPreviewMode == 4)
+        {
+            ImGui::Spacing();
+            if (materialPreviewMode == 3)
+                ImGui::Text("Roughness (pinned)");
+            else
+                ImGui::Text("Roughness");
+            ImGui::SetNextItemWidth(materialPreviewMode == 4 ? ImGui::GetContentRegionAvail().x - 90.0f : -1.0f);
+            ImGui::SliderFloat("##mlrough", &previewRoughnessOvr, 0.0f, 1.0f, "%.2f");
+            if (materialPreviewMode == 4)
+            {
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Class Def##rr"))
+                    previewRoughnessOvr = mlClassRoughness(previewMaterialId);
+            }
+        }
+
+        // Metallic — shown for mode 2 (pin) and mode 4 (editable with class default)
+        if (materialPreviewMode == 2 || materialPreviewMode == 4)
+        {
+            ImGui::Spacing();
+            if (materialPreviewMode == 2)
+                ImGui::Text("Metallic (pinned)");
+            else
+                ImGui::Text("Metallic");
+            ImGui::SetNextItemWidth(materialPreviewMode == 4 ? ImGui::GetContentRegionAvail().x - 90.0f : -1.0f);
+            ImGui::SliderFloat("##mlmetal", &previewMetallicOvr, 0.0f, 1.0f, "%.2f");
+            if (materialPreviewMode == 4)
+            {
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Class Def##rm"))
+                    previewMetallicOvr = mlClassMetallic(previewMaterialId);
+            }
+        }
+
+        // Diffuse + Specular — mode 4 only
+        if (materialPreviewMode == 4)
+        {
+            ImGui::Spacing();
+            ImGui::Text("Diffuse");
+            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 90.0f);
+            ImGui::SliderFloat("##mldiff", &previewDiffuseOvr, 0.0f, 1.0f, "%.2f");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Class Def##rd"))
+                previewDiffuseOvr = mlClassDiffuse(previewMaterialId);
+
+            ImGui::Spacing();
+            ImGui::Text("Specular F0");
+            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 90.0f);
+            ImGui::SliderFloat("##mlspec", &previewSpecularOvr, 0.0f, 1.0f, "%.2f");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Class Def##rs"))
+                previewSpecularOvr = mlClassSpecular(previewMaterialId);
+        }
+
+        // ── Light controls ─────────────────────────────────────────────────
+        ImGui::Spacing();
+        if (ImGui::CollapsingHeader("LIGHT##ml", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            const float halfW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
+            ImGui::Text("Type");
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                                  lightType == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+            if (ImGui::Button("Point##mlt", ImVec2(halfW, 0)))
+                lightType = 0;
+            ImGui::PopStyleColor();
+            ImGui::SameLine(0, 4);
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                                  lightType == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+            if (ImGui::Button("Directional##mlt", ImVec2(-1.0f, 0)))
+                lightType = 1;
             ImGui::PopStyleColor();
 
-            // Material selector — only for mode 4 (sweep modes are material-independent)
-            if (materialPreviewMode == 4)
-            {
-                static const struct { uint32_t id; const char* name; } DMS_CLASSES[] = {
-                    { 1u, "Animal Skin"},    { 2u, "Bone/Teeth/Horn"}, { 3u, "Brickwork"},
-                    { 4u, "Cardboard"},      { 5u, "Carpet/Rug"},      { 6u, "Ceiling Tile"},
-                    { 7u, "Ceramic"},        { 8u, "Chalkboard"},      { 9u, "Clutter"},
-                    {10u, "Concrete"},       {11u, "Cork"},            {12u, "Engineered Stone"},
-                    {13u, "Fabric/Cloth"},   {15u, "Fire"},            {16u, "Foliage"},
-                    {17u, "Food"},           {18u, "Fur"},             {19u, "Gemstone"},
-                    {20u, "Glass"},          {21u, "Hair"},            {23u, "Ice"},
-                    {24u, "Leather"},        {26u, "Metal"},           {27u, "Mirror"},
-                    {29u, "Paint/Plaster"},  {30u, "Paper"},           {32u, "Photo/Painting"},
-                    {33u, "Plastic, Clear"}, {34u, "Plastic, Opaque"},{35u, "Rubber/Latex"},
-                    {36u, "Sand"},           {37u, "Skin/Lips"},       {38u, "Sky"},
-                    {39u, "Snow"},           {41u, "Soil/Mud"},        {43u, "Stone, Natural"},
-                    {44u, "Stone, Polished"},{46u, "Tile"},            {47u, "Wallpaper"},
-                    {48u, "Water"},          {49u, "Wax"},             {50u, "Whiteboard"},
-                    {51u, "Wicker"},         {52u, "Wood"},            {53u, "Wood (Tree)"},
-                    {56u, "Asphalt"}
-                };
-                static const int DMS_COUNT = 46;
-
-                ImGui::Spacing();
-                ImGui::Text("Material");
-                int selIdx = 0;
-                for (int i = 0; i < DMS_COUNT; i++)
-                    if (DMS_CLASSES[i].id == static_cast<uint32_t>(previewMaterialId)) { selIdx = i; break; }
-                ImGui::SetNextItemWidth(-1.0f);
-                if (ImGui::BeginCombo("##mlmat", DMS_CLASSES[selIdx].name))
-                {
-                    for (int i = 0; i < DMS_COUNT; i++)
-                    {
-                        bool sel = (DMS_CLASSES[i].id == static_cast<uint32_t>(previewMaterialId));
-                        if (ImGui::Selectable(DMS_CLASSES[i].name, sel))
-                            previewMaterialId = static_cast<int>(DMS_CLASSES[i].id);
-                        if (sel) ImGui::SetItemDefaultFocus();
-                    }
-                    ImGui::EndCombo();
-                }
-            }
-
-            // Roughness — shown for mode 3 (pin) and mode 4 (editable with class default)
-            if (materialPreviewMode == 3 || materialPreviewMode == 4)
-            {
-                ImGui::Spacing();
-                if (materialPreviewMode == 3)
-                    ImGui::Text("Roughness (pinned)");
-                else
-                    ImGui::Text("Roughness");
-                ImGui::SetNextItemWidth(materialPreviewMode == 4 ? ImGui::GetContentRegionAvail().x - 90.0f : -1.0f);
-                ImGui::SliderFloat("##mlrough", &previewRoughnessOvr, 0.0f, 1.0f, "%.2f");
-                if (materialPreviewMode == 4) {
-                    ImGui::SameLine();
-                    if (ImGui::SmallButton("Class Def##rr"))
-                        previewRoughnessOvr = mlClassRoughness(previewMaterialId);
-                }
-            }
-
-            // Metallic — shown for mode 2 (pin) and mode 4 (editable with class default)
-            if (materialPreviewMode == 2 || materialPreviewMode == 4)
-            {
-                ImGui::Spacing();
-                if (materialPreviewMode == 2)
-                    ImGui::Text("Metallic (pinned)");
-                else
-                    ImGui::Text("Metallic");
-                ImGui::SetNextItemWidth(materialPreviewMode == 4 ? ImGui::GetContentRegionAvail().x - 90.0f : -1.0f);
-                ImGui::SliderFloat("##mlmetal", &previewMetallicOvr, 0.0f, 1.0f, "%.2f");
-                if (materialPreviewMode == 4) {
-                    ImGui::SameLine();
-                    if (ImGui::SmallButton("Class Def##rm"))
-                        previewMetallicOvr = mlClassMetallic(previewMaterialId);
-                }
-            }
-
-            // Diffuse + Specular — mode 4 only
-            if (materialPreviewMode == 4)
-            {
-                ImGui::Spacing();
-                ImGui::Text("Diffuse");
-                ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 90.0f);
-                ImGui::SliderFloat("##mldiff", &previewDiffuseOvr, 0.0f, 1.0f, "%.2f");
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Class Def##rd"))
-                    previewDiffuseOvr = mlClassDiffuse(previewMaterialId);
-
-                ImGui::Spacing();
-                ImGui::Text("Specular F0");
-                ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 90.0f);
-                ImGui::SliderFloat("##mlspec", &previewSpecularOvr, 0.0f, 1.0f, "%.2f");
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Class Def##rs"))
-                    previewSpecularOvr = mlClassSpecular(previewMaterialId);
-            }
-
-            // ── Light controls ─────────────────────────────────────────────────
             ImGui::Spacing();
-            if (ImGui::CollapsingHeader("LIGHT##ml", ImGuiTreeNodeFlags_DefaultOpen))
+            if (lightType == 0)
             {
-                const float halfW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
-                ImGui::Text("Type");
-                ImGui::PushStyleColor(ImGuiCol_Button,
-                    lightType == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-                if (ImGui::Button("Point##mlt", ImVec2(halfW, 0))) lightType = 0;
-                ImGui::PopStyleColor();
-                ImGui::SameLine(0, 4);
-                ImGui::PushStyleColor(ImGuiCol_Button,
-                    lightType == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-                if (ImGui::Button("Directional##mlt", ImVec2(-1.0f, 0))) lightType = 1;
-                ImGui::PopStyleColor();
-
-                ImGui::Spacing();
-                if (lightType == 0) {
-                    ImGui::Text("Position");
-                    ImGui::SetNextItemWidth(-1.0f);
-                    ImGui::DragFloat3("##mlpos", lightPositionWorld, 0.05f, -1000.0f, 1000.0f, "%.2f");
-                    ImGui::Text("Range");
-                    ImGui::SetNextItemWidth(-1.0f);
-                    ImGui::SliderFloat("##mlrng", &lightRange, 0.1f, 200.0f, "%.1f");
-                } else {
-                    ImGui::Text("Direction (toward scene)");
-                    ImGui::SetNextItemWidth(-1.0f);
-                    ImGui::DragFloat3("##mldir", lightDirection, 0.01f, -1.0f, 1.0f, "%.2f");
-                }
-
-                ImGui::Spacing();
-                ImGui::Text("Color");
+                ImGui::Text("Position");
                 ImGui::SetNextItemWidth(-1.0f);
-                ImGui::ColorEdit3("##mllcol", lightColor);
-                ImGui::Text("Intensity");
+                ImGui::DragFloat3("##mlpos", lightPositionWorld, 0.05f, -1000.0f, 1000.0f, "%.2f");
+                ImGui::Text("Range");
                 ImGui::SetNextItemWidth(-1.0f);
-                ImGui::SliderFloat("##mllint", &lightIntensity, 0.0f, 20.0f, "%.2f");
-
-                ImGui::Spacing();
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.45f, 0.50f, 1.0f));
-                ImGui::TextUnformatted("AMBIENT");
-                ImGui::PopStyleColor();
-                ImGui::Separator();
-                ImGui::Spacing();
-                ImGui::Text("Color");
+                ImGui::SliderFloat("##mlrng", &lightRange, 0.1f, 200.0f, "%.1f");
+            }
+            else
+            {
+                ImGui::Text("Direction (toward scene)");
                 ImGui::SetNextItemWidth(-1.0f);
-                ImGui::ColorEdit3("##mlacol", lightAmbientColor);
-                ImGui::Text("Strength");
-                ImGui::SetNextItemWidth(-1.0f);
-                ImGui::SliderFloat("##mlastr", &lightAmbientStrength, 0.0f, 2.0f, "%.2f");
+                ImGui::DragFloat3("##mldir", lightDirection, 0.01f, -1.0f, 1.0f, "%.2f");
             }
 
             ImGui::Spacing();
-            ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.30f, 0.12f, 0.12f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.45f, 0.18f, 0.18f, 1.0f));
-            if (ImGui::Button("Exit Material Test", ImVec2(-1.0f, 0.0f)))
-                materialPreviewMode = 0;
-            ImGui::PopStyleColor(2);
+            ImGui::Text("Color");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::ColorEdit3("##mllcol", lightColor);
+            ImGui::Text("Intensity");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##mllint", &lightIntensity, 0.0f, 20.0f, "%.2f");
+
+            ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.45f, 0.50f, 1.0f));
+            ImGui::TextUnformatted("AMBIENT");
+            ImGui::PopStyleColor();
+            ImGui::Separator();
+            ImGui::Spacing();
+            ImGui::Text("Color");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::ColorEdit3("##mlacol", lightAmbientColor);
+            ImGui::Text("Strength");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##mlastr", &lightAmbientStrength, 0.0f, 2.0f, "%.2f");
+        }
+
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.30f, 0.12f, 0.12f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.45f, 0.18f, 0.18f, 1.0f));
+        if (ImGui::Button("Exit Material Test", ImVec2(-1.0f, 0.0f)))
+            materialPreviewMode = 0;
+        ImGui::PopStyleColor(2);
         ImGui::Spacing();
     }
 
@@ -898,7 +1193,20 @@ void GUIManager::buildGui()
 
     // ── camera ───────────────────────────────────────────────────────────────
     ImGui::Spacing();
-    sectionLabel("CAMERA");
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.45f, 0.50f, 1.0f));
+    ImGui::TextUnformatted("CAMERA");
+    ImGui::PopStyleColor();
+    ImGui::SameLine(0.0f, 8.0f);
+    if (ImGui::SmallButton("Load Camera..."))
+    {
+#ifdef _WIN32
+        std::string path = openCameraJsonDialog();
+        if (!path.empty())
+            pendingCameraJsonPath = path;
+#endif
+    }
+    ImGui::Separator();
+    ImGui::Spacing();
     ImGui::Text("Position");
     ImGui::SetNextItemWidth(-1.0f);
     if (ImGui::InputFloat3("##campos", camPos, "%.3f"))
@@ -927,7 +1235,8 @@ void GUIManager::buildGui()
         // Gizmo mode selector
         ImGui::PushStyleColor(ImGuiCol_Button,
                               gizmoOp == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-        if (ImGui::Button("E (translate)##gop", ImVec2(ImGui::GetContentRegionAvail().x * 0.5f - 2.0f, 0))) {
+        if (ImGui::Button("E (translate)##gop", ImVec2(ImGui::GetContentRegionAvail().x * 0.5f - 2.0f, 0)))
+        {
             gizmoOp = 0;
             sceneGizmoEnabled = true;
         }
@@ -935,7 +1244,8 @@ void GUIManager::buildGui()
         ImGui::SameLine(0, 4);
         ImGui::PushStyleColor(ImGuiCol_Button,
                               gizmoOp == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-        if (ImGui::Button("R (rotate)##gop", ImVec2(-1.0f, 0))) {
+        if (ImGui::Button("R (rotate)##gop", ImVec2(-1.0f, 0)))
+        {
             gizmoOp = 1;
             sceneGizmoEnabled = true;
         }
@@ -967,7 +1277,8 @@ void GUIManager::buildGui()
         ImGui::SetNextItemWidth(-1.0f);
         float uniformScale = s[0];
         bool scaleChanged = ImGui::DragFloat("##sscale", &uniformScale, 0.005f, 0.001f, 100.0f, "%.3f");
-        if (scaleChanged) s[0] = s[1] = s[2] = uniformScale;
+        if (scaleChanged)
+            s[0] = s[1] = s[2] = uniformScale;
 
         if (posChanged || rotChanged || scaleChanged)
             ImGuizmo::RecomposeMatrixFromComponents(t, r, s, sceneMatrix);
@@ -978,20 +1289,23 @@ void GUIManager::buildGui()
             const float qaW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.22f, 0.22f, 0.24f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.30f, 0.33f, 1.0f));
-            if (ImGui::Button("-90X##qa", ImVec2(qaW, 0.0f))) {
-                glm::mat4 rot = glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(1,0,0));
+            if (ImGui::Button("-90X##qa", ImVec2(qaW, 0.0f)))
+            {
+                glm::mat4 rot = glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(1, 0, 0));
                 glm::mat4 result = rot * glm::make_mat4(sceneMatrix);
                 memcpy(sceneMatrix, glm::value_ptr(result), sizeof(sceneMatrix));
             }
             ImGui::SameLine(0, 4);
-            if (ImGui::Button("+90X##qa", ImVec2(qaW, 0.0f))) {
-                glm::mat4 rot = glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(1,0,0));
+            if (ImGui::Button("+90X##qa", ImVec2(qaW, 0.0f)))
+            {
+                glm::mat4 rot = glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(1, 0, 0));
                 glm::mat4 result = rot * glm::make_mat4(sceneMatrix);
                 memcpy(sceneMatrix, glm::value_ptr(result), sizeof(sceneMatrix));
             }
             ImGui::SameLine(0, 4);
-            if (ImGui::Button("Flip Y##qa", ImVec2(-1.0f, 0.0f))) {
-                glm::mat4 rot = glm::rotate(glm::mat4(1.0f), glm::radians(180.0f), glm::vec3(0,0,1));
+            if (ImGui::Button("Flip Y##qa", ImVec2(-1.0f, 0.0f)))
+            {
+                glm::mat4 rot = glm::rotate(glm::mat4(1.0f), glm::radians(180.0f), glm::vec3(0, 0, 1));
                 glm::mat4 result = rot * glm::make_mat4(sceneMatrix);
                 memcpy(sceneMatrix, glm::value_ptr(result), sizeof(sceneMatrix));
             }
@@ -1090,11 +1404,13 @@ void GUIManager::buildGui()
         {
             const float halfW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
             ImGui::PushStyleColor(ImGuiCol_Button,
-                normalVizEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                                  normalVizEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
-            if (ImGui::Button(normalVizEnabled ? "Normals  [ON]" : "Normals [OFF]", ImVec2(halfW, 0.0f))) {
+            if (ImGui::Button(normalVizEnabled ? "Normals  [ON]" : "Normals [OFF]", ImVec2(halfW, 0.0f)))
+            {
                 normalVizEnabled = !normalVizEnabled;
-                if (normalVizEnabled) {
+                if (normalVizEnabled)
+                {
                     depthVizEnabled = false;
                     litVizEnabled = false;
                 }
@@ -1102,17 +1418,19 @@ void GUIManager::buildGui()
             ImGui::PopStyleColor(2);
             ImGui::SameLine(0, 4);
             ImGui::PushStyleColor(ImGuiCol_Button,
-                litVizEnabled ? ImVec4(0.55f, 0.35f, 0.10f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                                  litVizEnabled ? ImVec4(0.55f, 0.35f, 0.10f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.70f, 0.45f, 0.15f, 1.0f));
-            if (ImGui::Button(litVizEnabled ? "Lit  [ON]" : "Lit [OFF]", ImVec2(-1.0f, 0.0f))) {
+            if (ImGui::Button(litVizEnabled ? "Lit  [ON]" : "Lit [OFF]", ImVec2(-1.0f, 0.0f)))
+            {
                 litVizEnabled = !litVizEnabled;
-                if (litVizEnabled) {
-                    depthVizEnabled    = false;
-                    normalVizEnabled   = false;
-                    normalEstMode      = 3;      // Sigma Plane
-                    isoDepthEnabled    = true;
-                    shadowUpdateMode   = 1;      // Cached
-                    shadowDepthMode    = 2;      // Iso-Opacity
+                if (litVizEnabled)
+                {
+                    depthVizEnabled = false;
+                    normalVizEnabled = false;
+                    normalEstMode = 3; // Sigma Plane
+                    isoDepthEnabled = true;
+                    shadowUpdateMode = 1; // Cached
+                    shadowDepthMode = 2;  // Iso-Opacity
                     shadowIsoThreshold = 0.01f;
                 }
             }
@@ -1129,13 +1447,15 @@ void GUIManager::buildGui()
             ImGui::PushStyleColor(ImGuiCol_Button,
                                   normalEstMode == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
                                                      : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-            if (ImGui::Button("Cross##nm", ImVec2(halfW, 0.0f))) normalEstMode = 0;
+            if (ImGui::Button("Cross##nm", ImVec2(halfW, 0.0f)))
+                normalEstMode = 0;
             ImGui::PopStyleColor();
             ImGui::SameLine(0, 4);
             ImGui::PushStyleColor(ImGuiCol_Button,
                                   normalEstMode == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
                                                      : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-            if (ImGui::Button("Plane Fit##nm", ImVec2(-1.0f, 0.0f))) normalEstMode = 1;
+            if (ImGui::Button("Plane Fit##nm", ImVec2(-1.0f, 0.0f)))
+                normalEstMode = 1;
             ImGui::PopStyleColor();
 
             // Row 2: RaDe Grad (only if radeDepthEnabled) | Σ⁻¹ Plane
@@ -1145,18 +1465,21 @@ void GUIManager::buildGui()
                 ImGui::PushStyleColor(ImGuiCol_Button,
                                       normalEstMode == 2 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
                                                          : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-                if (ImGui::Button("RaDe Grad##nm", ImVec2(row2W, 0.0f))) normalEstMode = 2;
+                if (ImGui::Button("RaDe Grad##nm", ImVec2(row2W, 0.0f)))
+                    normalEstMode = 2;
                 ImGui::PopStyleColor();
                 ImGui::SameLine(0, 4);
             }
             else
             {
-                if (normalEstMode == 2) normalEstMode = 1;  // fallback if RaDe-GS disabled
+                if (normalEstMode == 2)
+                    normalEstMode = 1; // fallback if RaDe-GS disabled
             }
             ImGui::PushStyleColor(ImGuiCol_Button,
                                   normalEstMode == 3 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
                                                      : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-            if (ImGui::Button("Sigma Plane##nm", ImVec2(-1.0f, 0.0f))) normalEstMode = 3;
+            if (ImGui::Button("Sigma Plane##nm", ImVec2(-1.0f, 0.0f)))
+                normalEstMode = 3;
             ImGui::PopStyleColor();
         }
 
@@ -1196,18 +1519,21 @@ void GUIManager::buildGui()
             ImGui::Text("Depth Filter");
             const float fmodeW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
             ImGui::PushStyleColor(ImGuiCol_Button,
-                depthFilterMode == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-            if (ImGui::Button("None##df", ImVec2(fmodeW, 0))) depthFilterMode = 0;
+                                  depthFilterMode == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+            if (ImGui::Button("None##df", ImVec2(fmodeW, 0)))
+                depthFilterMode = 0;
             ImGui::PopStyleColor();
             ImGui::SameLine(0, 4);
             ImGui::PushStyleColor(ImGuiCol_Button,
-                depthFilterMode == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-            if (ImGui::Button("Bilateral##df", ImVec2(fmodeW, 0))) depthFilterMode = 1;
+                                  depthFilterMode == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+            if (ImGui::Button("Bilateral##df", ImVec2(fmodeW, 0)))
+                depthFilterMode = 1;
             ImGui::PopStyleColor();
             ImGui::SameLine(0, 4);
             ImGui::PushStyleColor(ImGuiCol_Button,
-                depthFilterMode == 2 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-            if (ImGui::Button("Guided##df", ImVec2(-1.0f, 0))) depthFilterMode = 2;
+                                  depthFilterMode == 2 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+            if (ImGui::Button("Guided##df", ImVec2(-1.0f, 0)))
+                depthFilterMode = 2;
             ImGui::PopStyleColor();
 
             if (depthFilterMode == 1)
@@ -1236,32 +1562,37 @@ void GUIManager::buildGui()
                 ImGui::Text("Type");
                 const float typeW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
                 ImGui::PushStyleColor(ImGuiCol_Button,
-                    lightType == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-                if (ImGui::Button("Point##lt", ImVec2(typeW, 0.0f))) lightType = 0;
+                                      lightType == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                if (ImGui::Button("Point##lt", ImVec2(typeW, 0.0f)))
+                    lightType = 0;
                 ImGui::PopStyleColor();
                 ImGui::SameLine(0, 4);
                 ImGui::PushStyleColor(ImGuiCol_Button,
-                    lightType == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-                if (ImGui::Button("Directional##lt", ImVec2(-1.0f, 0.0f))) lightType = 1;
+                                      lightType == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                if (ImGui::Button("Directional##lt", ImVec2(-1.0f, 0.0f)))
+                    lightType = 1;
                 ImGui::PopStyleColor();
 
                 ImGui::Spacing();
                 ImGui::PushStyleColor(ImGuiCol_Button,
-                    lightGizmoEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                                      lightGizmoEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
                 if (ImGui::Button(lightGizmoEnabled ? "Light Gizmo  [ON]" : "Light Gizmo [OFF]", ImVec2(-1.0f, 0.0f)))
                     lightGizmoEnabled = !lightGizmoEnabled;
                 ImGui::PopStyleColor(2);
 
                 ImGui::Spacing();
-                if (lightType == 0) {
+                if (lightType == 0)
+                {
                     ImGui::Text("Position");
                     ImGui::SetNextItemWidth(-1.0f);
                     ImGui::DragFloat3("##lpos", lightPositionWorld, 0.05f, -1000.0f, 1000.0f, "%.2f");
                     ImGui::Text("Range");
                     ImGui::SetNextItemWidth(-1.0f);
                     ImGui::SliderFloat("##lrng", &lightRange, 0.1f, 200.0f, "%.1f");
-                } else {
+                }
+                else
+                {
                     ImGui::Text("Direction (ray toward scene)");
                     ImGui::SetNextItemWidth(-1.0f);
                     ImGui::DragFloat3("##ldir", lightDirection, 0.01f, -1.0f, 1.0f, "%.2f");
@@ -1301,7 +1632,7 @@ void GUIManager::buildGui()
             {
                 ImGui::Spacing();
                 ImGui::PushStyleColor(ImGuiCol_Button,
-                    shadowsEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                                      shadowsEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
                 if (ImGui::Button(shadowsEnabled ? "Shadows  [ON]" : "Shadows [OFF]", ImVec2(-1.0f, 0.0f)))
                     shadowsEnabled = !shadowsEnabled;
@@ -1313,18 +1644,21 @@ void GUIManager::buildGui()
                     ImGui::Text("Update Mode");
                     const float umW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
                     ImGui::PushStyleColor(ImGuiCol_Button,
-                        shadowUpdateMode == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-                    if (ImGui::Button("Real-time##sum", ImVec2(umW, 0))) shadowUpdateMode = 0;
+                                          shadowUpdateMode == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                    if (ImGui::Button("Real-time##sum", ImVec2(umW, 0)))
+                        shadowUpdateMode = 0;
                     ImGui::PopStyleColor();
                     ImGui::SameLine(0, 4);
                     ImGui::PushStyleColor(ImGuiCol_Button,
-                        shadowUpdateMode == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-                    if (ImGui::Button("Cached##sum", ImVec2(umW, 0))) shadowUpdateMode = 1;
+                                          shadowUpdateMode == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                    if (ImGui::Button("Cached##sum", ImVec2(umW, 0)))
+                        shadowUpdateMode = 1;
                     ImGui::PopStyleColor();
                     ImGui::SameLine(0, 4);
                     ImGui::PushStyleColor(ImGuiCol_Button,
-                        shadowUpdateMode == 2 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-                    if (ImGui::Button("Baked##sum", ImVec2(-1.0f, 0))) shadowUpdateMode = 2;
+                                          shadowUpdateMode == 2 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                    if (ImGui::Button("Baked##sum", ImVec2(-1.0f, 0)))
+                        shadowUpdateMode = 2;
                     ImGui::PopStyleColor();
 
                     if (shadowUpdateMode == 2)
@@ -1332,9 +1666,10 @@ void GUIManager::buildGui()
                         ImGui::Spacing();
                         if (ImGui::Button("Bake Now", ImVec2(-1.0f, 0.0f)))
                             shadowBakePending = true;
-                        if (shadowBaked) {
+                        if (shadowBaked)
+                        {
                             ImGui::Spacing();
-                            ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.55f, 0.18f, 0.18f, 1.0f));
+                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.18f, 0.18f, 1.0f));
                             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.70f, 0.25f, 0.25f, 1.0f));
                             if (ImGui::Button("Delete Bake", ImVec2(-1.0f, 0.0f)))
                                 shadowDeletePending = true;
@@ -1342,8 +1677,8 @@ void GUIManager::buildGui()
                         }
                         ImGui::Spacing();
                         ImGui::PushStyleColor(ImGuiCol_Text, shadowBaked
-                            ? ImVec4(0.40f, 0.80f, 0.40f, 1.0f)
-                            : ImVec4(0.55f, 0.55f, 0.55f, 1.0f));
+                                                                 ? ImVec4(0.40f, 0.80f, 0.40f, 1.0f)
+                                                                 : ImVec4(0.55f, 0.55f, 0.55f, 1.0f));
                         ImGui::TextUnformatted(shadowBaked ? "Status: baked" : "Status: not baked");
                         ImGui::PopStyleColor();
                     }
@@ -1359,18 +1694,21 @@ void GUIManager::buildGui()
                         ImGui::Text("Depth Mode");
                         const float smW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
                         ImGui::PushStyleColor(ImGuiCol_Button,
-                            shadowDepthMode == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-                        if (ImGui::Button("Weighted##sdm", ImVec2(smW, 0))) shadowDepthMode = 0;
+                                              shadowDepthMode == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                        if (ImGui::Button("Weighted##sdm", ImVec2(smW, 0)))
+                            shadowDepthMode = 0;
                         ImGui::PopStyleColor();
                         ImGui::SameLine(0, 4);
                         ImGui::PushStyleColor(ImGuiCol_Button,
-                            shadowDepthMode == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-                        if (ImGui::Button("RaDe-GS##sdm", ImVec2(smW, 0))) shadowDepthMode = 1;
+                                              shadowDepthMode == 1 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                        if (ImGui::Button("RaDe-GS##sdm", ImVec2(smW, 0)))
+                            shadowDepthMode = 1;
                         ImGui::PopStyleColor();
                         ImGui::SameLine(0, 4);
                         ImGui::PushStyleColor(ImGuiCol_Button,
-                            shadowDepthMode == 2 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-                        if (ImGui::Button("Iso-Opacity##sdm", ImVec2(-1.0f, 0))) shadowDepthMode = 2;
+                                              shadowDepthMode == 2 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                        if (ImGui::Button("Iso-Opacity##sdm", ImVec2(-1.0f, 0)))
+                            shadowDepthMode = 2;
                         ImGui::PopStyleColor();
 
                         if (shadowDepthMode == 2)
@@ -1385,7 +1723,6 @@ void GUIManager::buildGui()
                 ImGui::Spacing();
             }
         }
-
     }
 
     ImGui::End();

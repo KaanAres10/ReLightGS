@@ -409,6 +409,8 @@ private:
 
     std::string buildCapturePresetJson(const std::string& imagePath);
 
+    void loadCameraJson(const std::string& path);
+
     void runAutoLabeling();
 
     std::shared_ptr<Buffer> captureReadbackBuffer;

@@ -188,9 +188,9 @@ void AutoLabeler::saveIdBin(const uint32_t *ids, int w, int h, const std::string
 
 void AutoLabeler::saveCameraJson(const LabelCamera &cam, int idx, const std::string &dir)
 {
-    char buf[256];
-    snprintf(buf, sizeof(buf), "%s/cam_%03d.json", dir.c_str(), idx);
-    std::ofstream f(buf);
+    char name[32];
+    snprintf(name, sizeof(name), "cam_%03d.json", idx);
+    std::ofstream f((std::filesystem::path(dir) / name).string());
     f << "{\n";
     f << "  \"position\": [" << cam.position.x << "," << cam.position.y << "," << cam.position.z << "],\n";
     f << "  \"target\":   [" << cam.target.x << "," << cam.target.y << "," << cam.target.z << "],\n";

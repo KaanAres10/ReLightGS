@@ -31,6 +31,7 @@ public:
 
     bool mouseCapture = false;
     std::string pendingScenePath;
+    std::string pendingCameraJsonPath;
     bool pendingCloseScene = false;
     bool pendingReferenceView = false;
     bool autoLabelPending = false;

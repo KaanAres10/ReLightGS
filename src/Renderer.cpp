@@ -647,11 +647,45 @@ namespace
         }
     }
 
-    std::string makeCapturePath(uint32_t index, const GUIManager &gui)
+    std::filesystem::path captureDirectoryForScene(const std::string &scenePathText)
     {
         namespace fs = std::filesystem;
         const fs::path repoRoot = fs::path(__FILE__).parent_path().parent_path();
-        const fs::path captureDir = repoRoot / "data" / "captures";
+        const fs::path dataRoot = repoRoot / "data";
+
+        if (scenePathText.empty())
+            return dataRoot / "captures";
+
+        const fs::path scenePath = fs::absolute(fs::path(scenePathText)).lexically_normal();
+        const fs::path dataRootAbs = fs::absolute(dataRoot).lexically_normal();
+        std::error_code ec;
+        const fs::path sceneRelativeToData = fs::relative(scenePath, dataRootAbs, ec);
+        if (!ec && !sceneRelativeToData.empty())
+        {
+            auto firstPart = sceneRelativeToData.begin();
+            if (firstPart != sceneRelativeToData.end() && *firstPart != ".." && *firstPart != ".")
+            {
+                auto secondPart = firstPart;
+                ++secondPart;
+                if (secondPart == sceneRelativeToData.end())
+                    return dataRootAbs / scenePath.stem() / "captures";
+
+                return dataRootAbs / *firstPart / "captures";
+            }
+        }
+
+        return scenePath.parent_path() / "captures";
+    }
+
+    std::filesystem::path autoLabelDirectoryForScene(const std::string &scenePathText)
+    {
+        return captureDirectoryForScene(scenePathText).parent_path() / "autolabel";
+    }
+
+    std::string makeCapturePath(uint32_t index, const GUIManager &gui, const std::string &scenePathText)
+    {
+        namespace fs = std::filesystem;
+        const fs::path captureDir = captureDirectoryForScene(scenePathText);
         fs::create_directories(captureDir);
 
         const std::string sceneToken = sanitizeCaptureToken(
@@ -695,6 +729,16 @@ namespace
             path = buildPath(index);
         }
         return path.string();
+    }
+
+    std::filesystem::path numberedAutoLabelPath(const std::filesystem::path &dir,
+                                                const char *prefix,
+                                                int index,
+                                                const char *extension)
+    {
+        std::ostringstream name;
+        name << prefix << std::setw(3) << std::setfill('0') << index << extension;
+        return dir / name.str();
     }
 
     std::string smoothedLabelCachePath(const std::string &scenePath)
@@ -1562,6 +1606,62 @@ void Renderer::loadScenePresetFromJson(const std::string &json, const std::files
                               euler.x, euler.y, euler.z);
 
     spdlog::info("Viewer preset: loaded {}", presetName);
+}
+
+void Renderer::loadCameraJson(const std::string &path)
+{
+    std::ifstream in(path);
+    if (!in)
+    {
+        spdlog::warn("Camera JSON: failed to open {}", path);
+        return;
+    }
+
+    const std::string json((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+    float pos[3];
+    if (!jsonReadFloatArray(json, "position", pos, 3))
+    {
+        spdlog::warn("Camera JSON: {} does not contain a camera position", path);
+        return;
+    }
+
+    float targetValues[3];
+    if (!jsonReadFloatArray(json, "target", targetValues, 3))
+    {
+        spdlog::warn("Camera JSON: {} does not contain a camera target", path);
+        return;
+    }
+
+    camera.position = glm::vec3(pos[0], pos[1], pos[2]);
+    const glm::vec3 target(targetValues[0], targetValues[1], targetValues[2]);
+    if (glm::dot(target - camera.position, target - camera.position) <= 1e-6f)
+    {
+        spdlog::warn("Camera JSON: {} camera position and target are too close", path);
+        return;
+    }
+
+    const glm::mat4 view = glm::lookAt(camera.position, target, lookAtUp(camera.position, target));
+    camera.rotation = glm::normalize(glm::quat_cast(glm::mat3(glm::inverse(view))));
+
+    float fov;
+    if (jsonReadFloat(json, "fov", fov))
+    {
+        camera.fov = fov;
+    }
+
+    if (guiManager.cameraMode == 0)
+    {
+        orbitTarget = target;
+        orbitDistance = glm::length(camera.position - orbitTarget);
+        syncOrbitFromCamera();
+    }
+
+    guiManager.cameraPosePending = false;
+    const auto euler = glm::degrees(glm::eulerAngles(camera.rotation));
+    guiManager.pushCameraInfo(camera.position.x, camera.position.y, camera.position.z,
+                              euler.x, euler.y, euler.z);
+    spdlog::info("Camera JSON loaded from {}", path);
 }
 
 void Renderer::createGui()
@@ -2756,6 +2856,7 @@ void Renderer::draw()
     {
         guiManager.pendingCloseScene = false;
         guiManager.pendingScenePath.clear();
+        guiManager.pendingCameraJsonPath.clear();
         closeScene();
     }
 
@@ -2765,6 +2866,12 @@ void Renderer::draw()
         std::string path = guiManager.pendingScenePath;
         guiManager.pendingScenePath.clear();
         loadScene(path);
+    }
+    if (!guiManager.pendingCameraJsonPath.empty())
+    {
+        std::string path = guiManager.pendingCameraJsonPath;
+        guiManager.pendingCameraJsonPath.clear();
+        loadCameraJson(path);
     }
     applyPendingCameraPose();
 
@@ -3422,7 +3529,8 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
                                          vk::ImageLayout::eTransferDstOptimal,
                                          clearColor, colorRange);
 
-    const bool drawSceneGrid = configuration.enableGui && guiManager.gridEnabled;
+    const bool captureFrameRequested = guiManager.captureFramePending || guiManager.captureFrameInProgress;
+    const bool drawSceneGrid = configuration.enableGui && guiManager.gridEnabled && !captureFrameRequested;
     imageMemoryBarrier.oldLayout = vk::ImageLayout::eTransferDstOptimal;
     imageMemoryBarrier.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
 
@@ -3904,7 +4012,7 @@ bool Renderer::recordFrameCapture(vk::CommandBuffer commandBuffer,
 
     captureReadbackExtent = getRenderExtent();
     captureReadbackFormat = swapchain->swapchainFormat;
-    captureReadbackPath = makeCapturePath(captureFrameCounter++, guiManager);
+    captureReadbackPath = makeCapturePath(captureFrameCounter++, guiManager, configuration.scene);
     captureCameraPosition = camera.position;
     captureCameraRotationDeg = glm::degrees(glm::eulerAngles(camera.rotation));
     captureCameraFov = camera.fov;
@@ -4111,10 +4219,13 @@ void Renderer::runAutoLabeling()
                  captureDistance);
     spdlog::info("AutoLabeler: {} label views", cameras.size());
 
-    std::filesystem::create_directories("autolabel/views");
-    std::filesystem::create_directories("autolabel/masks");
-    removeGeneratedAutoLabelFiles("autolabel/views", {"view_", "ids_", "cam_"});
-    removeGeneratedAutoLabelFiles("autolabel/masks", {"mask_"});
+    const std::filesystem::path autoLabelDir = autoLabelDirectoryForScene(configuration.scene);
+    const std::filesystem::path autoLabelViewsDir = autoLabelDir / "views";
+    const std::filesystem::path autoLabelMasksDir = autoLabelDir / "masks";
+    std::filesystem::create_directories(autoLabelViewsDir);
+    std::filesystem::create_directories(autoLabelMasksDir);
+    removeGeneratedAutoLabelFiles(autoLabelViewsDir, {"view_", "ids_", "cam_"});
+    removeGeneratedAutoLabelFiles(autoLabelMasksDir, {"mask_"});
 
     // Staging buffers reused each view
     auto colorStaging = Buffer::readback(context, static_cast<unsigned long>(renderW) * renderH * 4 * sizeof(float));
@@ -4218,33 +4329,30 @@ void Renderer::runAutoLabeling()
         idStaging->invalidate(0, VK_WHOLE_SIZE);
 
         // Save BMP for Python
-        char viewPath[256];
-        snprintf(viewPath, sizeof(viewPath), "autolabel/views/view_%03d.bmp", vi);
+        const std::string viewPath = numberedAutoLabelPath(autoLabelViewsDir, "view_", vi, ".bmp").string();
         AutoLabeler::saveRgbBmp(
             static_cast<const float *>(colorStaging->allocation_info.pMappedData),
             static_cast<int>(renderW), static_cast<int>(renderH), viewPath);
 
         // Save Gaussian-ID binary + store for lifting
-        char idsPath[256];
-        snprintf(idsPath, sizeof(idsPath), "autolabel/views/ids_%03d.bin", vi);
+        const std::string idsPath = numberedAutoLabelPath(autoLabelViewsDir, "ids_", vi, ".bin").string();
         const auto *ids = static_cast<const uint32_t *>(idStaging->allocation_info.pMappedData);
         AutoLabeler::saveIdBin(ids, static_cast<int>(renderW), static_cast<int>(renderH), idsPath);
         labelViews[vi].width = renderW;
         labelViews[vi].height = renderH;
         labelViews[vi].gaussianIds.assign(ids, ids + renderW * renderH);
 
-        AutoLabeler::saveCameraJson(cam, vi, "autolabel/views");
+        AutoLabeler::saveCameraJson(cam, vi, autoLabelViewsDir.string());
         spdlog::info("AutoLabeler: view {}/{} done", vi + 1, static_cast<int>(cameras.size()));
     }
 
     // Call Python segmentation
-    autoLabeler.callPython("autolabel/views", "autolabel/masks");
+    autoLabeler.callPython(autoLabelViewsDir.string(), autoLabelMasksDir.string());
 
     // Load Python masks
     for (int vi = 0; vi < static_cast<int>(cameras.size()); vi++)
     {
-        char maskPath[256];
-        snprintf(maskPath, sizeof(maskPath), "autolabel/masks/mask_%03d.bin", vi);
+        const std::string maskPath = numberedAutoLabelPath(autoLabelMasksDir, "mask_", vi, ".bin").string();
         AutoLabeler::loadMaskBin(labelViews[vi], maskPath);
     }
 

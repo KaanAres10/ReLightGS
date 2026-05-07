@@ -20,8 +20,11 @@
 #include <cctype>
 #include <iomanip>
 #include <initializer_list>
+#include <iterator>
+#include <regex>
 #include <sstream>
 #include <string_view>
+#include <system_error>
 
 #include "vulkan/Utils.h"
 #include "imgui.h"
@@ -324,6 +327,131 @@ namespace
         appendBigEndian32(png, crc32(png.data() + crcStart, png.size() - crcStart));
     }
 
+    constexpr const char *kPresetPngKeyword = "ReLightGS-Preset";
+
+    uint32_t readBigEndian32(const uint8_t *bytes)
+    {
+        return (static_cast<uint32_t>(bytes[0]) << 24u) |
+               (static_cast<uint32_t>(bytes[1]) << 16u) |
+               (static_cast<uint32_t>(bytes[2]) << 8u) |
+               static_cast<uint32_t>(bytes[3]);
+    }
+
+    std::vector<uint8_t> makePngITextChunkData(std::string_view keyword, std::string_view text)
+    {
+        std::vector<uint8_t> data;
+        data.reserve(keyword.size() + text.size() + 5);
+        data.insert(data.end(), keyword.begin(), keyword.end());
+        data.push_back(0u); // keyword terminator
+        data.push_back(0u); // compression flag: uncompressed
+        data.push_back(0u); // compression method
+        data.push_back(0u); // empty language tag
+        data.push_back(0u); // empty translated keyword
+        data.insert(data.end(), text.begin(), text.end());
+        return data;
+    }
+
+    bool readPngEmbeddedText(const std::string &path, std::string_view wantedKeyword, std::string &out)
+    {
+        std::ifstream file(path, std::ios::binary);
+        if (!file)
+            return false;
+
+        std::vector<uint8_t> png((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        static constexpr uint8_t signature[8] = {137u, 80u, 78u, 71u, 13u, 10u, 26u, 10u};
+        if (png.size() < sizeof(signature) || std::memcmp(png.data(), signature, sizeof(signature)) != 0)
+            return false;
+
+        size_t offset = sizeof(signature);
+        while (offset + 12u <= png.size())
+        {
+            const uint32_t length = readBigEndian32(png.data() + offset);
+            const size_t typeStart = offset + 4u;
+            const size_t dataStart = offset + 8u;
+            const size_t dataEnd = dataStart + static_cast<size_t>(length);
+            const size_t nextChunk = dataEnd + 4u;
+            if (dataEnd < dataStart || nextChunk < dataEnd || nextChunk > png.size())
+                return false;
+
+            const char *type = reinterpret_cast<const char *>(png.data() + typeStart);
+            const uint8_t *data = png.data() + dataStart;
+
+            if (std::memcmp(type, "iTXt", 4) == 0)
+            {
+                size_t pos = 0;
+                while (pos < length && data[pos] != 0u)
+                    pos++;
+                if (pos >= length)
+                {
+                    offset = nextChunk;
+                    continue;
+                }
+
+                std::string keyword(reinterpret_cast<const char *>(data), pos);
+                pos++;
+                if (pos + 2u > length)
+                {
+                    offset = nextChunk;
+                    continue;
+                }
+
+                const uint8_t compressionFlag = data[pos++];
+                pos++; // compression method
+
+                while (pos < length && data[pos] != 0u)
+                    pos++;
+                if (pos >= length)
+                {
+                    offset = nextChunk;
+                    continue;
+                }
+                pos++;
+
+                while (pos < length && data[pos] != 0u)
+                    pos++;
+                if (pos >= length)
+                {
+                    offset = nextChunk;
+                    continue;
+                }
+                pos++;
+
+                if (keyword.size() == wantedKeyword.size() &&
+                    std::equal(keyword.begin(), keyword.end(), wantedKeyword.begin()) &&
+                    compressionFlag == 0u)
+                {
+                    out.assign(reinterpret_cast<const char *>(data + pos), length - pos);
+                    return true;
+                }
+            }
+            else if (std::memcmp(type, "tEXt", 4) == 0)
+            {
+                size_t pos = 0;
+                while (pos < length && data[pos] != 0u)
+                    pos++;
+                if (pos < length)
+                {
+                    std::string keyword(reinterpret_cast<const char *>(data), pos);
+                    if (keyword.size() == wantedKeyword.size() &&
+                        std::equal(keyword.begin(), keyword.end(), wantedKeyword.begin()))
+                    {
+                        pos++;
+                        out.assign(reinterpret_cast<const char *>(data + pos), length - pos);
+                        return true;
+                    }
+                }
+            }
+            else if (std::memcmp(type, "IEND", 4) == 0)
+            {
+                break;
+            }
+
+            offset = nextChunk;
+        }
+
+        return false;
+    }
+
     std::vector<uint8_t> makeZlibStoredStream(const std::vector<uint8_t> &data)
     {
         std::vector<uint8_t> stream;
@@ -352,7 +480,8 @@ namespace
     }
 
     void saveSwapchainPng(const uint8_t *pixels, uint32_t width, uint32_t height,
-                          vk::Format format, const std::string &path)
+                          vk::Format format, const std::string &path,
+                          std::string_view embeddedPresetJson = {})
     {
         if (!isCaptureFormatSupported(format))
         {
@@ -390,6 +519,10 @@ namespace
         ihdr.push_back(0u); // adaptive filtering
         ihdr.push_back(0u); // no interlace
         writePngChunk(png, "IHDR", ihdr);
+        if (!embeddedPresetJson.empty())
+        {
+            writePngChunk(png, "iTXt", makePngITextChunkData(kPresetPngKeyword, embeddedPresetJson));
+        }
         writePngChunk(png, "IDAT", makeZlibStoredStream(raw));
         writePngChunk(png, "IEND", {});
 
@@ -573,6 +706,166 @@ namespace
     {
         return scenePath + ".labels.raw.bin";
     }
+
+    bool hasExtension(const std::string &path, const char *extension)
+    {
+        std::string ext = std::filesystem::path(path).extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c)
+                       { return static_cast<char>(std::tolower(c)); });
+        return ext == extension;
+    }
+
+    std::string jsonEscape(const std::string &value)
+    {
+        std::string out;
+        out.reserve(value.size());
+        for (char c : value)
+        {
+            switch (c)
+            {
+            case '\\': out += "\\\\"; break;
+            case '"':  out += "\\\""; break;
+            case '\n': out += "\\n";  break;
+            case '\r': out += "\\r";  break;
+            case '\t': out += "\\t";  break;
+            default:   out += c;      break;
+            }
+        }
+        return out;
+    }
+
+    std::string jsonUnescape(const std::string &value)
+    {
+        std::string out;
+        out.reserve(value.size());
+        for (size_t i = 0; i < value.size(); i++)
+        {
+            if (value[i] == '\\' && i + 1 < value.size())
+            {
+                const char escaped = value[++i];
+                switch (escaped)
+                {
+                case '\\': out += '\\'; break;
+                case '"':  out += '"';  break;
+                case 'n':  out += '\n'; break;
+                case 'r':  out += '\r'; break;
+                case 't':  out += '\t'; break;
+                default:   out += escaped; break;
+                }
+            }
+            else
+            {
+                out += value[i];
+            }
+        }
+        return out;
+    }
+
+    bool jsonReadString(const std::string &json, const char *key, std::string &out)
+    {
+        const std::regex re("\"" + std::string(key) + "\"\\s*:\\s*\"((\\\\.|[^\"])*)\"");
+        std::smatch match;
+        if (!std::regex_search(json, match, re))
+            return false;
+        out = jsonUnescape(match[1].str());
+        return true;
+    }
+
+    bool jsonReadBool(const std::string &json, const char *key, bool &out)
+    {
+        const std::regex re("\"" + std::string(key) + "\"\\s*:\\s*(true|false)");
+        std::smatch match;
+        if (!std::regex_search(json, match, re))
+            return false;
+        out = match[1].str() == "true";
+        return true;
+    }
+
+    bool jsonReadInt(const std::string &json, const char *key, int &out)
+    {
+        const std::regex re("\"" + std::string(key) + "\"\\s*:\\s*(-?\\d+)");
+        std::smatch match;
+        if (!std::regex_search(json, match, re))
+            return false;
+        out = std::stoi(match[1].str());
+        return true;
+    }
+
+    bool jsonReadFloat(const std::string &json, const char *key, float &out)
+    {
+        const std::regex re("\"" + std::string(key) + "\"\\s*:\\s*(-?\\d+(\\.\\d+)?([eE][+-]?\\d+)?)");
+        std::smatch match;
+        if (!std::regex_search(json, match, re))
+            return false;
+        out = std::stof(match[1].str());
+        return true;
+    }
+
+    bool jsonReadFloatArray(const std::string &json, const char *key, float *out, size_t count)
+    {
+        const std::regex re("\"" + std::string(key) + "\"\\s*:\\s*\\[([^\\]]*)\\]");
+        std::smatch match;
+        if (!std::regex_search(json, match, re))
+            return false;
+
+        std::string values = match[1].str();
+        std::replace(values.begin(), values.end(), ',', ' ');
+        std::stringstream ss(values);
+        for (size_t i = 0; i < count; i++)
+        {
+            if (!(ss >> out[i]))
+                return false;
+        }
+        return true;
+    }
+
+    void writeJsonArray(std::ostream &out, const char *name, const float *values, size_t count, int indent)
+    {
+        out << std::string(indent, ' ') << "\"" << name << "\": [";
+        for (size_t i = 0; i < count; i++)
+        {
+            if (i != 0)
+                out << ", ";
+            out << values[i];
+        }
+        out << "]";
+    }
+
+    void writeJsonVec3(std::ostream &out, const char *name, const glm::vec3 &value, int indent)
+    {
+        const float values[3] = {value.x, value.y, value.z};
+        writeJsonArray(out, name, values, 3, indent);
+    }
+
+    std::filesystem::path resolvePresetScenePath(const std::string &presetJson,
+                                                 const std::filesystem::path &presetPath)
+    {
+        std::vector<std::filesystem::path> candidates;
+        const char *keys[] = {"scene_path_relative", "scene_path"};
+        for (const char *key : keys)
+        {
+            std::string scenePathText;
+            if (!jsonReadString(presetJson, key, scenePathText))
+                continue;
+
+            std::filesystem::path scenePath(scenePathText);
+            if (scenePath.empty())
+                continue;
+
+            if (scenePath.is_relative())
+                candidates.push_back(presetPath.parent_path() / scenePath);
+
+            candidates.push_back(scenePath);
+        }
+
+        for (const auto &candidate : candidates)
+        {
+            if (std::filesystem::exists(candidate))
+                return candidate;
+        }
+
+        return candidates.empty() ? std::filesystem::path{} : candidates.front();
+    }
 }
 
 void Renderer::initialize()
@@ -580,6 +873,14 @@ void Renderer::initialize()
     initializeVulkan();
     createGui();
     createCommandPool();
+    if (!configuration.scene.empty() && hasExtension(configuration.scene, ".png"))
+    {
+        std::string presetPath = configuration.scene;
+        configuration.scene.clear();
+        loadScene(presetPath);
+        return;
+    }
+
     if (!configuration.scene.empty())
     {
         loadSceneToGPU();
@@ -918,6 +1219,7 @@ void Renderer::closeScene()
     rawGaussianLabelMaterials.clear();
     smoothedGaussianLabelMaterials.clear();
     activeLabelMaterialSource = LabelMaterialSource::Default;
+    shadowRefreshPending = false;
     configuration.scene.clear();
 
     camera.position = glm::vec3(5.60f, 1.55f, 2.11f);
@@ -999,6 +1301,36 @@ void Renderer::updateCameraLookAt()
     camera.rotation = glm::normalize(glm::quat_cast(glm::mat3(glm::inverse(view))));
 }
 
+void Renderer::applyPendingCameraPose()
+{
+    if (!guiManager.cameraPosePending)
+    {
+        return;
+    }
+
+    camera.position = glm::vec3(guiManager.pendingCameraPos[0],
+                                guiManager.pendingCameraPos[1],
+                                guiManager.pendingCameraPos[2]);
+    camera.rotation = glm::normalize(glm::quat(glm::radians(glm::vec3(
+        guiManager.pendingCameraEuler[0],
+        guiManager.pendingCameraEuler[1],
+        guiManager.pendingCameraEuler[2]))));
+
+    guiManager.cameraPosePending = false;
+
+    if (guiManager.cameraMode == 0)
+    {
+        const float distance = (std::isfinite(orbitDistance) && orbitDistance > 0.001f) ? orbitDistance : 1.0f;
+        const glm::vec3 forward = glm::mat3_cast(camera.rotation) * glm::vec3(0.0f, 0.0f, -1.0f);
+        orbitTarget = camera.position + forward * distance;
+        syncOrbitFromCamera();
+    }
+
+    const auto euler = glm::degrees(glm::eulerAngles(camera.rotation));
+    guiManager.pushCameraInfo(camera.position.x, camera.position.y, camera.position.z,
+                              euler.x, euler.y, euler.z);
+}
+
 void Renderer::createPreprocessPipeline()
 {
     spdlog::debug("Creating preprocess pipeline");
@@ -1038,6 +1370,12 @@ Renderer::Renderer(VulkanSplatting::RendererConfiguration configuration) : confi
 
 void Renderer::loadScene(const std::string &path)
 {
+    if (hasExtension(path, ".png"))
+    {
+        loadScenePresetImage(path);
+        return;
+    }
+
     context->device->waitIdle();
     configuration.scene = path;
     sortBufferSizeMultiplier = 1;
@@ -1066,6 +1404,7 @@ void Renderer::loadScene(const std::string &path)
     shadowRenderPipeline.reset();
     bakeVisibilityPipeline.reset();
     shadowCacheValid = false;
+    shadowRefreshPending = false;
 
     loadSceneToGPU();
     resetSceneView();
@@ -1100,6 +1439,129 @@ void Renderer::loadScene(const std::string &path)
     guiManager.sceneLoaded = true;
     auto sep = path.find_last_of("\\/");
     guiManager.sceneName = (sep != std::string::npos) ? path.substr(sep + 1) : path;
+}
+
+void Renderer::loadScenePresetImage(const std::string &path)
+{
+    std::string json;
+    if (!readPngEmbeddedText(path, kPresetPngKeyword, json))
+    {
+        spdlog::warn("Viewer preset: image does not contain embedded preset JSON: {}", path);
+        return;
+    }
+
+    loadScenePresetFromJson(json, std::filesystem::path(path));
+}
+
+void Renderer::loadScenePresetFromJson(const std::string &json, const std::filesystem::path &presetPath)
+{
+    const std::string presetName = presetPath.string();
+    const std::filesystem::path scenePath = resolvePresetScenePath(json, presetPath);
+
+    if (scenePath.empty())
+    {
+        spdlog::warn("Viewer preset: {} does not contain a scene_path", presetName);
+        return;
+    }
+
+    if (!std::filesystem::exists(scenePath))
+    {
+        spdlog::warn("Viewer preset: scene file does not exist: {}", scenePath.string());
+        return;
+    }
+
+    loadScene(scenePath.string());
+
+    float cameraPos[3];
+    float cameraRot[3];
+    if (jsonReadFloatArray(json, "camera_position", cameraPos, 3))
+    {
+        camera.position = glm::vec3(cameraPos[0], cameraPos[1], cameraPos[2]);
+    }
+    if (jsonReadFloatArray(json, "camera_rotation_degrees", cameraRot, 3))
+    {
+        camera.rotation = glm::normalize(glm::quat(glm::radians(glm::vec3(cameraRot[0], cameraRot[1], cameraRot[2]))));
+    }
+    jsonReadFloat(json, "camera_fov_degrees", camera.fov);
+    jsonReadFloat(json, "camera_near_plane", camera.nearPlane);
+    jsonReadFloat(json, "camera_far_plane", camera.farPlane);
+    jsonReadInt(json, "camera_mode", guiManager.cameraMode);
+
+    float orbitTargetPreset[3];
+    if (jsonReadFloatArray(json, "orbit_target", orbitTargetPreset, 3))
+    {
+        orbitTarget = glm::vec3(orbitTargetPreset[0], orbitTargetPreset[1], orbitTargetPreset[2]);
+    }
+    jsonReadFloat(json, "orbit_distance", orbitDistance);
+    syncOrbitFromCamera();
+
+    jsonReadFloatArray(json, "scene_matrix", guiManager.sceneMatrix, 16);
+    jsonReadInt(json, "gizmo_op", guiManager.gizmoOp);
+    jsonReadBool(json, "scene_gizmo_enabled", guiManager.sceneGizmoEnabled);
+    jsonReadBool(json, "grid_enabled", guiManager.gridEnabled);
+    jsonReadFloat(json, "grid_size", guiManager.gridSize);
+
+    jsonReadBool(json, "show_labels", guiManager.showLabels);
+    jsonReadBool(json, "smoothing", guiManager.autoLabelSmoothingEnabled);
+
+    jsonReadBool(json, "depth_viz_enabled", guiManager.depthVizEnabled);
+    jsonReadFloat(json, "depth_viz_near", guiManager.depthVizNear);
+    jsonReadFloat(json, "depth_viz_far", guiManager.depthVizFar);
+    jsonReadBool(json, "rade_depth_enabled", guiManager.radeDepthEnabled);
+    jsonReadBool(json, "iso_depth_enabled", guiManager.isoDepthEnabled);
+    jsonReadFloat(json, "iso_depth_threshold", guiManager.isoDepthThreshold);
+    jsonReadBool(json, "normal_viz_enabled", guiManager.normalVizEnabled);
+    jsonReadInt(json, "normal_est_mode", guiManager.normalEstMode);
+    jsonReadInt(json, "depth_filter_mode", guiManager.depthFilterMode);
+    jsonReadFloat(json, "depth_filter_sharpness", guiManager.depthFilterSharpness);
+    jsonReadFloat(json, "depth_filter_epsilon", guiManager.depthFilterEpsilon);
+    jsonReadBool(json, "lit_viz_enabled", guiManager.litVizEnabled);
+
+    jsonReadBool(json, "shadows_enabled", guiManager.shadowsEnabled);
+    jsonReadInt(json, "shadow_update_mode", guiManager.shadowUpdateMode);
+    jsonReadBool(json, "shadow_baked", guiManager.shadowBaked);
+    jsonReadInt(json, "shadow_depth_mode", guiManager.shadowDepthMode);
+    jsonReadFloat(json, "shadow_iso_threshold", guiManager.shadowIsoThreshold);
+    jsonReadFloat(json, "shadow_bias", guiManager.shadowBias);
+
+    jsonReadInt(json, "light_type", guiManager.lightType);
+    jsonReadBool(json, "light_gizmo_enabled", guiManager.lightGizmoEnabled);
+    jsonReadFloatArray(json, "light_matrix", guiManager.lightMatrix, 16);
+    jsonReadFloatArray(json, "light_position_world", guiManager.lightPositionWorld, 3);
+    jsonReadFloatArray(json, "light_direction", guiManager.lightDirection, 3);
+    jsonReadFloat(json, "light_range", guiManager.lightRange);
+    jsonReadFloatArray(json, "light_color", guiManager.lightColor, 3);
+    jsonReadFloat(json, "light_intensity", guiManager.lightIntensity);
+    jsonReadFloatArray(json, "light_ambient_color", guiManager.lightAmbientColor, 3);
+    jsonReadFloat(json, "light_ambient_strength", guiManager.lightAmbientStrength);
+    jsonReadFloat(json, "light_specular_strength", guiManager.lightSpecularStrength);
+
+    jsonReadInt(json, "material_preview_mode", guiManager.materialPreviewMode);
+    jsonReadInt(json, "preview_material_id", guiManager.previewMaterialId);
+    jsonReadFloat(json, "preview_roughness_override", guiManager.previewRoughnessOvr);
+    jsonReadFloat(json, "preview_metallic_override", guiManager.previewMetallicOvr);
+    jsonReadFloat(json, "preview_diffuse_override", guiManager.previewDiffuseOvr);
+    jsonReadFloat(json, "preview_specular_override", guiManager.previewSpecularOvr);
+
+    guiManager.cameraPosePending = false;
+    guiManager.shadowBakePending = false;
+    guiManager.shadowDeletePending = false;
+    if (guiManager.shadowDepthMode < 0 || guiManager.shadowDepthMode > 2)
+        guiManager.shadowDepthMode = 0;
+    if (guiManager.shadowUpdateMode < 0 || guiManager.shadowUpdateMode > 2)
+        guiManager.shadowUpdateMode = 0;
+    guiManager.shadowBaked = guiManager.shadowUpdateMode == 2 && guiManager.shadowBaked;
+    shadowCacheValid = false;
+    shadowRenderThisFrame_ = false;
+    shadowRefreshPending = guiManager.litVizEnabled && guiManager.shadowsEnabled;
+    applyLabelMaterialSelection(true, true);
+    updateUniforms();
+
+    const auto euler = glm::degrees(glm::eulerAngles(camera.rotation));
+    guiManager.pushCameraInfo(camera.position.x, camera.position.y, camera.position.z,
+                              euler.x, euler.y, euler.z);
+
+    spdlog::info("Viewer preset: loaded {}", presetName);
 }
 
 void Renderer::createGui()
@@ -2304,6 +2766,8 @@ void Renderer::draw()
         guiManager.pendingScenePath.clear();
         loadScene(path);
     }
+    applyPendingCameraPose();
+
     if (guiManager.pendingReferenceView)
     {
         guiManager.pendingReferenceView = false;
@@ -2368,7 +2832,8 @@ startOfRenderLoop:
 
             shadowRenderThisFrame_ =
                 guiManager.shadowsEnabled &&
-                (mode == 0 ||
+                (shadowRefreshPending ||
+                 mode == 0 ||
                  (mode == 1 && lightChanged) ||
                  (mode == 2 && guiManager.shadowBakePending));
 
@@ -2848,10 +3313,11 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
             {}, nullptr, nullptr, shadowBarrier);
 
         // Shadow map is now populated; mark bake complete so the GUI status updates.
-        if (guiManager.shadowUpdateMode == 2 && guiManager.shadowBakePending) {
+        if (guiManager.shadowUpdateMode == 2 && (guiManager.shadowBakePending || shadowRefreshPending)) {
             guiManager.shadowBakePending = false;
             guiManager.shadowBaked       = true;
         }
+        shadowRefreshPending = false;
     }
 
     preprocessSortPipeline->bind(renderCommandBuffer, 0, iters % 2 == 0 ? 0 : 1);
@@ -3439,6 +3905,11 @@ bool Renderer::recordFrameCapture(vk::CommandBuffer commandBuffer,
     captureReadbackExtent = getRenderExtent();
     captureReadbackFormat = swapchain->swapchainFormat;
     captureReadbackPath = makeCapturePath(captureFrameCounter++, guiManager);
+    captureCameraPosition = camera.position;
+    captureCameraRotationDeg = glm::degrees(glm::eulerAngles(camera.rotation));
+    captureCameraFov = camera.fov;
+    captureCameraNearPlane = camera.nearPlane;
+    captureCameraFarPlane = camera.farPlane;
     captureReadbackBuffer = Buffer::readback(
         context, static_cast<unsigned long>(captureReadbackExtent.width) *
                      captureReadbackExtent.height * 4u);
@@ -3491,9 +3962,10 @@ void Renderer::saveCapturedFrame()
     try
     {
         captureReadbackBuffer->invalidate(0, VK_WHOLE_SIZE);
+        const std::string presetJson = buildCapturePresetJson(captureReadbackPath);
         saveSwapchainPng(static_cast<const uint8_t *>(captureReadbackBuffer->allocation_info.pMappedData),
                          captureReadbackExtent.width, captureReadbackExtent.height,
-                         captureReadbackFormat, captureReadbackPath);
+                         captureReadbackFormat, captureReadbackPath, presetJson);
 
         const std::string filename = std::filesystem::path(captureReadbackPath).filename().string();
         guiManager.captureFrameStatus = "Saved " + filename;
@@ -3509,6 +3981,96 @@ void Renderer::saveCapturedFrame()
     captureReadbackPath.clear();
     captureFrameInFlight = false;
     guiManager.captureFrameInProgress = false;
+}
+
+std::string Renderer::buildCapturePresetJson(const std::string& imagePath)
+{
+    const std::filesystem::path imageFilePath = imagePath;
+
+    std::filesystem::path scenePath = configuration.scene.empty()
+        ? std::filesystem::path{}
+        : std::filesystem::absolute(configuration.scene);
+    std::filesystem::path scenePathRelative;
+    if (!scenePath.empty())
+    {
+        std::error_code ec;
+        scenePathRelative = std::filesystem::relative(scenePath, imageFilePath.parent_path(), ec);
+        if (ec)
+            scenePathRelative.clear();
+    }
+
+    std::ostringstream f;
+    f << std::fixed << std::setprecision(6);
+    f << "{\n";
+    f << "  \"preset_type\": \"ReLightGS-Vulkan Viewer Preset\",\n";
+    f << "  \"version\": 1,\n";
+    f << "  \"image\": \"" << jsonEscape(std::filesystem::path(imagePath).filename().string()) << "\",\n";
+    f << "  \"scene_path\": \"" << jsonEscape(scenePath.string()) << "\",\n";
+    f << "  \"scene_path_relative\": \"" << jsonEscape(scenePathRelative.string()) << "\",\n";
+    f << "  \"camera\": {\n";
+    writeJsonVec3(f, "camera_position", captureCameraPosition, 4); f << ",\n";
+    writeJsonVec3(f, "camera_rotation_degrees", captureCameraRotationDeg, 4); f << ",\n";
+    f << "    \"camera_fov_degrees\": " << captureCameraFov << ",\n";
+    f << "    \"camera_near_plane\": " << captureCameraNearPlane << ",\n";
+    f << "    \"camera_far_plane\": " << captureCameraFarPlane << ",\n";
+    f << "    \"camera_mode\": " << guiManager.cameraMode << ",\n";
+    writeJsonVec3(f, "orbit_target", orbitTarget, 4); f << ",\n";
+    f << "    \"orbit_distance\": " << orbitDistance << "\n";
+    f << "  },\n";
+    f << "  \"scene\": {\n";
+    writeJsonArray(f, "scene_matrix", guiManager.sceneMatrix, 16, 4); f << ",\n";
+    f << "    \"gizmo_op\": " << guiManager.gizmoOp << ",\n";
+    f << "    \"scene_gizmo_enabled\": " << (guiManager.sceneGizmoEnabled ? "true" : "false") << ",\n";
+    f << "    \"grid_enabled\": " << (guiManager.gridEnabled ? "true" : "false") << ",\n";
+    f << "    \"grid_size\": " << guiManager.gridSize << "\n";
+    f << "  },\n";
+    f << "  \"labeling\": {\n";
+    f << "    \"show_labels\": " << (guiManager.showLabels ? "true" : "false") << ",\n";
+    f << "    \"smoothing\": " << (guiManager.autoLabelSmoothingEnabled ? "true" : "false") << "\n";
+    f << "  },\n";
+    f << "  \"visualization\": {\n";
+    f << "    \"depth_viz_enabled\": " << (guiManager.depthVizEnabled ? "true" : "false") << ",\n";
+    f << "    \"depth_viz_near\": " << guiManager.depthVizNear << ",\n";
+    f << "    \"depth_viz_far\": " << guiManager.depthVizFar << ",\n";
+    f << "    \"rade_depth_enabled\": " << (guiManager.radeDepthEnabled ? "true" : "false") << ",\n";
+    f << "    \"iso_depth_enabled\": " << (guiManager.isoDepthEnabled ? "true" : "false") << ",\n";
+    f << "    \"iso_depth_threshold\": " << guiManager.isoDepthThreshold << ",\n";
+    f << "    \"normal_viz_enabled\": " << (guiManager.normalVizEnabled ? "true" : "false") << ",\n";
+    f << "    \"normal_est_mode\": " << guiManager.normalEstMode << ",\n";
+    f << "    \"depth_filter_mode\": " << guiManager.depthFilterMode << ",\n";
+    f << "    \"depth_filter_sharpness\": " << guiManager.depthFilterSharpness << ",\n";
+    f << "    \"depth_filter_epsilon\": " << guiManager.depthFilterEpsilon << ",\n";
+    f << "    \"lit_viz_enabled\": " << (guiManager.litVizEnabled ? "true" : "false") << "\n";
+    f << "  },\n";
+    f << "  \"lighting\": {\n";
+    f << "    \"light_type\": " << guiManager.lightType << ",\n";
+    f << "    \"light_gizmo_enabled\": " << (guiManager.lightGizmoEnabled ? "true" : "false") << ",\n";
+    writeJsonArray(f, "light_matrix", guiManager.lightMatrix, 16, 4); f << ",\n";
+    writeJsonArray(f, "light_position_world", guiManager.lightPositionWorld, 3, 4); f << ",\n";
+    writeJsonArray(f, "light_direction", guiManager.lightDirection, 3, 4); f << ",\n";
+    f << "    \"light_range\": " << guiManager.lightRange << ",\n";
+    writeJsonArray(f, "light_color", guiManager.lightColor, 3, 4); f << ",\n";
+    f << "    \"light_intensity\": " << guiManager.lightIntensity << ",\n";
+    writeJsonArray(f, "light_ambient_color", guiManager.lightAmbientColor, 3, 4); f << ",\n";
+    f << "    \"light_ambient_strength\": " << guiManager.lightAmbientStrength << ",\n";
+    f << "    \"light_specular_strength\": " << guiManager.lightSpecularStrength << ",\n";
+    f << "    \"shadows_enabled\": " << (guiManager.shadowsEnabled ? "true" : "false") << ",\n";
+    f << "    \"shadow_update_mode\": " << guiManager.shadowUpdateMode << ",\n";
+    f << "    \"shadow_baked\": " << (guiManager.shadowBaked ? "true" : "false") << ",\n";
+    f << "    \"shadow_depth_mode\": " << guiManager.shadowDepthMode << ",\n";
+    f << "    \"shadow_iso_threshold\": " << guiManager.shadowIsoThreshold << ",\n";
+    f << "    \"shadow_bias\": " << guiManager.shadowBias << "\n";
+    f << "  },\n";
+    f << "  \"material_lab\": {\n";
+    f << "    \"material_preview_mode\": " << guiManager.materialPreviewMode << ",\n";
+    f << "    \"preview_material_id\": " << guiManager.previewMaterialId << ",\n";
+    f << "    \"preview_roughness_override\": " << guiManager.previewRoughnessOvr << ",\n";
+    f << "    \"preview_metallic_override\": " << guiManager.previewMetallicOvr << ",\n";
+    f << "    \"preview_diffuse_override\": " << guiManager.previewDiffuseOvr << ",\n";
+    f << "    \"preview_specular_override\": " << guiManager.previewSpecularOvr << "\n";
+    f << "  }\n";
+    f << "}\n";
+    return f.str();
 }
 
 void Renderer::runAutoLabeling()

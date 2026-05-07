@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstring>
+#include <filesystem>
 #include "3dgs.h"
 
 #include "vulkan/Window.h"
@@ -278,6 +279,7 @@ private:
     ShadowCacheKey lastShadowKey{};
     bool shadowCacheValid      = false;
     bool shadowRenderThisFrame_ = false;
+    bool shadowRefreshPending   = false;
 
     std::vector<vk::UniqueFence> inflightFences;
 
@@ -324,6 +326,12 @@ private:
     void syncOrbitFromCamera();
 
     void updateCameraLookAt();
+
+    void applyPendingCameraPose();
+
+    void loadScenePresetImage(const std::string& path);
+
+    void loadScenePresetFromJson(const std::string& json, const std::filesystem::path& presetPath);
 
     void createPreprocessPipeline();
 
@@ -399,12 +407,19 @@ private:
 
     void saveCapturedFrame();
 
+    std::string buildCapturePresetJson(const std::string& imagePath);
+
     void runAutoLabeling();
 
     std::shared_ptr<Buffer> captureReadbackBuffer;
     vk::Extent2D captureReadbackExtent{};
     vk::Format captureReadbackFormat = vk::Format::eUndefined;
     std::string captureReadbackPath;
+    glm::vec3 captureCameraPosition{};
+    glm::vec3 captureCameraRotationDeg{};
+    float captureCameraFov = 0.0f;
+    float captureCameraNearPlane = 0.0f;
+    float captureCameraFarPlane = 0.0f;
     bool captureFrameInFlight = false;
     uint32_t captureFrameCounter = 0;
 };

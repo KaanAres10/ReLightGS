@@ -59,6 +59,9 @@ public:
     bool sceneGizmoEnabled = true;
     bool cameraOrbiting = false;
     int cameraMode = 0; // 0=orbit, 1=fps
+    bool cameraPosePending = false;
+    float pendingCameraPos[3] = {};
+    float pendingCameraEuler[3] = {};
 
     bool depthVizEnabled = false;
     float depthVizNear = 0.1f;

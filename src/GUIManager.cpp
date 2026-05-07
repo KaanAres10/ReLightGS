@@ -21,9 +21,9 @@ static std::string openFileDialog()
     ofn.lStructSize = sizeof(ofn);
     ofn.lpstrFile = szFile;
     ofn.nMaxFile = sizeof(szFile);
-    ofn.lpstrFilter = "Gaussian Splat Files\0*.ply\0All Files\0*.*\0";
+    ofn.lpstrFilter = "Scene Files\0*.ply;*.png\0Gaussian Splat Files\0*.ply\0Captured Scene Images\0*.png\0All Files\0*.*\0";
     ofn.nFilterIndex = 1;
-    ofn.lpstrTitle = "Open Gaussian Splat Scene";
+    ofn.lpstrTitle = "Open Scene";
     ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
     return GetOpenFileNameA(&ofn) ? std::string(szFile) : std::string{};
 }
@@ -66,6 +66,9 @@ void GUIManager::init()
 
 void GUIManager::pushCameraInfo(float x, float y, float z, float rx, float ry, float rz)
 {
+    if (cameraPosePending)
+        return;
+
     camPos[0] = x;
     camPos[1] = y;
     camPos[2] = z;
@@ -497,7 +500,7 @@ void GUIManager::buildGui()
         {
             if (ImGui::BeginMenu("File"))
             {
-                if (ImGui::MenuItem("Open Gaussian File...", "Ctrl+O"))
+                if (ImGui::MenuItem("Open Scene...", "Ctrl+O"))
                 {
 #ifdef _WIN32
                     std::string path = openFileDialog();
@@ -543,7 +546,7 @@ void GUIManager::buildGui()
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.42f, 0.18f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.54f, 0.24f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.14f, 0.34f, 0.14f, 1.0f));
-        if (ImGui::Button("  Open Gaussian File...  ", ImVec2(-1.0f, 36.0f)))
+        if (ImGui::Button("  Open Scene...  ", ImVec2(-1.0f, 36.0f)))
         {
 #ifdef _WIN32
             std::string path = openFileDialog();
@@ -554,7 +557,7 @@ void GUIManager::buildGui()
         ImGui::PopStyleColor(3);
         ImGui::Spacing();
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.40f, 0.40f, 0.44f, 1.0f));
-        ImGui::TextWrapped("No scene loaded. Open a .ply Gaussian Splat file to begin.");
+        ImGui::TextWrapped("No scene loaded. Open a .ply scene or captured .png image to begin.");
         ImGui::PopStyleColor();
     }
     else
@@ -896,8 +899,24 @@ void GUIManager::buildGui()
     // ── camera ───────────────────────────────────────────────────────────────
     ImGui::Spacing();
     sectionLabel("CAMERA");
-    readonlyXYZ("Pos", camPos[0], camPos[1], camPos[2]);
-    readonlyXYZ("Rot", camEuler[0], camEuler[1], camEuler[2], "%.1f");
+    ImGui::Text("Position");
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::InputFloat3("##campos", camPos, "%.3f"))
+    {
+        memcpy(pendingCameraPos, camPos, sizeof(pendingCameraPos));
+        memcpy(pendingCameraEuler, camEuler, sizeof(pendingCameraEuler));
+        cameraPosePending = true;
+    }
+
+    ImGui::Spacing();
+    ImGui::Text("Rotation (deg)");
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::InputFloat3("##camrot", camEuler, "%.2f"))
+    {
+        memcpy(pendingCameraPos, camPos, sizeof(pendingCameraPos));
+        memcpy(pendingCameraEuler, camEuler, sizeof(pendingCameraEuler));
+        cameraPosePending = true;
+    }
 
     // ── scene transform ──────────────────────────────────────────────────────
     if (sceneLoaded)
@@ -1381,7 +1400,7 @@ void GUIManager::buildGui()
     {
         if (ImGui::BeginMenu("File"))
         {
-            if (ImGui::MenuItem("Open Gaussian File...", "Ctrl+O"))
+            if (ImGui::MenuItem("Open Scene...", "Ctrl+O"))
             {
 #ifdef _WIN32
                 std::string path = openFileDialog();

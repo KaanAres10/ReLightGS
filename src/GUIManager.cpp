@@ -592,6 +592,8 @@ void GUIManager::buildGui()
         }
         ImGui::PopStyleColor(3);
         ImGui::Checkbox("Show Labels", &showLabels);
+        ImGui::SameLine();
+        ImGui::Checkbox("Smoothing", &autoLabelSmoothingEnabled);
     }
 
     ImGui::Spacing();

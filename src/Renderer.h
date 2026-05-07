@@ -230,6 +230,15 @@ private:
 
     std::shared_ptr<Buffer> gaussianMaterialBuffer;
     std::vector<GaussianMaterial> gaussianMaterials;
+    std::vector<AutoLabeler::GaussianMaterial> rawGaussianLabelMaterials;
+    std::vector<AutoLabeler::GaussianMaterial> smoothedGaussianLabelMaterials;
+
+    enum class LabelMaterialSource {
+        Default,
+        Raw,
+        Smoothed
+    };
+    LabelMaterialSource activeLabelMaterialSource = LabelMaterialSource::Default;
 
     std::shared_ptr<DescriptorSet> labelOutputSet;
     vk::UniqueCommandBuffer labelRenderCommandBuffer;
@@ -373,6 +382,10 @@ private:
     void createGaussianMaterialBuffer();
 
     void uploadGaussianMaterials();
+
+    void copyLabelMaterialsToActive(const std::vector<AutoLabeler::GaussianMaterial>& labels);
+
+    bool applyLabelMaterialSelection(bool forceApply, bool uploadToGpu);
 
     void recordLabelRenderCommandBuffer(uint32_t numInstances, uint32_t width, uint32_t height);
 

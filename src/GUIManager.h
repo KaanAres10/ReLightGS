@@ -34,6 +34,7 @@ public:
     bool pendingCloseScene = false;
     bool pendingReferenceView = false;
     bool autoLabelPending = false;
+    bool autoLabelSmoothingEnabled = true;
     bool captureFramePending = false;
     bool captureFrameInProgress = false;
     std::string captureFrameStatus;

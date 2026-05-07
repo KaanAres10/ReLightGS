@@ -483,6 +483,11 @@ namespace
         }
     }
 
+    const char *captureLabelSmoothingName(const GUIManager &gui)
+    {
+        return gui.autoLabelSmoothingEnabled ? "smoothing" : "no-smoothing";
+    }
+
     const char *captureNormalModeName(int mode)
     {
         switch (mode)
@@ -524,11 +529,15 @@ namespace
         const bool includeDepthFilterMode = gui.depthVizEnabled || gui.normalVizEnabled || gui.litVizEnabled;
         const bool includeNormalMode = gui.normalVizEnabled || gui.litVizEnabled;
         const bool includeShadowMode = gui.litVizEnabled;
+        const bool includeLabelSmoothingMode = gui.litVizEnabled && gui.showLabels;
 
         auto buildPath = [&](uint32_t captureIndex)
         {
             std::ostringstream name;
             name << sceneToken << "_" << captureViewModeName(gui);
+
+            if (includeLabelSmoothingMode)
+                name << "_" << captureLabelSmoothingName(gui);
 
             if (includeDepthMode)
                 name << "_" << captureDepthModeName(gui);
@@ -553,6 +562,16 @@ namespace
             path = buildPath(index);
         }
         return path.string();
+    }
+
+    std::string smoothedLabelCachePath(const std::string &scenePath)
+    {
+        return scenePath + ".labels.bin";
+    }
+
+    std::string rawLabelCachePath(const std::string &scenePath)
+    {
+        return scenePath + ".labels.raw.bin";
     }
 }
 
@@ -896,6 +915,9 @@ void Renderer::closeScene()
     guiManager.showLabels = false;
     guiManager.sceneName.clear();
     guiManager.gaussianCount = 0;
+    rawGaussianLabelMaterials.clear();
+    smoothedGaussianLabelMaterials.clear();
+    activeLabelMaterialSource = LabelMaterialSource::Default;
     configuration.scene.clear();
 
     camera.position = glm::vec3(5.60f, 1.55f, 2.11f);
@@ -1554,26 +1576,37 @@ void Renderer::createGaussianMaterialBuffer()
 {
     uint32_t n = scene->getNumVertices();
     gaussianMaterials.assign(n, {100u, 0.70f, 0.15f, 0.70f, 0.00f});
+    rawGaussianLabelMaterials.clear();
+    smoothedGaussianLabelMaterials.clear();
+    activeLabelMaterialSource = LabelMaterialSource::Default;
 
-    std::string cachePath = configuration.scene + ".labels.bin";
+    std::string cachePath = smoothedLabelCachePath(configuration.scene);
     if (std::filesystem::exists(cachePath))
     {
         std::vector<AutoLabeler::GaussianMaterial> cached;
         if (AutoLabeler::loadCache(cachePath, cached, n))
         {
-            spdlog::info("AutoLabeler: loaded label cache from {}", cachePath);
-            for (uint32_t i = 0; i < n; i++)
-            {
-                gaussianMaterials[i].segmentId = cached[i].segmentId;
-                gaussianMaterials[i].diffuse   = cached[i].diffuse;
-                gaussianMaterials[i].specular  = cached[i].specular;
-                gaussianMaterials[i].roughness = cached[i].roughness;
-                gaussianMaterials[i].metallic  = cached[i].metallic;
-            }
+            spdlog::info("AutoLabeler: loaded smoothed label cache from {}", cachePath);
+            smoothedGaussianLabelMaterials = std::move(cached);
         }
         else
             spdlog::warn("AutoLabeler: cache mismatch or corrupt at {}", cachePath);
     }
+
+    std::string rawCachePath = rawLabelCachePath(configuration.scene);
+    if (std::filesystem::exists(rawCachePath))
+    {
+        std::vector<AutoLabeler::GaussianMaterial> cached;
+        if (AutoLabeler::loadCache(rawCachePath, cached, n))
+        {
+            spdlog::info("AutoLabeler: loaded raw label cache from {}", rawCachePath);
+            rawGaussianLabelMaterials = std::move(cached);
+        }
+        else
+            spdlog::warn("AutoLabeler: raw cache mismatch or corrupt at {}", rawCachePath);
+    }
+
+    applyLabelMaterialSelection(true, false);
 
     gaussianMaterialBuffer = Buffer::storage(
         context, n * sizeof(GaussianMaterial), false);
@@ -1586,6 +1619,81 @@ void Renderer::uploadGaussianMaterials()
     gaussianMaterialBuffer->upload(
         gaussianMaterials.data(),
         gaussianMaterials.size() * sizeof(GaussianMaterial), 0);
+}
+
+void Renderer::copyLabelMaterialsToActive(const std::vector<AutoLabeler::GaussianMaterial>& labels)
+{
+    gaussianMaterials.resize(labels.size());
+    for (size_t i = 0; i < labels.size(); i++)
+    {
+        gaussianMaterials[i].segmentId = labels[i].segmentId;
+        gaussianMaterials[i].diffuse   = labels[i].diffuse;
+        gaussianMaterials[i].specular  = labels[i].specular;
+        gaussianMaterials[i].roughness = labels[i].roughness;
+        gaussianMaterials[i].metallic  = labels[i].metallic;
+    }
+}
+
+bool Renderer::applyLabelMaterialSelection(bool forceApply, bool uploadToGpu)
+{
+    if (!scene)
+    {
+        return false;
+    }
+
+    const uint32_t n = scene->getNumVertices();
+    const bool rawReady = rawGaussianLabelMaterials.size() == n;
+    const bool smoothedReady = smoothedGaussianLabelMaterials.size() == n;
+
+    const std::vector<AutoLabeler::GaussianMaterial>* selected = nullptr;
+    LabelMaterialSource selectedSource = LabelMaterialSource::Default;
+
+    if (guiManager.autoLabelSmoothingEnabled)
+    {
+        if (smoothedReady)
+        {
+            selected = &smoothedGaussianLabelMaterials;
+            selectedSource = LabelMaterialSource::Smoothed;
+        }
+        else if (rawReady)
+        {
+            selected = &rawGaussianLabelMaterials;
+            selectedSource = LabelMaterialSource::Raw;
+        }
+    }
+    else
+    {
+        if (rawReady)
+        {
+            selected = &rawGaussianLabelMaterials;
+            selectedSource = LabelMaterialSource::Raw;
+        }
+        else if (smoothedReady)
+        {
+            selected = &smoothedGaussianLabelMaterials;
+            selectedSource = LabelMaterialSource::Smoothed;
+        }
+    }
+
+    if (!selected)
+    {
+        return false;
+    }
+
+    if (!forceApply && activeLabelMaterialSource == selectedSource)
+    {
+        return true;
+    }
+
+    copyLabelMaterialsToActive(*selected);
+    activeLabelMaterialSource = selectedSource;
+
+    if (uploadToGpu && gaussianMaterialBuffer)
+    {
+        uploadGaussianMaterials();
+    }
+
+    return true;
 }
 
 void Renderer::createDepthVisualizePipeline()
@@ -2209,6 +2317,10 @@ void Renderer::draw()
         guiManager.autoLabelPending = false;
         runAutoLabeling();
     }
+    if (sceneLoaded)
+    {
+        applyLabelMaterialSelection(false, true);
+    }
 
     auto res = context->device->acquireNextImageKHR(swapchain->swapchain.get(), UINT64_MAX,
                                                     swapchain->imageAvailableSemaphores[0].get(),
@@ -2821,6 +2933,7 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
     if (configuration.enableGui)
     {
         imguiManager->buildFrame(std::bind(&GUIManager::buildGui, &guiManager));
+        applyLabelMaterialSelection(false, true);
     }
 
     vk::ImageMemoryBarrier imageMemoryBarrier{};
@@ -3576,6 +3689,8 @@ void Renderer::runAutoLabeling()
     // Lift labels to per-Gaussian assignments
     std::vector<AutoLabeler::GaussianMaterial> labeled;
     autoLabeler.buildLabels(scene->getNumVertices(), labelViews, labeled);
+    rawGaussianLabelMaterials = labeled;
+    smoothedGaussianLabelMaterials = labeled;
 
     // 3D spatial smoothing: majority vote among spatially close Gaussians
     {
@@ -3595,19 +3710,13 @@ void Renderer::runAutoLabeling()
         std::nth_element(scales.begin(), scales.begin() + count / 2, scales.end());
         float smoothRadius = std::max(scales[count / 2] / 8.0f, 0.001f);
         spdlog::info("AutoLabeler: 3D smoothing radius={:.4f} (Median Gaussian scale), passes=1", smoothRadius);
-        AutoLabeler::smoothLabels(positions, labeled, smoothRadius, 1);
-    }
-
-    for (uint32_t k = 0; k < scene->getNumVertices(); k++)
-    {
-        gaussianMaterials[k].segmentId = labeled[k].segmentId;
-        gaussianMaterials[k].diffuse = labeled[k].diffuse;
-        gaussianMaterials[k].specular = labeled[k].specular;
+        AutoLabeler::smoothLabels(positions, smoothedGaussianLabelMaterials, smoothRadius, 1);
     }
 
     // Save cache + upload to GPU
-    AutoLabeler::saveCache(configuration.scene + ".labels.bin", labeled);
-    uploadGaussianMaterials();
+    AutoLabeler::saveCache(rawLabelCachePath(configuration.scene), rawGaussianLabelMaterials);
+    AutoLabeler::saveCache(smoothedLabelCachePath(configuration.scene), smoothedGaussianLabelMaterials);
+    applyLabelMaterialSelection(true, true);
 
     // Restore main camera uniforms so next frame renders correctly
     updateUniforms();

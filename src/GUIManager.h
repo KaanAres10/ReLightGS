@@ -115,6 +115,15 @@ public:
     float ssaoBias     = 0.025f;
     float ssaoStrength = 1.0f;
 
+    // Per-Gaussian baked SSAO
+    bool  gaussianAOEnabled        = false;
+    bool  gaussianAOBakePending    = false;
+    bool  gaussianAOBaked          = false;
+    bool  gaussianAODebugViz       = false;
+    int   gaussianAOBakeResolution = 512; // 512, 1024, 2048, or 4096
+    int   gaussianAOBakeViews      = 24;  // 24, 40, 80, 120, 160, 240, or 320
+    float gaussianAOStrength       = 1.0f;
+
     void* probeAtlasTexId  = nullptr;  // ImTextureID set by Renderer; one 24px tile per probe
 
     bool gridEnabled = true;

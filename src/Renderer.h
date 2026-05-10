@@ -123,6 +123,29 @@ public:
         float     ssaoBias;
         float     ssaoStrength;
         float     _ssaoPad0, _ssaoPad1, _ssaoPad2;
+        uint32_t  gaussianAOEnabled;
+        float     gaussianAOStrength;
+        float     _gaussianAOPad0, _gaussianAOPad1;
+    };
+
+    struct GaussianSSAOBakePushConstants {
+        uint32_t width;
+        uint32_t height;
+        uint32_t normalEstMode;
+        uint32_t depthFilterMode;
+        float    depthFilterSharpness;
+        float    depthFilterEpsilon;
+        uint32_t isoDepthMode;
+        uint32_t ssaoSamples;
+        float    ssaoRadius;
+        float    ssaoBias;
+        float    ssaoStrength;
+        uint32_t numGaussians;
+        float    fixedPointScale;
+    };
+
+    struct GaussianSSAOFinalizePushConstants {
+        uint32_t numGaussians;
     };
 
     struct VoxelizeParamsUBO {
@@ -260,6 +283,8 @@ private:
     std::shared_ptr<ComputePipeline> shadowTileBoundaryPipeline;
     std::shared_ptr<ComputePipeline> shadowRenderPipeline;
     std::shared_ptr<ComputePipeline> bakeVisibilityPipeline;
+    std::shared_ptr<ComputePipeline> bakeGaussianSSAOPipeline;
+    std::shared_ptr<ComputePipeline> finalizeGaussianSSAOPipeline;
 
     std::shared_ptr<Buffer> uniformBuffer;
     std::shared_ptr<Buffer> vertexAttributeBuffer;
@@ -333,6 +358,28 @@ private:
     std::shared_ptr<ComputePipeline> bakeAOVolumesPipeline;
     bool     aoBaked          = false;
     uint32_t lastBakedGridRes = 0;
+
+    // Per-Gaussian baked SSAO.
+    static constexpr uint32_t DEFAULT_GAUSSIAN_SSAO_BAKE_RES = 512;
+    std::shared_ptr<Buffer> gaussianAOBuffer;
+    std::shared_ptr<Buffer> gaussianAOSumUintBuffer;
+    std::shared_ptr<Buffer> gaussianAOWeightUintBuffer;
+    bool gaussianSSAOBaked = false;
+    uint32_t gaussianSSAOBakeResolution = 0;
+
+    std::shared_ptr<Image> gaussianSSAOBakeOutputImage;
+    VmaAllocation gaussianSSAOBakeOutputAllocation = VK_NULL_HANDLE;
+    std::shared_ptr<Image> gaussianSSAOBakeDepthImage;
+    VmaAllocation gaussianSSAOBakeDepthAllocation = VK_NULL_HANDLE;
+    std::shared_ptr<Image> gaussianSSAOBakeColorImage;
+    VmaAllocation gaussianSSAOBakeColorAllocation = VK_NULL_HANDLE;
+    std::shared_ptr<Image> gaussianSSAOBakeNormalImage;
+    VmaAllocation gaussianSSAOBakeNormalAllocation = VK_NULL_HANDLE;
+    std::shared_ptr<Image> gaussianSSAOBakePropertyImage;
+    VmaAllocation gaussianSSAOBakePropertyAllocation = VK_NULL_HANDLE;
+    std::shared_ptr<Image> gaussianSSAOBakeIdImage;
+    VmaAllocation gaussianSSAOBakeIdAllocation = VK_NULL_HANDLE;
+    std::shared_ptr<DescriptorSet> gaussianSSAOBakeRenderOutputSet;
 
     // Gaussian voxelization + voxel-based AO bake
     static constexpr uint32_t MAX_VOXEL_N = 128;
@@ -464,8 +511,13 @@ private:
 
     void createAOVolumesPipeline();
     void createVoxelizePipeline();
+    void createGaussianSSAOPipelines();
+    void createGaussianSSAOBakeTargets(uint32_t resolution);
+    void createGaussianSSAOBakePipeline();
+    void ensureGaussianSSAOBakeResolution(uint32_t resolution);
     void runVoxelize();
     void runAOBake();
+    void runGaussianSSAOBake();
     void dilateAOProbes(std::vector<float>& coeffs, const std::vector<float>& validity, uint32_t gRes);
     void updateAOUniforms();
     void createProbeAtlas();

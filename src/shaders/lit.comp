@@ -96,7 +96,14 @@ layout(std140, set = 12, binding = 0) uniform AOParams {
     float _ssaoPad0;
     float _ssaoPad1;
     float _ssaoPad2;
+    uint  gaussianAOEnabled;
+    float gaussianAOStrength;
+    float _gaussianAOPad0;
+    float _gaussianAOPad1;
 };
+
+// set 13 – per-Gaussian baked SSAO occlusion, indexed by dominant Gaussian ID
+layout(std430, set = 13, binding = 0) readonly buffer GaussianAO { float gaussianAO[]; };
 
 layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
 
@@ -562,7 +569,7 @@ float computeSSAO(ivec2 px, vec3 pos, vec3 N) {
     // Per-pixel noise prevents structured banding without a noise texture
     float noise = fract(sin(dot(vec2(px), vec2(127.1, 311.7))) * 43758.5453);
 
-    uint  nSamples  = clamp(ssaoSamples, 1u, 32u);
+    uint  nSamples  = clamp(ssaoSamples, 1u, 128u);
     float occlusion = 0.0;
 
     for (uint i = 0u; i < nSamples; i++) {
@@ -590,6 +597,11 @@ float computeSSAO(ivec2 px, vec3 pos, vec3 N) {
     return clamp(occlusion / float(nSamples) * ssaoStrength, 0.0, 1.0);
 }
 
+float sampleGaussianAO(uint gid) {
+    if (gaussianAOEnabled == 0u || gid == 0xFFFFFFFFu) return 0.0;
+    return clamp(gaussianAO[gid] * gaussianAOStrength, 0.0, 1.0);
+}
+
 // ── main ──────────────────────────────────────────────────────────────────────
 
 void main() {
@@ -601,6 +613,10 @@ void main() {
 
     vec3 worldPos;
     if (!sampleWorldPos(px, viewInv, worldPos)) {
+        vec4 fallback = imageLoad(color_accum, px);
+        if (aoDebugMode != 0u && imageLoad(depth_accum, px).g > 1.0 / 255.0)
+            fallback = vec4(1.0);
+        imageStore(output_image, px, fallback);
         return;
     }
 
@@ -616,7 +632,7 @@ void main() {
         worldNormal = crossNormal(px, viewInv);
 
     if (dot(worldNormal, worldNormal) < 0.25) {
-        imageStore(output_image, px, imageLoad(color_accum, px));
+        imageStore(output_image, px, (aoDebugMode != 0u) ? vec4(1.0) : imageLoad(color_accum, px));
         return;
     }
     worldNormal = normalize(worldNormal);
@@ -671,15 +687,19 @@ void main() {
     // In baked mode the shadow map is frozen; the lit pass reads from the frozen image.
     float shadowFactor = sampleShadow(worldPos, worldNormal, lightDir);
 
-    // AO debug: mode 1 = probe AO, mode 2 = SSAO, mode 3 = combined. White = no occlusion.
+    // AO debug: mode 1 = probe AO, mode 2 = SSAO, mode 3 = combined, mode 4 = per-Gaussian baked.
+    // White = no occlusion.
     if (aoDebugMode != 0u) {
         float dbgAO;
         if (aoDebugMode == 2u)
             dbgAO = computeSSAO(px, worldPos, worldNormal);
+        else if (aoDebugMode == 4u)
+            dbgAO = sampleGaussianAO(bestGid);
         else if (aoDebugMode == 3u) {
             float p = sampleAOCore(worldPos, worldNormal);
             float s = computeSSAO(px, worldPos, worldNormal);
-            dbgAO = 1.0 - (1.0 - p) * (1.0 - s);
+            float g = sampleGaussianAO(bestGid);
+            dbgAO = 1.0 - (1.0 - p) * (1.0 - g) * (1.0 - s);
         } else {
             dbgAO = sampleAOCore(worldPos, worldNormal);
         }
@@ -692,11 +712,11 @@ void main() {
                                         worldNormal, viewDir, lightDir);
     vec3 radiance = brdfResult * lColor * intensity * attenuation * shadowFactor;
 
-    // Probe AO (baked, large-scale) and SSAO (screen-space, contact/fine) are independent
-    // occlusion sources — combine as transmittance product: T_combined = (1-p)*(1-s)
-    float probeAO = sampleAO(worldPos, worldNormal);
-    float ssaoVal = computeSSAO(px, worldPos, worldNormal);
-    float ao      = 1.0 - (1.0 - probeAO) * (1.0 - ssaoVal);
+    // Probe AO, baked per-Gaussian AO, and SSAO are independent occlusion sources.
+    float probeAO       = sampleAO(worldPos, worldNormal);
+    float gaussianAOVal = sampleGaussianAO(bestGid);
+    float ssaoVal       = computeSSAO(px, worldPos, worldNormal);
+    float ao            = 1.0 - (1.0 - probeAO) * (1.0 - gaussianAOVal) * (1.0 - ssaoVal);
     vec3 ambient  = albedo * ambColor * ambStr * pixDiffuse * (1.0 - pixMetallic) * (1.0 - ao);
     vec3 lit = clamp(ambient + radiance, 0.0, 1.0);
     imageStore(output_image, px, vec4(lit, 1.0));

@@ -1938,9 +1938,9 @@ void GUIManager::buildGui()
             ImGui::Spacing();
             ImGui::Text("Samples");
             ImGui::SetNextItemWidth(-1.0f);
-            ImGui::SliderInt("##ssaoSamples", &ssaoSamples, 4, 32);
+            ImGui::SliderInt("##ssaoSamples", &ssaoSamples, 4, 128);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("More samples = less noise, more GPU cost. 8-16 is a good balance.");
+                ImGui::SetTooltip("More samples = less noise, more GPU cost. 16-32 is a good balance; 64+ is mainly for high-quality bakes.");
 
             ImGui::Spacing();
             ImGui::Text("Radius");
@@ -1965,6 +1965,73 @@ void GUIManager::buildGui()
             ImGui::Checkbox("Debug: SSAO Grayscale", &ssaoDebugViz);
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("White=unoccluded, Black=fully occluded. Shows raw SSAO value.");
+
+            ImGui::Separator();
+            ImGui::Spacing();
+            ImGui::TextUnformatted("Baked Gaussian SSAO");
+
+            ImGui::BeginDisabled(!gaussianAOBaked);
+            ImGui::Checkbox("Enable Baked Gaussian AO", &gaussianAOEnabled);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Uses the multi-view baked per-Gaussian AO buffer in lit mode.");
+            ImGui::Checkbox("Debug: Baked Gaussian AO", &gaussianAODebugViz);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("White=no occlusion, Black=fully occluded.\nShows the per-Gaussian baked AO value.");
+            ImGui::EndDisabled();
+
+            ImGui::Spacing();
+            ImGui::Text("Baked Strength");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##gaussianAOStrength", &gaussianAOStrength, 0.0f, 3.0f, "%.2f");
+
+            ImGui::Spacing();
+            const char* resItems[] = {"512", "1024", "2048 (2K)", "4096 (4K)"};
+            const int resValues[] = {512, 1024, 2048, 4096};
+            int resIndex = 0;
+            if (gaussianAOBakeResolution >= 4096) resIndex = 3;
+            else if (gaussianAOBakeResolution >= 2048) resIndex = 2;
+            else if (gaussianAOBakeResolution >= 1024) resIndex = 1;
+            ImGui::Text("Bake Resolution");
+            ImGui::SetNextItemWidth(-1.0f);
+            if (ImGui::Combo("##gaussianAORes", &resIndex, resItems, IM_ARRAYSIZE(resItems)))
+                gaussianAOBakeResolution = resValues[resIndex];
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Higher resolutions improve small AO detail but use much more VRAM and bake time.");
+
+            const char* viewItems[] = {"24", "40", "80", "120", "160", "240", "320"};
+            const int viewValues[] = {24, 40, 80, 120, 160, 240, 320};
+            int viewIndex = 0;
+            if (gaussianAOBakeViews >= 320) viewIndex = 6;
+            else if (gaussianAOBakeViews >= 240) viewIndex = 5;
+            else if (gaussianAOBakeViews >= 160) viewIndex = 4;
+            else if (gaussianAOBakeViews >= 120) viewIndex = 3;
+            else if (gaussianAOBakeViews >= 80) viewIndex = 2;
+            else if (gaussianAOBakeViews >= 40) viewIndex = 1;
+            ImGui::Spacing();
+            ImGui::Text("Bake Views");
+            ImGui::SetNextItemWidth(-1.0f);
+            if (ImGui::Combo("##gaussianAOViews", &viewIndex, viewItems, IM_ARRAYSIZE(viewItems)))
+                gaussianAOBakeViews = viewValues[viewIndex];
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("First 40 views use the current orbit sweep. Extra views are zoomed-out AABB-fitted overview captures. 240/320 can take a while.");
+
+            ImGui::Spacing();
+            ImGui::BeginDisabled(!sceneLoaded);
+            if (ImGui::Button("Bake Gaussian SSAO", ImVec2(-1.0f, 0.0f)))
+                gaussianAOBakePending = true;
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Captures multiple views, computes SSAO, and averages it per Gaussian.");
+
+            ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Text, gaussianAOBaked
+                ? ImVec4(0.40f, 0.80f, 0.40f, 1.0f)
+                : ImVec4(0.55f, 0.55f, 0.55f, 1.0f));
+            if (gaussianAOBaked)
+                ImGui::TextUnformatted("Baked");
+            else
+                ImGui::TextUnformatted("Not baked");
+            ImGui::PopStyleColor();
 
             ImGui::Spacing();
         }

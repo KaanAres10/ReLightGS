@@ -1,0 +1,289 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// Multi-view SSAO bake: compute screen-space AO for each bake pixel and lift it
+// back onto the dominant Gaussian ID with fixed-point atomic accumulation.
+
+layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
+
+layout(rgba32f, set = 0, binding = 0) uniform readonly image2D depth_accum;
+layout(rgba32f, set = 0, binding = 1) uniform readonly image2D normal_accum;
+layout(r32ui,   set = 0, binding = 2) uniform readonly uimage2D gaussian_id_image;
+
+layout(std140, set = 1, binding = 0) uniform Params {
+    vec4  camera_position;
+    mat4  proj_mat;
+    mat4  view_mat;
+    uint  width;
+    uint  height;
+    float tan_fovx;
+    float tan_fovy;
+};
+
+layout(std430, set = 2, binding = 0) coherent buffer AOSumUint {
+    uint aoSum[];
+};
+
+layout(std430, set = 2, binding = 1) coherent buffer AOWeightUint {
+    uint aoWeight[];
+};
+
+layout(push_constant) uniform PC {
+    uint  bakeWidth;
+    uint  bakeHeight;
+    uint  normalEstMode;
+    uint  depthFilterMode;
+    float depthFilterSharpness;
+    float depthFilterEpsilon;
+    uint  isoDepthMode;
+    uint  ssaoSamples;
+    float ssaoRadius;
+    float ssaoBias;
+    float ssaoStrength;
+    uint  numGaussians;
+    float fixedPointScale;
+};
+
+const float MIN_WEIGHT = 0.01;
+const float PI = 3.14159265;
+
+float rawDepth(ivec2 px) {
+    if (px.x < 0 || px.x >= int(bakeWidth) || px.y < 0 || px.y >= int(bakeHeight))
+        return -1.0;
+    vec4 a = imageLoad(depth_accum, px);
+    if (a.g < MIN_WEIGHT) return -1.0;
+    float d = (isoDepthMode == 1u) ? a.r : (a.r / a.g);
+    return (d > 0.0) ? d : -1.0;
+}
+
+float filteredDepth(ivec2 px) {
+    float center = rawDepth(px);
+    if (center < 0.0) return -1.0;
+
+    if (depthFilterMode == 0u) return center;
+
+    if (depthFilterMode == 1u) {
+        float sum = center, wsum = 1.0;
+        const ivec2 nb[4] = ivec2[4](ivec2(1,0), ivec2(-1,0), ivec2(0,1), ivec2(0,-1));
+        for (int i = 0; i < 4; i++) {
+            float nd = rawDepth(px + nb[i]);
+            if (nd < 0.0) continue;
+            float diff = nd - center;
+            float w = exp(-diff * diff * depthFilterSharpness);
+            sum += w * nd; wsum += w;
+        }
+        return sum / wsum;
+    }
+
+    float s1 = 0.0, s2 = 0.0, cnt = 0.0;
+    for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+        float nd = rawDepth(px + ivec2(dx, dy));
+        if (nd < 0.0) continue;
+        s1 += nd; s2 += nd * nd; cnt += 1.0;
+    }
+    if (cnt < 1.0) return center;
+    float mean = s1 / cnt;
+    float var  = s2 / cnt - mean * mean;
+    float ac   = var / (var + depthFilterEpsilon);
+    return ac * center + (1.0 - ac) * mean;
+}
+
+bool stableBakeDepth(ivec2 px) {
+    float center = rawDepth(px);
+    if (center < 0.0) return false;
+
+    int stable = 0;
+    const ivec2 nb[4] = ivec2[4](ivec2(1,0), ivec2(-1,0), ivec2(0,1), ivec2(0,-1));
+    for (int i = 0; i < 4; i++) {
+        float nd = rawDepth(px + nb[i]);
+        if (nd < 0.0) continue;
+        float rel = abs(nd - center) / max(center, 1e-3);
+        if (rel < 0.15) stable++;
+    }
+    return stable >= 2;
+}
+
+bool sampleWorldPos(ivec2 px, mat4 viewInv, out vec3 worldPos) {
+    float d = filteredDepth(px);
+    if (d < 0.0) return false;
+    float u = (float(px.x) + 0.5) / float(bakeWidth);
+    float v = (float(px.y) + 0.5) / float(bakeHeight);
+    vec3 viewPos = vec3((2.0 * u - 1.0) * tan_fovx * d,
+                        (2.0 * v - 1.0) * tan_fovy * d,
+                        d);
+    worldPos = (viewInv * vec4(viewPos, 1.0)).xyz;
+    return true;
+}
+
+vec3 crossNormal(ivec2 px, mat4 viewInv) {
+    vec3 p0; if (!sampleWorldPos(px, viewInv, p0)) return vec3(0.0);
+    float d0 = filteredDepth(px);
+
+    vec3 pR, pL, pU, pD;
+    bool hR = sampleWorldPos(px + ivec2( 1,  0), viewInv, pR);
+    bool hL = sampleWorldPos(px + ivec2(-1,  0), viewInv, pL);
+    bool hU = sampleWorldPos(px + ivec2( 0, -1), viewInv, pU);
+    bool hD = sampleWorldPos(px + ivec2( 0,  1), viewInv, pD);
+
+    const float DEPTH_BREAK = 0.15;
+    if (hR) { float nd = filteredDepth(px + ivec2( 1,  0)); if (nd < 0.0 || abs(nd - d0) >= DEPTH_BREAK * d0) hR = false; }
+    if (hL) { float nd = filteredDepth(px + ivec2(-1,  0)); if (nd < 0.0 || abs(nd - d0) >= DEPTH_BREAK * d0) hL = false; }
+    if (hU) { float nd = filteredDepth(px + ivec2( 0, -1)); if (nd < 0.0 || abs(nd - d0) >= DEPTH_BREAK * d0) hU = false; }
+    if (hD) { float nd = filteredDepth(px + ivec2( 0,  1)); if (nd < 0.0 || abs(nd - d0) >= DEPTH_BREAK * d0) hD = false; }
+
+    vec3 T, B;
+    if      (hR && hL) T = (length(pR-p0) <= length(pL-p0)) ? pR-p0 : p0-pL;
+    else if (hR)       T = pR - p0;
+    else if (hL)       T = p0 - pL;
+    else               return vec3(0.0);
+
+    if      (hD && hU) B = (length(pD-p0) <= length(pU-p0)) ? pD-p0 : p0-pU;
+    else if (hD)       B = pD - p0;
+    else if (hU)       B = p0 - pU;
+    else               return vec3(0.0);
+
+    float tLen = length(T), bLen = length(B);
+    if (tLen < 1e-7 || bLen < 1e-7) return vec3(0.0);
+    return cross(T / tLen, B / bLen);
+}
+
+vec3 planeFitNormal(ivec2 px, mat4 viewInv) {
+    vec3 cen = vec3(0.0); float cnt = 0.0;
+    for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+        vec3 wp;
+        if (sampleWorldPos(px + ivec2(dx, dy), viewInv, wp)) { cen += wp; cnt += 1.0; }
+    }
+    if (cnt < 3.0) return vec3(0.0);
+    cen /= cnt;
+
+    float cxx=0.0,cxy=0.0,cxz=0.0,cyy=0.0,cyz=0.0,czz=0.0;
+    for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+        vec3 wp;
+        if (sampleWorldPos(px + ivec2(dx, dy), viewInv, wp)) {
+            vec3 d = wp - cen;
+            cxx+=d.x*d.x; cxy+=d.x*d.y; cxz+=d.x*d.z;
+            cyy+=d.y*d.y; cyz+=d.y*d.z; czz+=d.z*d.z;
+        }
+    }
+    mat3 C = mat3(cxx,cxy,cxz, cxy,cyy,cyz, cxz,cyz,czz);
+    vec3 v1 = normalize(vec3(0.577, 0.577, 0.577));
+    for (int i = 0; i < 8; i++) v1 = normalize(C * v1);
+    float lam1 = dot(v1, C * v1);
+    mat3 vvT = mat3(v1.x*v1.x, v1.y*v1.x, v1.z*v1.x,
+                    v1.x*v1.y, v1.y*v1.y, v1.z*v1.y,
+                    v1.x*v1.z, v1.y*v1.z, v1.z*v1.z);
+    mat3 C2 = C - lam1 * vvT;
+    vec3 hint = (abs(v1.x) < 0.9) ? vec3(1,0,0) : vec3(0,1,0);
+    vec3 v2 = normalize(hint - dot(hint, v1) * v1);
+    for (int i = 0; i < 8; i++) v2 = normalize(C2 * v2);
+    return cross(v1, v2);
+}
+
+vec3 analyticNormalWorld(ivec2 px) {
+    vec3 nRaw = imageLoad(normal_accum, px).xyz;
+    float nLen = length(nRaw);
+    if (nLen < 0.01) return vec3(0.0);
+    return nRaw / nLen;
+}
+
+vec3 radeNormal(ivec2 px, mat4 viewInv) {
+    vec4 a = imageLoad(depth_accum, px);
+    if (a.g < MIN_WEIGHT) return vec3(0.0);
+    float d = a.r / a.g;
+    if (d <= 0.0) return vec3(0.0);
+
+    float focalX = float(bakeWidth) / (2.0 * tan_fovx);
+    float focalY = float(bakeHeight) / (2.0 * tan_fovy);
+    float avgQx  = a.b / a.g;
+    float avgQy  = a.a / a.g;
+
+    vec3 nView = normalize(vec3(avgQx * focalX / d, avgQy * focalY / d, -1.0));
+    return normalize(mat3(viewInv) * nView);
+}
+
+vec3 ssaoKernelDir(uint i, uint N, float noise) {
+    const float PHI = 1.6180339887498948;
+    float phi      = 2.0 * PI * fract(float(i) * PHI + noise);
+    float cosTheta = 1.0 - (float(i) + 0.5) / float(N);
+    float sinTheta = sqrt(max(1.0 - cosTheta * cosTheta, 0.0));
+    float scale    = float(i) / float(max(N, 1u) - 1u);
+    float r        = mix(0.05, 1.0, scale * scale);
+    return vec3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta) * r;
+}
+
+float computeSSAO(ivec2 px, vec3 pos, vec3 N) {
+    vec3 up = (abs(N.y) < 0.999) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 T  = normalize(cross(up, N));
+    vec3 B  = cross(N, T);
+    float noise = fract(sin(dot(vec2(px), vec2(127.1, 311.7))) * 43758.5453);
+
+    uint nSamples = clamp(ssaoSamples, 1u, 128u);
+    float occlusion = 0.0;
+
+    for (uint i = 0u; i < nSamples; i++) {
+        vec3 kd = ssaoKernelDir(i, nSamples, noise);
+        vec3 sWP = pos + (T * kd.x + B * kd.y + N * kd.z) * ssaoRadius;
+
+        vec4 sView = view_mat * vec4(sWP, 1.0);
+        if (sView.z <= 0.001) continue;
+
+        float sU = sView.x / (sView.z * tan_fovx) * 0.5 + 0.5;
+        float sV = sView.y / (sView.z * tan_fovy) * 0.5 + 0.5;
+        ivec2 sPx = ivec2(int(sU * float(bakeWidth)), int(sV * float(bakeHeight)));
+        if (sPx.x < 0 || sPx.x >= int(bakeWidth) || sPx.y < 0 || sPx.y >= int(bakeHeight)) continue;
+
+        float sceneZ = filteredDepth(sPx);
+        if (sceneZ < 0.0) continue;
+
+        float rangeCheck = smoothstep(0.0, 1.0, ssaoRadius / max(abs(sView.z - sceneZ), 0.001));
+        occlusion += ((sceneZ + ssaoBias) < sView.z ? 1.0 : 0.0) * rangeCheck;
+    }
+
+    return clamp(occlusion / float(nSamples) * ssaoStrength, 0.0, 1.0);
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(bakeWidth) || px.y >= int(bakeHeight)) return;
+
+    vec4 depthData = imageLoad(depth_accum, px);
+    float coverage = depthData.g;
+    if (coverage < MIN_WEIGHT) return;
+
+    uint gid = imageLoad(gaussian_id_image, px).r;
+    if (gid == 0xFFFFFFFFu || gid >= numGaussians) return;
+    if (!stableBakeDepth(px)) return;
+
+    mat4 viewInv = inverse(view_mat);
+    vec3 worldPos;
+    if (!sampleWorldPos(px, viewInv, worldPos)) return;
+
+    vec3 worldNormal;
+    if (normalEstMode == 3u)
+        worldNormal = analyticNormalWorld(px);
+    else if (normalEstMode == 2u)
+        worldNormal = radeNormal(px, viewInv);
+    else if (normalEstMode == 1u)
+        worldNormal = planeFitNormal(px, viewInv);
+    else
+        worldNormal = crossNormal(px, viewInv);
+
+    if (dot(worldNormal, worldNormal) < 0.25) return;
+    worldNormal = normalize(worldNormal);
+
+    vec3 viewDir = normalize(camera_position.xyz - worldPos);
+    if (dot(worldNormal, viewDir) < 0.0) worldNormal = -worldNormal;
+
+    float weight = clamp(coverage, 0.0, 1.0) * max(dot(worldNormal, viewDir), 0.0);
+    if (weight <= 1e-5) return;
+
+    float ssao = computeSSAO(px, worldPos, worldNormal);
+    float scale = max(fixedPointScale, 1.0);
+    uint sumAdd = uint(clamp(ssao * weight, 0.0, 1.0) * scale + 0.5);
+    uint weightAdd = uint(clamp(weight, 0.0, 1.0) * scale + 0.5);
+    if (weightAdd == 0u) return;
+
+    atomicAdd(aoSum[gid], sumAdd);
+    atomicAdd(aoWeight[gid], weightAdd);
+}

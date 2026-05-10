@@ -1,0 +1,62 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// One thread per Gaussian. Each Gaussian splatts its opacity contribution into
+// nearby voxels via fixed-point atomic add (1 unit = 1/1000 opacity).
+// Result is a camera-independent 3D opacity density field.
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer Vertices { Vertex vertices[]; };
+
+layout(std140, set = 1, binding = 0) uniform VoxelizeParams {
+    vec4  aabbMin;
+    vec4  aabbMax;
+    uint  numGaussians;
+    uint  gridN;
+    float _pad0, _pad1;
+};
+
+// Fixed-point uint grid; divide by 1000 after download to get float density.
+layout(std430, set = 2, binding = 0) coherent buffer VoxelGridUint { uint voxels[]; };
+
+void main() {
+    uint g = gl_GlobalInvocationID.x;
+    if (g >= numGaussians) return;
+
+    vec3  gpos    = vertices[g].position.xyz;
+    float sx      = vertices[g].scale_opacity.x;
+    float sy      = vertices[g].scale_opacity.y;
+    float sz      = vertices[g].scale_opacity.z;
+    float opacity = vertices[g].scale_opacity.w;
+    float avgScale = (sx + sy + sz) / 3.0;
+    float sigma2   = max(avgScale * avgScale, 1e-6);
+
+    vec3  cellSize = (aabbMax.xyz - aabbMin.xyz) / float(gridN);
+    // Cap radius to 4 voxels so large Gaussians don't iterate thousands of voxels.
+    float maxRadius = length(cellSize) * 4.0;
+    float radius    = min(avgScale * 2.5, maxRadius);
+
+    vec3 cellSizeInv = vec3(1.0) / max(cellSize, vec3(1e-6));
+    vec3 gMin = (gpos - vec3(radius) - aabbMin.xyz) * cellSizeInv;
+    vec3 gMax = (gpos + vec3(radius) - aabbMin.xyz) * cellSizeInv;
+
+    ivec3 vMin = clamp(ivec3(floor(gMin)), ivec3(0), ivec3(int(gridN) - 1));
+    ivec3 vMax = clamp(ivec3(ceil(gMax)),  ivec3(0), ivec3(int(gridN) - 1));
+
+    int N = int(gridN);
+    for (int iz = vMin.z; iz <= vMax.z; iz++) {
+        for (int iy = vMin.y; iy <= vMax.y; iy++) {
+            for (int ix = vMin.x; ix <= vMax.x; ix++) {
+                vec3  vCenter = aabbMin.xyz + (vec3(ix, iy, iz) + 0.5) * cellSize;
+                vec3  d       = gpos - vCenter;
+                float d2      = dot(d, d);
+                float contrib = opacity * exp(-0.5 * d2 / sigma2);
+                if (contrib < 1e-4) continue;
+                uint idx = uint(iz * N * N + iy * N + ix);
+                atomicAdd(voxels[idx], uint(contrib * 1000.0));
+            }
+        }
+    }
+}

@@ -70,6 +70,19 @@ public:
         uint32_t shadowUpdateMode;       // 0=shadow map, 2=baked per-Gaussian visibility
     };
 
+    // Extends NormalsPushConstants with AO debug flag for lit.comp only.
+    struct LitPushConstants {
+        uint32_t normalEstMode;
+        uint32_t depthFilterMode;
+        float    depthFilterSharpness;
+        float    depthFilterEpsilon;
+        uint32_t isoDepthMode;
+        uint32_t showLabels;
+        uint32_t shadowsEnabled;
+        uint32_t shadowUpdateMode;
+        uint32_t aoDebugMode;            // 0=normal lit, 1=show AO grayscale
+    };
+
     struct ShadowRenderPushConstants {
         uint32_t shadowDepthMode;    // 0=weighted mean, 1=RaDe-GS per-pixel, 2=iso-opacity
         float    shadowIsoThreshold; // transmittance threshold for iso mode (e.g. 0.7)
@@ -93,6 +106,59 @@ public:
         float    depthVizNear;
         float    depthVizFar;
         uint32_t isoDepthMode;
+    };
+
+    struct alignas(16) AOUniformBuffer {
+        glm::vec4 aoAabbMin;          // model-space AABB min (w unused)
+        glm::vec4 aoAabbMax;          // model-space AABB max (w unused)
+        glm::vec4 aoCameraPos;        // model-space camera at bake time (w unused)
+        uint32_t  gridRes;
+        float     aoStrength;
+        uint32_t  aoEnabled;
+        float     aoConcentration;
+        // SSAO
+        uint32_t  ssaoEnabled;
+        uint32_t  ssaoSamples;
+        float     ssaoRadius;
+        float     ssaoBias;
+        float     ssaoStrength;
+        float     _ssaoPad0, _ssaoPad1, _ssaoPad2;
+    };
+
+    struct VoxelizeParamsUBO {
+        glm::vec4 aabbMin;
+        glm::vec4 aabbMax;
+        uint32_t  numGaussians;
+        uint32_t  gridN;
+        float     _pad0, _pad1;
+    };
+
+    struct BakeFromVoxelsParamsUBO {
+        glm::vec4 aabbMin;
+        glm::vec4 aabbMax;
+        glm::vec4 cameraPos;
+        uint32_t  gridRes;
+        uint32_t  voxelN;
+        float     distThreshold;
+        float     probeConcentration;
+        uint32_t  numSteps;
+        float     sharpness;
+        float     densityThreshold;
+        float     _pad;
+    };
+
+    struct AOBakeParamsUBO {
+        glm::vec4 aabbMin;            // model-space AABB min (w unused)
+        glm::vec4 aabbMax;            // model-space AABB max (w unused)
+        glm::vec4 cameraPos;          // model-space camera position (w unused)
+        uint32_t  numGaussians;
+        uint32_t  gridRes;
+        float     distThreshold;
+        float     probeConcentration;
+        uint32_t  gaussianStride;
+        float     sharpness;
+        float     densityThreshold;   // isotropic opacity sum for inside-geometry detection
+        float     _pad;               // align to 80 bytes (std140 boundary)
     };
 
     struct alignas(16) LitUniformBuffer {
@@ -259,6 +325,35 @@ private:
     std::shared_ptr<Buffer> matLabCameraBuffer;   // UniformBuffer layout, for material_test.comp
     std::shared_ptr<Buffer> matLabLitBuffer;      // LitUniformBuffer layout, for material_test.comp
 
+    // AO volume buffers and pipeline
+    std::shared_ptr<Buffer>          aoVolumeBuffer;
+    std::shared_ptr<Buffer>          aoProbeValidityBuffer;
+    std::shared_ptr<Buffer>          aoBakeParamsBuffer;
+    std::shared_ptr<Buffer>          aoRuntimeParamsBuffer;
+    std::shared_ptr<ComputePipeline> bakeAOVolumesPipeline;
+    bool     aoBaked          = false;
+    uint32_t lastBakedGridRes = 0;
+
+    // Gaussian voxelization + voxel-based AO bake
+    static constexpr uint32_t MAX_VOXEL_N = 128;
+    std::shared_ptr<Buffer>          voxelGridUintBuffer;      // uint, N³ — atomic accumulation
+    std::shared_ptr<Buffer>          voxelGridFloatBuffer;     // float, N³ — bake input
+    std::shared_ptr<Buffer>          voxelizeParamsBuffer;
+    std::shared_ptr<Buffer>          bakeFromVoxelsParamsBuffer;
+    std::shared_ptr<ComputePipeline> voxelizePipeline;
+    std::shared_ptr<ComputePipeline> bakeFromVoxelsPipeline;
+    bool     sceneVoxelized  = false;
+    uint32_t lastVoxelizedN  = 0;
+
+    // Probe SH atlas: one tile per probe, SH-evaluated grayscale AO per pixel.
+    static constexpr int PROBE_TILE_SZ    = 32;   // pixels per probe tile
+    static constexpr int PROBE_ATLAS_TILES = 64;  // tiles per row/col (max 64²=4096 probes)
+    static constexpr int PROBE_ATLAS_SZ   = PROBE_TILE_SZ * PROBE_ATLAS_TILES; // 2048 px
+    std::shared_ptr<Image> probeAtlasImage;
+    vk::UniqueSampler      probeAtlasSampler;
+    VmaAllocation          probeAtlasAlloc = VK_NULL_HANDLE;
+    void*                  probeAtlasTexId = nullptr; // ImTextureID
+
     std::shared_ptr<DescriptorSet> inputSet;
 
     std::atomic<bool> running = true;
@@ -366,6 +461,15 @@ private:
     void createShadowPipelines();
 
     void createBakeVisibilityPipeline();
+
+    void createAOVolumesPipeline();
+    void createVoxelizePipeline();
+    void runVoxelize();
+    void runAOBake();
+    void dilateAOProbes(std::vector<float>& coeffs, const std::vector<float>& validity, uint32_t gRes);
+    void updateAOUniforms();
+    void createProbeAtlas();
+    void updateProbeAtlas(const float* coeffs, uint32_t numProbes);
 
     void updateLitUniforms();
 

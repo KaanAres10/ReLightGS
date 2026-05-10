@@ -69,10 +69,34 @@ layout(push_constant) uniform Constants {
     uint  showLabels;           // 1=color by semantic class ID instead of lighting
     uint  shadowsEnabled;       // 0=skip shadow sampling (fully lit)
     uint  shadowUpdateMode;     // 0=shadow map, 2=baked per-Gaussian visibility
+    uint  aoDebugMode;          // 0=normal, 1=AO grayscale overlay
 };
 
 // set 10 – per-Gaussian baked visibility (1.0=lit, 0.0=shadowed)
 layout(std430, set = 10, binding = 0) readonly buffer GaussianVisibility { float visibility[]; };
+
+// set 11 – AO SH volume: [gridRes^3 * 9] float coefficients, model-space probe grid
+layout(std430, set = 11, binding = 0) readonly buffer AOVolumes { float aoCoeffs[]; };
+
+// set 12 – AO runtime parameters (probe AO + SSAO)
+layout(std140, set = 12, binding = 0) uniform AOParams {
+    vec4  aoAabbMin;       // model-space AABB min (w unused)
+    vec4  aoAabbMax;       // model-space AABB max (w unused)
+    vec4  aoCameraPos;     // model-space camera position at bake time (w unused)
+    uint  aoGridRes;
+    float aoStrength;
+    uint  aoEnabled;
+    float aoConcentration;
+    // SSAO
+    uint  ssaoEnabled;
+    uint  ssaoSamples;
+    float ssaoRadius;
+    float ssaoBias;
+    float ssaoStrength;
+    float _ssaoPad0;
+    float _ssaoPad1;
+    float _ssaoPad2;
+};
 
 layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
 
@@ -390,6 +414,182 @@ float sampleShadow(vec3 worldPos, vec3 worldNormal, vec3 lightDir) {
     return shadow / 9.0;
 }
 
+// ── AO probe sampling (GS-IR masked-trilinear SH recovery) ───────────────────
+
+float evalSH16(uint base, vec3 d) {
+    float x2 = d.x * d.x;
+    float y2 = d.y * d.y;
+    float z2 = d.z * d.z;
+    return aoCoeffs[base +  0u] * SH_C0
+         + aoCoeffs[base +  1u] * SH_C1 * d.y
+         + aoCoeffs[base +  2u] * SH_C1 * d.z
+         + aoCoeffs[base +  3u] * SH_C1 * d.x
+         + aoCoeffs[base +  4u] * SH_C2[0] * d.x * d.y
+         + aoCoeffs[base +  5u] * SH_C2[1] * d.y * d.z
+         + aoCoeffs[base +  6u] * SH_C2[2] * (2.0*z2 - x2 - y2)
+         + aoCoeffs[base +  7u] * SH_C2[3] * d.x * d.z
+         + aoCoeffs[base +  8u] * SH_C2[4] * (x2 - y2)
+         + aoCoeffs[base +  9u] * SH_C3[0] * d.y * (3.0*x2 - y2)
+         + aoCoeffs[base + 10u] * SH_C3[1] * d.x * d.y * d.z
+         + aoCoeffs[base + 11u] * SH_C3[2] * d.y * (4.0*z2 - x2 - y2)
+         + aoCoeffs[base + 12u] * SH_C3[3] * d.z * (2.0*z2 - 3.0*x2 - 3.0*y2)
+         + aoCoeffs[base + 13u] * SH_C3[4] * d.x * (4.0*z2 - x2 - y2)
+         + aoCoeffs[base + 14u] * SH_C3[5] * (x2 - y2) * d.z
+         + aoCoeffs[base + 15u] * SH_C3[6] * d.x * (x2 - 3.0*y2);
+}
+
+// Maps a grid index [0, N-1] to normalized axis coordinate in [-1, 1].
+// k=0 → linear; k>0 → exponential (denser near center).
+float expAxisFwd(int idx, int N, float k) {
+    float u = 2.0 * float(idx) / float(N - 1) - 1.0;
+    if (abs(k) < 1e-4) return u;
+    float expKm1 = exp(k) - 1.0;
+    return sign(u) * (exp(abs(u) * k) - 1.0) / expKm1;
+}
+
+// Computes the model-space position of a probe corner using asymmetric camera-centered grid.
+vec3 cornerProbePos(ivec3 cv, int N, vec3 cam, vec3 aMin, vec3 aMax, float k) {
+    float u_x = expAxisFwd(cv.x, N, k);
+    float u_y = expAxisFwd(cv.y, N, k);
+    float u_z = expAxisFwd(cv.z, N, k);
+    return vec3(
+        cam.x + u_x * (u_x < 0.0 ? (cam.x - aMin.x) : (aMax.x - cam.x)),
+        cam.y + u_y * (u_y < 0.0 ? (cam.y - aMin.y) : (aMax.y - cam.y)),
+        cam.z + u_z * (u_z < 0.0 ? (cam.z - aMin.z) : (aMax.z - cam.z))
+    );
+}
+
+// Core probe lookup — does not check aoEnabled, always runs if gridRes >= 2.
+float sampleAOCore(vec3 pos, vec3 N) {
+    if (aoGridRes < 2u) return 0.0;
+
+    vec3  cam  = aoCameraPos.xyz;
+    vec3  aMin = aoAabbMin.xyz;
+    vec3  aMax = aoAabbMax.xyz;
+    float k    = aoConcentration;
+
+    // Asymmetric inverse: map pos → u ∈ [-1,1] relative to camera within AABB.
+    vec3 lExt = max(cam - aMin, vec3(1e-6));
+    vec3 rExt = max(aMax - cam, vec3(1e-6));
+    vec3 delta = pos - cam;
+    vec3 ext   = vec3(delta.x < 0.0 ? lExt.x : rExt.x,
+                      delta.y < 0.0 ? lExt.y : rExt.y,
+                      delta.z < 0.0 ? lExt.z : rExt.z);
+    vec3 u = clamp(delta / ext, vec3(-1.0), vec3(1.0));
+
+    // Inverse expAxis: uniform t ∈ [-1,1] from warped u.
+    vec3 t;
+    if (abs(k) < 1e-4) {
+        t = u;
+    } else {
+        float expKm1 = exp(k) - 1.0;
+        t = sign(u) * log(1.0 + abs(u) * expKm1) / k;
+    }
+
+    vec3 nxyz = (t + 1.0) * 0.5 * float(aoGridRes - 1u);
+    nxyz      = clamp(nxyz, vec3(0.0), vec3(float(aoGridRes - 1u)));
+
+    ivec3 c0 = ivec3(floor(nxyz));
+    c0        = clamp(c0, ivec3(0), ivec3(int(aoGridRes) - 2));
+    vec3  f   = nxyz - vec3(c0);
+
+    int gRes = int(aoGridRes);
+
+    // Trilinear weights and corner probe positions.
+    float triW[8];
+    ivec3 corners[8];
+    triW[0] = (1.0-f.x)*(1.0-f.y)*(1.0-f.z); corners[0] = c0 + ivec3(0,0,0);
+    triW[1] = (    f.x)*(1.0-f.y)*(1.0-f.z); corners[1] = c0 + ivec3(1,0,0);
+    triW[2] = (1.0-f.x)*(    f.y)*(1.0-f.z); corners[2] = c0 + ivec3(0,1,0);
+    triW[3] = (    f.x)*(    f.y)*(1.0-f.z); corners[3] = c0 + ivec3(1,1,0);
+    triW[4] = (1.0-f.x)*(1.0-f.y)*(    f.z); corners[4] = c0 + ivec3(0,0,1);
+    triW[5] = (    f.x)*(1.0-f.y)*(    f.z); corners[5] = c0 + ivec3(1,0,1);
+    triW[6] = (1.0-f.x)*(    f.y)*(    f.z); corners[6] = c0 + ivec3(0,1,1);
+    triW[7] = (    f.x)*(    f.y)*(    f.z); corners[7] = c0 + ivec3(1,1,1);
+
+    // Cosine-weighted masked trilinear: probes on the normal hemisphere contribute
+    // proportionally to how directly they face the surface. This replaces the binary
+    // 0/1 mask with max(cos,0), which eliminates speckles from per-pixel normal noise.
+    float aoSum   = 0.0;
+    float wSum    = 0.0;
+    float aoSumFB = 0.0;
+
+    for (int i = 0; i < 8; i++) {
+        ivec3 cv     = corners[i];
+        vec3  pProbe = cornerProbePos(cv, gRes, cam, aMin, aMax, k);
+        float mask   = max(dot(normalize(pProbe - pos), N), 0.0);
+
+        uint base = uint(cv.z * gRes * gRes + cv.y * gRes + cv.x) * 16u;
+        float ev  = clamp(evalSH16(base, N), 0.0, 1.0);
+
+        aoSumFB += triW[i] * ev;
+        aoSum   += triW[i] * mask * ev;
+        wSum    += triW[i] * mask;
+    }
+
+    float ao = (wSum > 1e-5) ? (aoSum / wSum) : aoSumFB;
+    return clamp(ao * aoStrength, 0.0, 1.0);
+}
+
+// Respects aoEnabled; returns 0 when AO is disabled.
+float sampleAO(vec3 pos, vec3 N) {
+    if (aoEnabled == 0u) return 0.0;
+    return sampleAOCore(pos, N);
+}
+
+// ── Screen-Space Ambient Occlusion ───────────────────────────────────────────
+
+// Fibonacci hemisphere sample on unit hemisphere oriented to +Z, biased shorter
+// near i=0 (close to surface) for better contact shadow sensitivity.
+vec3 ssaoKernelDir(uint i, uint N, float noise) {
+    const float PHI = 1.6180339887498948;
+    float phi      = 2.0 * PI * fract(float(i) * PHI + noise);
+    float cosTheta = 1.0 - (float(i) + 0.5) / float(N);
+    float sinTheta = sqrt(max(1.0 - cosTheta * cosTheta, 0.0));
+    float scale    = float(i) / float(max(N, 1u) - 1u);
+    float r        = mix(0.05, 1.0, scale * scale);
+    return vec3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta) * r;
+}
+
+float computeSSAO(ivec2 px, vec3 pos, vec3 N) {
+    if (ssaoEnabled == 0u) return 0.0;
+
+    // TBN basis to orient kernel hemisphere to the surface normal
+    vec3 up = (abs(N.y) < 0.999) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 T  = normalize(cross(up, N));
+    vec3 B  = cross(N, T);
+
+    // Per-pixel noise prevents structured banding without a noise texture
+    float noise = fract(sin(dot(vec2(px), vec2(127.1, 311.7))) * 43758.5453);
+
+    uint  nSamples  = clamp(ssaoSamples, 1u, 32u);
+    float occlusion = 0.0;
+
+    for (uint i = 0u; i < nSamples; i++) {
+        vec3 kd   = ssaoKernelDir(i, nSamples, noise);
+        vec3 sWP  = pos + (T * kd.x + B * kd.y + N * kd.z) * ssaoRadius;
+
+        // Project sample point into view space (view_mat = model→view in this shader)
+        vec4 sView = view_mat * vec4(sWP, 1.0);
+        if (sView.z <= 0.001) continue;
+
+        // UV from view position using the stored field-of-view tangents
+        float sU  = sView.x / (sView.z * tan_fovx) * 0.5 + 0.5;
+        float sVc = sView.y / (sView.z * tan_fovy) * 0.5 + 0.5;
+        ivec2 sPx = ivec2(int(sU * float(width)), int(sVc * float(height)));
+        if (sPx.x < 0 || sPx.x >= int(width) || sPx.y < 0 || sPx.y >= int(height)) continue;
+
+        float sceneZ = filteredDepth(sPx);
+        if (sceneZ < 0.0) continue;
+
+        // Range check: ignore samples occluded by surfaces far outside the hemisphere radius
+        float rangeCheck = smoothstep(0.0, 1.0, ssaoRadius / max(abs(sView.z - sceneZ), 0.001));
+        occlusion += ((sceneZ + ssaoBias) < sView.z ? 1.0 : 0.0) * rangeCheck;
+    }
+
+    return clamp(occlusion / float(nSamples) * ssaoStrength, 0.0, 1.0);
+}
+
 // ── main ──────────────────────────────────────────────────────────────────────
 
 void main() {
@@ -471,11 +671,33 @@ void main() {
     // In baked mode the shadow map is frozen; the lit pass reads from the frozen image.
     float shadowFactor = sampleShadow(worldPos, worldNormal, lightDir);
 
+    // AO debug: mode 1 = probe AO, mode 2 = SSAO, mode 3 = combined. White = no occlusion.
+    if (aoDebugMode != 0u) {
+        float dbgAO;
+        if (aoDebugMode == 2u)
+            dbgAO = computeSSAO(px, worldPos, worldNormal);
+        else if (aoDebugMode == 3u) {
+            float p = sampleAOCore(worldPos, worldNormal);
+            float s = computeSSAO(px, worldPos, worldNormal);
+            dbgAO = 1.0 - (1.0 - p) * (1.0 - s);
+        } else {
+            dbgAO = sampleAOCore(worldPos, worldNormal);
+        }
+        imageStore(output_image, px, vec4(1.0 - dbgAO, 1.0 - dbgAO, 1.0 - dbgAO, 1.0));
+        return;
+    }
+
     vec3 brdfResult = cookTorranceBRDF(albedo, pixDiffuse, pixSpecular,
                                         pixRoughness, pixMetallic,
                                         worldNormal, viewDir, lightDir);
     vec3 radiance = brdfResult * lColor * intensity * attenuation * shadowFactor;
-    vec3 ambient  = albedo * ambColor * ambStr * pixDiffuse * (1.0 - pixMetallic);
+
+    // Probe AO (baked, large-scale) and SSAO (screen-space, contact/fine) are independent
+    // occlusion sources — combine as transmittance product: T_combined = (1-p)*(1-s)
+    float probeAO = sampleAO(worldPos, worldNormal);
+    float ssaoVal = computeSSAO(px, worldPos, worldNormal);
+    float ao      = 1.0 - (1.0 - probeAO) * (1.0 - ssaoVal);
+    vec3 ambient  = albedo * ambColor * ambStr * pixDiffuse * (1.0 - pixMetallic) * (1.0 - ao);
     vec3 lit = clamp(ambient + radiance, 0.0, 1.0);
     imageStore(output_image, px, vec4(lit, 1.0));
 }

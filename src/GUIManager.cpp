@@ -195,29 +195,121 @@ static void drawWorldAxes(ImDrawList *drawList, const float *view, const float *
 
 void GUIManager::buildSceneGridAndAxes()
 {
-    if (!sceneLoaded || !gridEnabled)
-    {
+    if (!sceneLoaded)
         return;
-    }
 
     const ImGuiIO &io = ImGui::GetIO();
     const float gizmoW = viewportWidth(io.DisplaySize.x);
-
-    ImGuizmo::SetOrthographic(false);
-    ImGuizmo::SetRect(0.0f, 0.0f, gizmoW, io.DisplaySize.y);
+    const float dispW  = io.DisplaySize.x;
+    const float dispH  = io.DisplaySize.y;
 
     ImDrawList *bgList = ImGui::GetBackgroundDrawList();
-    bgList->PushClipRect(ImVec2(0.0f, 0.0f), ImVec2(gizmoW, io.DisplaySize.y), true);
 
-    ImGuizmo::SetDrawlist(bgList);
-    static const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-    ImGuizmo::DrawGrid(gizmoView, gizmoProj, identity, gridSize);
-    if (!captureFramePending && !captureFrameInProgress)
+    // Grid and axes — only when gridEnabled, clipped to viewport.
+    if (gridEnabled)
     {
-        drawWorldAxes(bgList, gizmoView, gizmoProj, gridSize, gizmoW, io.DisplaySize.y);
+        ImGuizmo::SetOrthographic(false);
+        ImGuizmo::SetRect(0.0f, 0.0f, gizmoW, dispH);
+
+        bgList->PushClipRect(ImVec2(0.0f, 0.0f), ImVec2(gizmoW, dispH), true);
+
+        ImGuizmo::SetDrawlist(bgList);
+        static const float identity[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+        ImGuizmo::DrawGrid(gizmoView, gizmoProj, identity, gridSize);
+        if (!captureFramePending && !captureFrameInProgress)
+            drawWorldAxes(bgList, gizmoView, gizmoProj, gridSize, gizmoW, dispH);
+
+        bgList->PopClipRect();
     }
 
-    bgList->PopClipRect();
+    // AO probe grid overlay — uses background draw list so it renders before Gaussians.
+    if (aoProbeViz && aoBaked && aoBakedGridResActual >= 2)
+    {
+        // Probe positions are model-space; include sceneMatrix so VP projects them correctly.
+        const glm::mat4 M  = glm::make_mat4(sceneMatrix);
+        const glm::mat4 V  = glm::make_mat4(gizmoView);
+        const glm::mat4 P  = glm::make_mat4(gizmoProj);
+        const glm::mat4 VP = P * V * M;
+
+        glm::vec3 cam(aoBakedCameraPos[0], aoBakedCameraPos[1], aoBakedCameraPos[2]);
+        glm::vec3 aMin(aoBakedAabbMin[0], aoBakedAabbMin[1], aoBakedAabbMin[2]);
+        glm::vec3 aMax(aoBakedAabbMax[0], aoBakedAabbMax[1], aoBakedAabbMax[2]);
+        float kc = aoBakedConcentration;
+        int gRes = aoBakedGridResActual;
+
+        auto expAxis = [](int idx, int N, float k) -> float {
+            float u = 2.0f * float(idx) / float(N - 1) - 1.0f;
+            if (std::abs(k) < 1e-4f) return u;
+            float expKm1 = std::exp(k) - 1.0f;
+            return std::copysign((std::exp(std::abs(u) * k) - 1.0f) / expKm1, u);
+        };
+
+        auto probeAxisPos = [&](int idx, int N, float camAxis, float amin, float amax) -> float {
+            float u = expAxis(idx, N, kc);
+            float ext = (u < 0.0f) ? (camAxis - amin) : (amax - camAxis);
+            return camAxis + u * ext;
+        };
+
+        // Clip rect covers the full window so probes near the viewport edge don't get
+        // culled by the panel boundary. x-axis is mapped to gizmoW because the projection
+        // matrix was built for the render extent (gizmoW × dispH), not the full display.
+        ImDrawList *fgList = ImGui::GetForegroundDrawList();
+        fgList->PushClipRect(ImVec2(0.0f, 0.0f), ImVec2(gizmoW, dispH), true);
+
+        // Collect visible probes, sort back-to-front so nearer spheres paint on top.
+        struct ProbeSorted { float clipW; float sx, sy, dotR; int probeIdx; };
+        std::vector<ProbeSorted> sorted;
+        sorted.reserve(gRes * gRes * gRes);
+
+        for (int iz = 0; iz < gRes; iz++) {
+            for (int iy = 0; iy < gRes; iy++) {
+                for (int ix = 0; ix < gRes; ix++) {
+                    glm::vec3 pos(
+                        probeAxisPos(ix, gRes, cam.x, aMin.x, aMax.x),
+                        probeAxisPos(iy, gRes, cam.y, aMin.y, aMax.y),
+                        probeAxisPos(iz, gRes, cam.z, aMin.z, aMax.z));
+                    glm::vec4 clip = VP * glm::vec4(pos, 1.0f);
+                    if (clip.w <= 0.001f) continue;
+
+                    float inv  = 1.0f / clip.w;
+                    float sx   = (clip.x * inv * 0.5f + 0.5f) * gizmoW;
+                    float sy   = (0.5f - clip.y * inv * 0.5f) * dispH;
+                    float dotR = std::clamp(aoProbeVizRadius / clip.w * gizmoW, 4.0f, 80.0f);
+
+                    if (sx < -dotR || sx > gizmoW + dotR) continue;
+                    if (sy < -dotR || sy > dispH + dotR) continue;
+
+                    int probeIdx = iz * gRes * gRes + iy * gRes + ix;
+                    sorted.push_back({clip.w, sx, sy, dotR, probeIdx});
+                }
+            }
+        }
+
+        std::sort(sorted.begin(), sorted.end(),
+                  [](const ProbeSorted& a, const ProbeSorted& b){ return a.clipW > b.clipW; });
+
+        // Atlas layout: PROBE_ATLAS_TILES tiles per row, each PROBE_TILE_SZ px.
+        constexpr int ATLAS_TILES = 64;
+        constexpr int TILE_SZ     = 32;
+        constexpr float INV_ATLAS = 1.0f / (float)(ATLAS_TILES * TILE_SZ); // = 1/2048
+
+        for (const auto& p : sorted) {
+            if (!probeAtlasTexId) continue;
+            int tileCol = p.probeIdx % ATLAS_TILES;
+            int tileRow = p.probeIdx / ATLAS_TILES;
+            float u0 = tileCol * TILE_SZ * INV_ATLAS;
+            float v0 = tileRow * TILE_SZ * INV_ATLAS;
+            float u1 = u0 + TILE_SZ * INV_ATLAS;
+            float v1 = v0 + TILE_SZ * INV_ATLAS;
+            fgList->AddImage((ImTextureID)probeAtlasTexId,
+                             ImVec2(p.sx - p.dotR, p.sy - p.dotR),
+                             ImVec2(p.sx + p.dotR, p.sy + p.dotR),
+                             ImVec2(u0, v0), ImVec2(u1, v1),
+                             IM_COL32(255, 255, 255, 235));
+        }
+
+        fgList->PopClipRect();
+    }
 }
 
 static void drawWorldAxes(ImDrawList *drawList, const float *view, const float *proj,
@@ -1721,7 +1813,160 @@ void GUIManager::buildGui()
                     }
                 } // if (shadowsEnabled)
                 ImGui::Spacing();
+
+                // ── Ambient Occlusion ─────────────────────────────────────────
+                ImGui::Separator();
+                ImGui::Spacing();
+                ImGui::TextUnformatted("Ambient Occlusion");
+                ImGui::Spacing();
+
+                ImGui::BeginDisabled(!aoBaked);
+                ImGui::Checkbox("Enable AO", &aoEnabled);
+                ImGui::EndDisabled();
+
+                ImGui::Spacing();
+                ImGui::Text("Strength");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##aoStr", &aoStrength, 0.0f, 2.0f, "%.2f");
+
+                ImGui::Spacing();
+                ImGui::Text("Grid Resolution (N\xc3\x97N\xc3\x97N probes)");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderInt("##aoGrid", &aoGridRes, 4, 16);
+
+                ImGui::Spacing();
+                ImGui::Text("Distance Threshold");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##aoDist", &aoDistThreshold, 0.001f, 20.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
+
+                ImGui::Spacing();
+                ImGui::Text("Concentration");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Exponential density: 0=uniform spacing, higher=more probes\nnear the camera focus and fewer at the edges.");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##aoConc", &aoProbeConcentration, 0.0f, 6.0f, "%.2f");
+
+                ImGui::Spacing();
+                ImGui::Text("Sharpness");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Steepens the occlusion curve (tau multiplier).\n1=soft, >1=sharper shadow edges. Requires re-bake.");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##aoSharp", &aoSharpness, 0.5f, 10.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+
+                ImGui::Separator();
+                ImGui::Spacing();
+                ImGui::TextUnformatted("Voxel Grid (fast bake source)");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Pre-computes a 3D opacity grid from all Gaussians.\nBake AO will use this instead of iterating Gaussians\n— ~100x faster and camera-independent.");
+
+                ImGui::Spacing();
+                ImGui::Text("Voxel Resolution (N\xc3\x97N\xc3\x97N)");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderInt("##voxelN", &aoVoxelN, 16, 128);
+
+                ImGui::Spacing();
+                ImGui::Text("Ray March Steps");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderInt("##voxelSteps", &aoVoxelSteps, 8, 128);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Steps per probe direction through the voxel grid.\nMore steps = smoother AO, slightly slower bake.");
+
+                ImGui::Spacing();
+                if (ImGui::Button("Voxelize Scene", ImVec2(-1.0f, 0.0f)))
+                    aoVoxelizePending = true;
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Builds the 3D voxel grid from Gaussian geometry.\nDo this once before clicking Bake AO.");
+
+                ImGui::Spacing();
+                {
+                    ImGui::PushStyleColor(ImGuiCol_Text, aoVoxelized
+                        ? ImVec4(0.40f, 0.80f, 0.40f, 1.0f)
+                        : ImVec4(0.55f, 0.55f, 0.55f, 1.0f));
+                    if (aoVoxelized)
+                        ImGui::Text("Voxelized (%d\xc2\xb3 = %d voxels)", aoVoxelizedN,
+                                    aoVoxelizedN * aoVoxelizedN * aoVoxelizedN);
+                    else
+                        ImGui::TextUnformatted("Not voxelized  (Bake AO will use Gaussian iteration)");
+                    ImGui::PopStyleColor();
+                }
+
+                ImGui::Separator();
+                ImGui::Spacing();
+                if (ImGui::Button("Bake AO", ImVec2(-1.0f, 0.0f)))
+                    aoBakePending = true;
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Bakes around the current camera orbit target.\nMove the camera to where you want probes, then bake.\nVoxelize first for fast bake.");
+
+                // Debug tools (visible when baked)
+                ImGui::Spacing();
+                ImGui::BeginDisabled(!aoBaked);
+                ImGui::Checkbox("Debug: AO Grayscale", &aoDebugViz);
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip("White=no occlusion, Black=fully occluded.\nShows raw AO value bypassing the Enable toggle.");
+                ImGui::Checkbox("Debug: Show Probes", &aoProbeViz);
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip("Draws the probe grid in 3D. Brightness reflects stored AO.");
+                if (aoProbeViz) {
+                    ImGui::SliderFloat("Probe Sphere Size", &aoProbeVizRadius, 0.01f, 0.3f, "%.3f");
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Reference world-space radius for perspective-correct sizing.");
+                }
+                ImGui::EndDisabled();
+
+                ImGui::Spacing();
+                ImGui::PushStyleColor(ImGuiCol_Text, aoBaked
+                    ? ImVec4(0.40f, 0.80f, 0.40f, 1.0f)
+                    : ImVec4(0.55f, 0.55f, 0.55f, 1.0f));
+                if (aoBaked)
+                    ImGui::Text("Baked (%d\xc2\xb3 = %d probes)", aoBakedGridResActual,
+                                aoBakedGridResActual * aoBakedGridResActual * aoBakedGridResActual);
+                else
+                    ImGui::TextUnformatted("Not baked");
+                ImGui::PopStyleColor();
+
+                ImGui::Spacing();
             }
+        }
+
+        if (ImGui::CollapsingHeader("Screen-Space AO (SSAO)")) {
+            ImGui::Spacing();
+
+            ImGui::Checkbox("Enable SSAO", &ssaoEnabled);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Screen-space ambient occlusion using the depth buffer.\nNo bake required. Works at runtime.");
+
+            ImGui::Spacing();
+            ImGui::Text("Samples");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderInt("##ssaoSamples", &ssaoSamples, 4, 32);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("More samples = less noise, more GPU cost. 8-16 is a good balance.");
+
+            ImGui::Spacing();
+            ImGui::Text("Radius");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##ssaoRadius", &ssaoRadius, 0.01f, 10.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("World-space hemisphere radius. Scale to match scene units.");
+
+            ImGui::Spacing();
+            ImGui::Text("Bias");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##ssaoBias", &ssaoBias, 0.0f, 0.5f, "%.4f");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Depth bias to prevent self-occlusion acne on flat surfaces.");
+
+            ImGui::Spacing();
+            ImGui::Text("Strength");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##ssaoStrength", &ssaoStrength, 0.0f, 3.0f, "%.2f");
+
+            ImGui::Spacing();
+            ImGui::Checkbox("Debug: SSAO Grayscale", &ssaoDebugViz);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("White=unoccluded, Black=fully occluded. Shows raw SSAO value.");
+
+            ImGui::Spacing();
         }
     }
 

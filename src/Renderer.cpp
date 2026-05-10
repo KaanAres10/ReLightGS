@@ -28,6 +28,7 @@
 
 #include "vulkan/Utils.h"
 #include "imgui.h"
+#include "imgui_impl_vulkan.h"
 #include "ImGuizmo.h"
 
 #include <spdlog/spdlog.h>
@@ -946,6 +947,8 @@ void Renderer::initialize()
         createDepthVisualizePipeline();
         createNormalsPipeline();
         createShadowPipelines();
+        createAOVolumesPipeline();
+        createVoxelizePipeline();
         createLitPipeline();
         createBakeVisibilityPipeline();
         createMaterialLabPipeline();
@@ -1264,6 +1267,19 @@ void Renderer::closeScene()
     smoothedGaussianLabelMaterials.clear();
     activeLabelMaterialSource = LabelMaterialSource::Default;
     shadowRefreshPending = false;
+    aoBaked                          = false;
+    lastBakedGridRes                 = 0;
+    guiManager.aoBaked               = false;
+    guiManager.aoEnabled             = false;
+    guiManager.aoDebugViz            = false;
+    guiManager.ssaoDebugViz          = false;
+    guiManager.ssaoEnabled           = false;
+    guiManager.aoVoxelized           = false;
+    guiManager.aoVoxelizedN          = 0;
+    sceneVoxelized                   = false;
+    lastVoxelizedN                   = 0;
+    guiManager.aoProbeViz            = false;
+    guiManager.aoBakedGridResActual  = 0;
     configuration.scene.clear();
 
     camera.position = glm::vec3(5.60f, 1.55f, 2.11f);
@@ -1469,6 +1485,8 @@ void Renderer::loadScene(const std::string &path)
     createDepthVisualizePipeline();
     createNormalsPipeline();
     createShadowPipelines();
+    createAOVolumesPipeline();
+    createVoxelizePipeline();
     createLitPipeline();
     createBakeVisibilityPipeline();
     createMaterialLabPipeline();
@@ -1676,6 +1694,7 @@ void Renderer::createGui()
     imguiManager = std::make_shared<ImguiManager>(context, swapchain, window);
     imguiManager->init();
     guiManager.init();
+    createProbeAtlas();
 }
 
 void Renderer::createPrefixSumPipeline()
@@ -2404,7 +2423,21 @@ void Renderer::createLitPipeline()
     litVisibilitySet->build();
     litPipeline->addDescriptorSet(10, litVisibilitySet);
 
-    litPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(NormalsPushConstants));
+    // set 11: AO SH volume SSBO
+    auto litAOVolumeSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    litAOVolumeSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                              vk::ShaderStageFlagBits::eCompute, aoVolumeBuffer);
+    litAOVolumeSet->build();
+    litPipeline->addDescriptorSet(11, litAOVolumeSet);
+
+    // set 12: AO runtime params UBO
+    auto litAOParamsSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    litAOParamsSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
+                                              vk::ShaderStageFlagBits::eCompute, aoRuntimeParamsBuffer);
+    litAOParamsSet->build();
+    litPipeline->addDescriptorSet(12, litAOParamsSet);
+
+    litPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(LitPushConstants));
     litPipeline->build();
 }
 
@@ -2682,6 +2715,553 @@ void Renderer::createBakeVisibilityPipeline()
     bakeVisibilityPipeline->build();
 }
 
+void Renderer::createAOVolumesPipeline()
+{
+    // Buffers sized for maximum possible grid resolution, allocated once to avoid
+    // descriptor invalidation when aoGridRes changes between bakes.
+    constexpr uint32_t MAX_AO_GRID_RES = 16;
+    const size_t maxProbes = (size_t)MAX_AO_GRID_RES * MAX_AO_GRID_RES * MAX_AO_GRID_RES;
+    const size_t maxCoeffs = maxProbes * 16;
+    aoVolumeBuffer = Buffer::storage(context, maxCoeffs * sizeof(float), false);
+    aoProbeValidityBuffer = Buffer::storage(context, maxProbes * sizeof(float), false);
+    {
+        auto cmd = context->beginOneTimeCommandBuffer();
+        cmd->fillBuffer(aoVolumeBuffer->buffer, 0, VK_WHOLE_SIZE, 0u);
+        cmd->fillBuffer(aoProbeValidityBuffer->buffer, 0, VK_WHOLE_SIZE, 0u);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+    }
+
+    aoBakeParamsBuffer    = Buffer::uniform(context, sizeof(AOBakeParamsUBO));
+    aoRuntimeParamsBuffer = Buffer::uniform(context, sizeof(AOUniformBuffer));
+
+    bakeAOVolumesPipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "bake_ao_volumes",
+                                          SPV_BAKE_AO_VOLUMES, SPV_BAKE_AO_VOLUMES_len));
+
+    // set 0: Gaussian vertex data (position + scale_opacity) — binding 0 only
+    auto bakeVertexSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    bakeVertexSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                              vk::ShaderStageFlagBits::eCompute, scene->vertexBuffer);
+    bakeVertexSet->build();
+    bakeAOVolumesPipeline->addDescriptorSet(0, bakeVertexSet);
+
+    // set 1: bake parameters UBO
+    auto bakePmsSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    bakePmsSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
+                                           vk::ShaderStageFlagBits::eCompute, aoBakeParamsBuffer);
+    bakePmsSet->build();
+    bakeAOVolumesPipeline->addDescriptorSet(1, bakePmsSet);
+
+    // set 2: output AO SH coefficients SSBO
+    auto bakeOutSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    bakeOutSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                           vk::ShaderStageFlagBits::eCompute, aoVolumeBuffer);
+    bakeOutSet->build();
+    bakeAOVolumesPipeline->addDescriptorSet(2, bakeOutSet);
+
+    // set 3: per-probe validity flags (isotropic density check, written by thread 0)
+    auto bakeValiditySet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    bakeValiditySet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                               vk::ShaderStageFlagBits::eCompute, aoProbeValidityBuffer);
+    bakeValiditySet->build();
+    bakeAOVolumesPipeline->addDescriptorSet(3, bakeValiditySet);
+
+    bakeAOVolumesPipeline->build();
+}
+
+void Renderer::createVoxelizePipeline()
+{
+    const size_t maxVoxels = (size_t)MAX_VOXEL_N * MAX_VOXEL_N * MAX_VOXEL_N;
+
+    voxelGridUintBuffer        = Buffer::storage(context, maxVoxels * sizeof(uint32_t), false);
+    voxelGridFloatBuffer       = Buffer::storage(context, maxVoxels * sizeof(float), false);
+    voxelizeParamsBuffer       = Buffer::uniform(context, sizeof(VoxelizeParamsUBO));
+    bakeFromVoxelsParamsBuffer = Buffer::uniform(context, sizeof(BakeFromVoxelsParamsUBO));
+
+    // ── voxelizePipeline: Gaussian → uint voxel grid ─────────────────────────
+    voxelizePipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "voxelize_gaussians",
+                                          SPV_VOXELIZE_GAUSSIANS, SPV_VOXELIZE_GAUSSIANS_len));
+
+    auto voxVertSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    voxVertSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                          vk::ShaderStageFlagBits::eCompute, scene->vertexBuffer);
+    voxVertSet->build();
+    voxelizePipeline->addDescriptorSet(0, voxVertSet);
+
+    auto voxParamsSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    voxParamsSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
+                                             vk::ShaderStageFlagBits::eCompute, voxelizeParamsBuffer);
+    voxParamsSet->build();
+    voxelizePipeline->addDescriptorSet(1, voxParamsSet);
+
+    auto voxGridSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    voxGridSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                           vk::ShaderStageFlagBits::eCompute, voxelGridUintBuffer);
+    voxGridSet->build();
+    voxelizePipeline->addDescriptorSet(2, voxGridSet);
+
+    voxelizePipeline->build();
+
+    // ── bakeFromVoxelsPipeline: voxel ray march → probe SH ───────────────────
+    bakeFromVoxelsPipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "bake_ao_from_voxels",
+                                          SPV_BAKE_AO_FROM_VOXELS, SPV_BAKE_AO_FROM_VOXELS_len));
+
+    auto bfvGridSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    bfvGridSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                           vk::ShaderStageFlagBits::eCompute, voxelGridFloatBuffer);
+    bfvGridSet->build();
+    bakeFromVoxelsPipeline->addDescriptorSet(0, bfvGridSet);
+
+    auto bfvParamsSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    bfvParamsSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
+                                             vk::ShaderStageFlagBits::eCompute, bakeFromVoxelsParamsBuffer);
+    bfvParamsSet->build();
+    bakeFromVoxelsPipeline->addDescriptorSet(1, bfvParamsSet);
+
+    auto bfvCoeffsSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    bfvCoeffsSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                             vk::ShaderStageFlagBits::eCompute, aoVolumeBuffer);
+    bfvCoeffsSet->build();
+    bakeFromVoxelsPipeline->addDescriptorSet(2, bfvCoeffsSet);
+
+    auto bfvValiditySet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    bfvValiditySet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                               vk::ShaderStageFlagBits::eCompute, aoProbeValidityBuffer);
+    bfvValiditySet->build();
+    bakeFromVoxelsPipeline->addDescriptorSet(3, bfvValiditySet);
+
+    bakeFromVoxelsPipeline->build();
+}
+
+void Renderer::runVoxelize()
+{
+    guiManager.aoVoxelizePending = false;
+
+    uint32_t voxelN = (uint32_t)std::clamp(guiManager.aoVoxelN, 16, (int)MAX_VOXEL_N);
+
+    glm::vec3 bMin = scene->getBoundsMin();
+    glm::vec3 bMax = scene->getBoundsMax();
+    float pad = 0.05f * glm::length(bMax - bMin);
+    bMin -= pad;  bMax += pad;
+
+    uint32_t numGaussians = (uint32_t)scene->getNumVertices();
+    uint32_t totalVoxels  = voxelN * voxelN * voxelN;
+
+    // Clear the uint accumulation buffer.
+    {
+        auto cmd = context->beginOneTimeCommandBuffer();
+        cmd->fillBuffer(voxelGridUintBuffer->buffer, 0, totalVoxels * sizeof(uint32_t), 0u);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+    }
+
+    // Upload voxelization parameters.
+    VoxelizeParamsUBO params{};
+    params.aabbMin      = glm::vec4(bMin, 0.0f);
+    params.aabbMax      = glm::vec4(bMax, 0.0f);
+    params.numGaussians = numGaussians;
+    params.gridN        = voxelN;
+    voxelizeParamsBuffer->upload(&params, sizeof(VoxelizeParamsUBO), 0);
+
+    // Dispatch: one thread per Gaussian.
+    {
+        auto cmd = context->beginOneTimeCommandBuffer();
+        voxelizePipeline->bind(cmd, 0, 0);
+        cmd->dispatch((numGaussians + 255) / 256, 1, 1);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+    }
+
+    // Download uint grid, convert fixed-point → float, upload to float buffer.
+    {
+        auto rbuf = Buffer::readback(context, totalVoxels * sizeof(uint32_t));
+        voxelGridUintBuffer->downloadTo(rbuf, 0, 0);
+        const uint32_t* uptr = static_cast<const uint32_t*>(rbuf->allocation_info.pMappedData);
+
+        std::vector<float> fdata(totalVoxels);
+        for (size_t i = 0; i < totalVoxels; i++)
+            fdata[i] = static_cast<float>(uptr[i]) / 1000.0f;
+
+        voxelGridFloatBuffer->upload(fdata.data(), totalVoxels * sizeof(float), 0);
+    }
+
+    sceneVoxelized = true;
+    lastVoxelizedN = voxelN;
+    guiManager.aoVoxelized  = true;
+    guiManager.aoVoxelizedN = (int)voxelN;
+
+    spdlog::info("Voxelized: {}^3 = {} voxels from {} Gaussians", voxelN, totalVoxels, numGaussians);
+}
+
+void Renderer::createProbeAtlas()
+{
+    constexpr uint32_t A = (uint32_t)PROBE_ATLAS_SZ;
+
+    VkImageCreateInfo imgInfo{};
+    imgInfo.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imgInfo.imageType     = VK_IMAGE_TYPE_2D;
+    imgInfo.format        = VK_FORMAT_R8G8B8A8_UNORM;
+    imgInfo.extent        = {A, A, 1};
+    imgInfo.mipLevels     = 1;
+    imgInfo.arrayLayers   = 1;
+    imgInfo.samples       = VK_SAMPLE_COUNT_1_BIT;
+    imgInfo.tiling        = VK_IMAGE_TILING_OPTIMAL;
+    imgInfo.usage         = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    imgInfo.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    imgInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    VmaAllocationCreateInfo allocInfo{};
+    allocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+
+    VkImage vkImg = VK_NULL_HANDLE;
+    if (vmaCreateImage(context->allocator, &imgInfo, &allocInfo,
+                       &vkImg, &probeAtlasAlloc, nullptr) != VK_SUCCESS)
+        throw std::runtime_error("Failed to create probe atlas image");
+
+    auto imgView = context->device->createImageViewUnique(vk::ImageViewCreateInfo{
+        {}, vk::Image(vkImg), vk::ImageViewType::e2D, vk::Format::eR8G8B8A8Unorm,
+        {}, {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}});
+
+    probeAtlasImage = std::make_shared<Image>(
+        vk::Image(vkImg), std::move(imgView),
+        vk::Format::eR8G8B8A8Unorm, vk::Extent2D{A, A});
+
+    // Transition to shader-read layout so ImGui can sample it immediately (content
+    // is all-zero / transparent until the first bake updates it).
+    auto cmd = context->beginOneTimeCommandBuffer();
+    vk::ImageMemoryBarrier b{};
+    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.image               = probeAtlasImage->image;
+    b.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    b.oldLayout           = vk::ImageLayout::eUndefined;
+    b.newLayout           = vk::ImageLayout::eShaderReadOnlyOptimal;
+    b.srcAccessMask       = {};
+    b.dstAccessMask       = vk::AccessFlagBits::eShaderRead;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                         vk::PipelineStageFlagBits::eFragmentShader, {}, nullptr, nullptr, b);
+    context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::GRAPHICS);
+
+    vk::SamplerCreateInfo sampInfo{};
+    sampInfo.magFilter    = vk::Filter::eLinear;
+    sampInfo.minFilter    = vk::Filter::eLinear;
+    sampInfo.mipmapMode   = vk::SamplerMipmapMode::eLinear;
+    sampInfo.addressModeU = vk::SamplerAddressMode::eClampToEdge;
+    sampInfo.addressModeV = vk::SamplerAddressMode::eClampToEdge;
+    sampInfo.addressModeW = vk::SamplerAddressMode::eClampToEdge;
+    probeAtlasSampler = context->device->createSamplerUnique(sampInfo);
+
+    probeAtlasTexId = ImGui_ImplVulkan_AddTexture(
+        static_cast<VkSampler>(*probeAtlasSampler),
+        static_cast<VkImageView>(probeAtlasImage->imageView.get()),
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
+    guiManager.probeAtlasTexId = probeAtlasTexId;
+}
+
+void Renderer::updateProbeAtlas(const float* coeffs, uint32_t numProbes)
+{
+    // SH constants matching common.glsl
+    constexpr float C0  = 0.28209479177387814f;
+    constexpr float C1  = 0.4886025119029199f;
+    constexpr float C2a =  1.0925484305920792f;
+    constexpr float C2b = -1.0925484305920792f;
+    constexpr float C2c =  0.31539156525252005f;
+    constexpr float C2d = -1.0925484305920792f;
+    constexpr float C2e =  0.5462742152960396f;
+    constexpr float C3a = -0.5900435899266435f;
+    constexpr float C3b =  2.890611442640554f;
+    constexpr float C3c = -0.4570457994644658f;
+    constexpr float C3d =  0.3731763325901154f;
+    constexpr float C3e = -0.4570457994644658f;
+    constexpr float C3f =  1.445305721320277f;
+    constexpr float C3g = -0.5900435899266435f;
+
+    constexpr int T = PROBE_TILE_SZ;
+    constexpr int W = PROBE_ATLAS_TILES;
+    constexpr int A = PROBE_ATLAS_SZ;
+
+    std::vector<uint8_t> pixels((size_t)A * A * 4, 0);
+
+    for (uint32_t p = 0; p < numProbes; p++) {
+        const float* c = &coeffs[p * 16u];
+        int tileCol = (int)(p % (uint32_t)W);
+        int tileRow = (int)(p / (uint32_t)W);
+
+        for (int ty = 0; ty < T; ty++) {
+            for (int tx = 0; tx < T; tx++) {
+                float u  = 2.0f * tx / (T - 1.0f) - 1.0f;
+                float v  = 2.0f * ty / (T - 1.0f) - 1.0f;
+                float r2 = u * u + v * v;
+                if (r2 > 1.0f) continue;
+
+                float z  = std::sqrt(1.0f - r2);
+                float x2 = u*u, y2 = v*v, z2 = z*z;
+
+                // Evaluate SH16 at sphere-surface direction (u, v, z).
+                // dir.x=u, dir.y=v, dir.z=z (screen-space sphere normal).
+                float ao = c[ 0]*C0
+                         + c[ 1]*C1*v
+                         + c[ 2]*C1*z
+                         + c[ 3]*C1*u
+                         + c[ 4]*C2a*u*v
+                         + c[ 5]*C2b*v*z
+                         + c[ 6]*C2c*(2.0f*z2 - x2 - y2)
+                         + c[ 7]*C2d*u*z
+                         + c[ 8]*C2e*(x2 - y2)
+                         + c[ 9]*C3a*v*(3.0f*x2 - y2)
+                         + c[10]*C3b*u*v*z
+                         + c[11]*C3c*v*(4.0f*z2 - x2 - y2)
+                         + c[12]*C3d*z*(2.0f*z2 - 3.0f*x2 - 3.0f*y2)
+                         + c[13]*C3e*u*(4.0f*z2 - x2 - y2)
+                         + c[14]*C3f*(x2 - y2)*z
+                         + c[15]*C3g*u*(x2 - 3.0f*y2);
+
+                // ao ∈ [0,1]: 0=open sky (bright), 1=fully occluded (dark).
+                // Sphere shading: ambient keeps silhouette visible, diffuse gives 3D roundness.
+                // The SH value drives OVERALL brightness; shading is purely a shape cue.
+                float brightness = std::clamp(1.0f - ao, 0.0f, 1.0f);
+                float shading = 0.30f + 0.70f * z; // 30% ambient + 70% viewer-facing diffuse
+                float bri   = brightness * shading;
+
+                // Small specular pop at sphere centre for 3D depth cue.
+                float spec = std::pow(z, 12.0f) * 0.25f;
+                bri = std::min(bri + spec, 1.0f);
+
+                // Soft feathered edge (smooth alpha falloff over last ~12% of radius).
+                float alpha = std::clamp((1.0f - r2) * 8.0f, 0.0f, 1.0f);
+
+                int px = tileCol * T + tx;
+                int py = tileRow * T + ty;
+                uint8_t* pix = &pixels[((size_t)py * A + px) * 4];
+                pix[0] = pix[1] = pix[2] = uint8_t(bri * 255.0f + 0.5f);
+                pix[3] = uint8_t(alpha * 255.0f + 0.5f);
+            }
+        }
+    }
+
+    auto staging = Buffer::staging(context, (unsigned long)((size_t)A * A * 4));
+    staging->upload(pixels.data(), (uint32_t)((size_t)A * A * 4));
+
+    auto cmd = context->beginOneTimeCommandBuffer();
+    vk::ImageMemoryBarrier b{};
+    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.image               = probeAtlasImage->image;
+    b.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    b.oldLayout           = vk::ImageLayout::eShaderReadOnlyOptimal;
+    b.newLayout           = vk::ImageLayout::eTransferDstOptimal;
+    b.srcAccessMask       = vk::AccessFlagBits::eShaderRead;
+    b.dstAccessMask       = vk::AccessFlagBits::eTransferWrite;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eFragmentShader,
+                         vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, b);
+
+    vk::BufferImageCopy region{};
+    region.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
+    region.imageExtent      = vk::Extent3D{(uint32_t)A, (uint32_t)A, 1u};
+    cmd->copyBufferToImage(staging->buffer, probeAtlasImage->image,
+                           vk::ImageLayout::eTransferDstOptimal, region);
+
+    b.oldLayout     = vk::ImageLayout::eTransferDstOptimal;
+    b.newLayout     = vk::ImageLayout::eShaderReadOnlyOptimal;
+    b.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
+    b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+                         vk::PipelineStageFlagBits::eFragmentShader, {}, nullptr, nullptr, b);
+    context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::GRAPHICS);
+}
+
+void Renderer::dilateAOProbes(std::vector<float>& coeffs, const std::vector<float>& validity, uint32_t gRes)
+{
+    // validity[p] == 1.0 → probe is in open space; 0.0 → probe is inside solid geometry.
+    // Written by the bake shader using an isotropic density sum (no t>0 condition),
+    // so it reliably catches probes exactly at a Gaussian centre.
+    const int N         = static_cast<int>(gRes);
+    const int numProbes = N * N * N;
+
+    std::vector<bool> valid(numProbes);
+    int invalidCount = 0;
+    for (int p = 0; p < numProbes; p++) {
+        valid[p] = (validity[p] > 0.5f);
+        if (!valid[p]) invalidCount++;
+    }
+    if (invalidCount == 0) return;
+
+    spdlog::info("AO dilation: {}/{} probes inside geometry — dilating from neighbors",
+                 invalidCount, numProbes);
+
+    // Iterative 6-connected dilation. Each pass expands the valid frontier by one cell.
+    // At most N iterations needed to reach a probe N steps from the nearest valid probe.
+    static const int D[6][3] = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+    for (int iter = 0; iter < N; iter++) {
+        bool anyFixed = false;
+        for (int iz = 0; iz < N; iz++)
+        for (int iy = 0; iy < N; iy++)
+        for (int ix = 0; ix < N; ix++) {
+            int p = iz * N * N + iy * N + ix;
+            if (valid[p]) continue;
+            for (const auto& d : D) {
+                int nx = ix + d[0], ny = iy + d[1], nz = iz + d[2];
+                if (nx < 0 || nx >= N || ny < 0 || ny >= N || nz < 0 || nz >= N) continue;
+                int np = nz * N * N + ny * N + nx;
+                if (!valid[np]) continue;
+                std::copy_n(&coeffs[np * 16], 16, &coeffs[p * 16]);
+                valid[p] = true;
+                anyFixed = true;
+                break;
+            }
+        }
+        if (!anyFixed) break;
+    }
+}
+
+void Renderer::runAOBake()
+{
+    guiManager.aoBakePending = false;
+
+    uint32_t gRes = static_cast<uint32_t>(std::max(guiManager.aoGridRes, 2));
+
+    // Model-space AABB with 5% padding so edge probes are never on the boundary.
+    glm::vec3 bMin = scene->getBoundsMin();
+    glm::vec3 bMax = scene->getBoundsMax();
+    float pad = 0.05f * glm::length(bMax - bMin);
+    bMin -= pad;
+    bMax += pad;
+
+    // Camera position in model space (orbit target → model space via inverse scene matrix).
+    glm::mat4 modelInv = glm::inverse(glm::make_mat4(guiManager.sceneMatrix));
+    glm::vec3 camPos_model = glm::vec3(modelInv * glm::vec4(orbitTarget, 1.0f));
+    // Clamp camera to AABB so asymmetric extents are always non-negative.
+    camPos_model = glm::clamp(camPos_model, bMin, bMax);
+
+    float probeConc   = guiManager.aoProbeConcentration;
+    uint32_t numGaussians = static_cast<uint32_t>(scene->getNumVertices());
+    // Scale stride so total GPU work (probes × dirs × gaussians/stride) stays constant
+    // regardless of gridRes. Baseline: gRes=8 (512 probes) with 50K Gaussians/thread.
+    // At gRes=16 (4096 probes) the unscaled formula would be 8× slower → GPU TDR.
+    uint32_t numProbes = gRes * gRes * gRes;
+    uint32_t stride = static_cast<uint32_t>(
+        (std::max)(1ULL, static_cast<uint64_t>(numGaussians) * numProbes / (50000ULL * 512ULL)));
+
+    AOBakeParamsUBO bakeData{};
+    bakeData.aabbMin            = glm::vec4(bMin, 0.0f);
+    bakeData.aabbMax            = glm::vec4(bMax, 0.0f);
+    bakeData.cameraPos          = glm::vec4(camPos_model, 0.0f);
+    bakeData.numGaussians       = numGaussians;
+    bakeData.gridRes            = gRes;
+    bakeData.distThreshold      = guiManager.aoDistThreshold;
+    bakeData.probeConcentration = probeConc;
+    bakeData.gaussianStride     = stride;
+    bakeData.sharpness          = guiManager.aoSharpness;
+    bakeData.densityThreshold   = 0.5f;  // isotropic opacity sum; >0.5 → inside solid geometry
+    bakeData._pad               = 0.0f;
+    if (sceneVoxelized) {
+        // Fast voxel ray-march bake (camera-independent, ~100x faster than Gaussian iteration).
+        BakeFromVoxelsParamsUBO vd{};
+        vd.aabbMin           = glm::vec4(bMin, 0.0f);
+        vd.aabbMax           = glm::vec4(bMax, 0.0f);
+        vd.cameraPos         = glm::vec4(camPos_model, 0.0f);
+        vd.gridRes           = gRes;
+        vd.voxelN            = lastVoxelizedN;
+        vd.distThreshold     = guiManager.aoDistThreshold;
+        vd.probeConcentration = probeConc;
+        vd.numSteps          = (uint32_t)std::max(guiManager.aoVoxelSteps, 4);
+        vd.sharpness         = guiManager.aoSharpness;
+        vd.densityThreshold  = 0.5f;
+        vd._pad              = 0.0f;
+        bakeFromVoxelsParamsBuffer->upload(&vd, sizeof(BakeFromVoxelsParamsUBO), 0);
+
+        auto cmd = context->beginOneTimeCommandBuffer();
+        bakeFromVoxelsPipeline->bind(cmd, 0, 0);
+        cmd->dispatch(numProbes, 1, 1);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+    } else {
+        // Fallback: Gaussian iteration bake.
+        aoBakeParamsBuffer->upload(&bakeData, sizeof(AOBakeParamsUBO), 0);
+        auto cmd = context->beginOneTimeCommandBuffer();
+        bakeAOVolumesPipeline->bind(cmd, 0, 0);
+        cmd->dispatch(numProbes, 1, 1);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+    }
+
+    lastBakedGridRes = gRes;
+    aoBaked          = true;
+    guiManager.aoBaked = true;
+
+    // Cache baked params for visualization and runtime lookup.
+    guiManager.aoBakedCameraPos[0]   = camPos_model.x;
+    guiManager.aoBakedCameraPos[1]   = camPos_model.y;
+    guiManager.aoBakedCameraPos[2]   = camPos_model.z;
+    guiManager.aoBakedAabbMin[0]     = bMin.x;
+    guiManager.aoBakedAabbMin[1]     = bMin.y;
+    guiManager.aoBakedAabbMin[2]     = bMin.z;
+    guiManager.aoBakedAabbMax[0]     = bMax.x;
+    guiManager.aoBakedAabbMax[1]     = bMax.y;
+    guiManager.aoBakedAabbMax[2]     = bMax.z;
+    guiManager.aoBakedConcentration  = probeConc;
+    guiManager.aoBakedGridResActual  = static_cast<int>(gRes);
+
+    // Read back validity flags (from isotropic density check in bake shader).
+    std::vector<float> validity(numProbes);
+    {
+        auto vbuf = Buffer::readback(context, numProbes * sizeof(float));
+        aoProbeValidityBuffer->downloadTo(vbuf, 0, 0);
+        const float* vptr = static_cast<const float*>(vbuf->allocation_info.pMappedData);
+        std::copy(vptr, vptr + numProbes, validity.begin());
+    }
+
+    // Read back SH coefficients, dilate invalid probes, re-upload, then build atlas.
+    {
+        const size_t totalBytes = (size_t)numProbes * 16u * sizeof(float);
+        auto rbuf = Buffer::readback(context, (unsigned long)totalBytes);
+        aoVolumeBuffer->downloadTo(rbuf, 0, 0);
+        const float* raw = static_cast<const float*>(rbuf->allocation_info.pMappedData);
+
+        std::vector<float> coeffs(raw, raw + numProbes * 16u);
+        dilateAOProbes(coeffs, validity, gRes);
+        aoVolumeBuffer->upload(coeffs.data(), static_cast<uint32_t>(totalBytes), 0);
+
+        updateProbeAtlas(coeffs.data(), numProbes);
+    }
+
+    spdlog::info("AO bake complete: {}^3 = {} probes, {} Gaussians (stride {})",
+                 gRes, numProbes, numGaussians, stride);
+}
+
+void Renderer::updateAOUniforms()
+{
+    if (!sceneLoaded) return;
+
+    // Invalidate stale bake if grid resolution changed.
+    if (aoBaked && lastBakedGridRes != static_cast<uint32_t>(guiManager.aoGridRes))
+    {
+        aoBaked            = false;
+        guiManager.aoBaked = false;
+    }
+
+    // Always use baked params — not the current UI values — so runtime lookup matches bake.
+    AOUniformBuffer aoData{};
+    aoData.aoAabbMin      = glm::vec4(guiManager.aoBakedAabbMin[0],
+                                      guiManager.aoBakedAabbMin[1],
+                                      guiManager.aoBakedAabbMin[2], 0.0f);
+    aoData.aoAabbMax      = glm::vec4(guiManager.aoBakedAabbMax[0],
+                                      guiManager.aoBakedAabbMax[1],
+                                      guiManager.aoBakedAabbMax[2], 0.0f);
+    aoData.aoCameraPos    = glm::vec4(guiManager.aoBakedCameraPos[0],
+                                      guiManager.aoBakedCameraPos[1],
+                                      guiManager.aoBakedCameraPos[2], 0.0f);
+    aoData.gridRes        = lastBakedGridRes;
+    aoData.aoStrength     = guiManager.aoStrength;
+    aoData.aoEnabled      = (guiManager.aoEnabled && aoBaked) ? 1u : 0u;
+    aoData.aoConcentration = guiManager.aoBakedConcentration;
+    aoData.ssaoEnabled    = guiManager.ssaoEnabled ? 1u : 0u;
+    aoData.ssaoSamples    = static_cast<uint32_t>(guiManager.ssaoSamples);
+    aoData.ssaoRadius     = guiManager.ssaoRadius;
+    aoData.ssaoBias       = guiManager.ssaoBias;
+    aoData.ssaoStrength   = guiManager.ssaoStrength;
+    aoRuntimeParamsBuffer->upload(&aoData, sizeof(AOUniformBuffer), 0);
+}
+
 void Renderer::updateLitUniforms()
 {
     glm::mat4 modelMat = glm::make_mat4(guiManager.sceneMatrix);
@@ -2785,6 +3365,8 @@ void Renderer::updateLitUniforms()
     litData.shadowBias = guiManager.shadowBias;
     litData._pad = 0.0f;
     litUniformBuffer->upload(&litData, sizeof(LitUniformBuffer), 0);
+
+    updateAOUniforms();
 }
 
 void Renderer::recordShadowPreprocessCommandBuffer()
@@ -2887,6 +3469,14 @@ void Renderer::draw()
     {
         guiManager.autoLabelPending = false;
         runAutoLabeling();
+    }
+    if (guiManager.aoVoxelizePending && sceneLoaded)
+    {
+        runVoxelize();
+    }
+    if (guiManager.aoBakePending && sceneLoaded)
+    {
+        runAOBake();
     }
     if (sceneLoaded)
     {
@@ -3671,8 +4261,8 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         else if (runLitViz)
         {
             litPipeline->bind(renderCommandBuffer, 0,
-                              std::vector<uint32_t>{0, 0, 0, 0, 0, currentImageIndex, 0, 0, 0, 0, 0});
-            NormalsPushConstants npc{
+                              std::vector<uint32_t>{0, 0, 0, 0, 0, currentImageIndex, 0, 0, 0, 0, 0, 0, 0});
+            LitPushConstants npc{
                 static_cast<uint32_t>(guiManager.normalEstMode),
                 static_cast<uint32_t>(guiManager.depthFilterMode),
                 guiManager.depthFilterSharpness,
@@ -3680,10 +4270,12 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
                 guiManager.isoDepthEnabled ? 1u : 0u,
                 guiManager.showLabels      ? 1u : 0u,
                 guiManager.shadowsEnabled  ? 1u : 0u,
-                static_cast<uint32_t>(guiManager.shadowUpdateMode)};
+                static_cast<uint32_t>(guiManager.shadowUpdateMode),
+                guiManager.ssaoDebugViz    ? 2u :
+                guiManager.aoDebugViz      ? 1u : 0u};
             renderCommandBuffer->pushConstants(litPipeline->pipelineLayout.get(),
                                                vk::ShaderStageFlagBits::eCompute, 0,
-                                               sizeof(NormalsPushConstants), &npc);
+                                               sizeof(LitPushConstants), &npc);
             renderCommandBuffer->dispatch((width + 15) / 16, (height + 15) / 16, 1);
         }
         else if (runNormalViz)
@@ -4444,5 +5036,19 @@ Renderer::~Renderer()
         labelScratchImage.reset();
         vmaDestroyImage(context->allocator, rawImage, labelScratchAllocation);
         labelScratchAllocation = VK_NULL_HANDLE;
+    }
+    if (probeAtlasTexId)
+    {
+        context->device->waitIdle();
+        ImGui_ImplVulkan_RemoveTexture(static_cast<VkDescriptorSet>(probeAtlasTexId));
+        probeAtlasTexId = nullptr;
+        guiManager.probeAtlasTexId = nullptr;
+    }
+    if (probeAtlasAlloc != VK_NULL_HANDLE)
+    {
+        auto raw = static_cast<VkImage>(probeAtlasImage->image);
+        probeAtlasImage.reset();
+        vmaDestroyImage(context->allocator, raw, probeAtlasAlloc);
+        probeAtlasAlloc = VK_NULL_HANDLE;
     }
 }

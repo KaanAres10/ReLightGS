@@ -1,0 +1,138 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// One workgroup per probe, 256 threads per Fibonacci sphere direction.
+// Replaces the Gaussian inner loop with a fast trilinear ray march through the
+// pre-computed voxel opacity grid. No camera dependency, ~10–100x faster than
+// the Gaussian iteration bake for high probe-grid resolutions.
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+// set 0 – voxel opacity density (float, voxelN³)
+layout(std430, set = 0, binding = 0) readonly buffer VoxelGrid { float voxels[]; };
+
+// set 1 – bake parameters
+layout(std140, set = 1, binding = 0) uniform BakeFromVoxelsParams {
+    vec4  aabbMin;
+    vec4  aabbMax;
+    vec4  cameraPos;
+    uint  gridRes;           // probe grid resolution
+    uint  voxelN;            // voxel grid resolution
+    float distThreshold;
+    float probeConcentration;
+    uint  numSteps;          // ray march steps
+    float sharpness;
+    float densityThreshold;
+    float _pad;
+};
+
+// set 2 – output SH coefficients: [gridRes³ × 16] floats
+layout(std430, set = 2, binding = 0) writeonly buffer AOCoeffs { float shCoeffs[]; };
+
+// set 3 – per-probe validity: 1.0 = valid, 0.0 = inside solid geometry
+layout(std430, set = 3, binding = 0) writeonly buffer AOValidity { float validity[]; };
+
+shared float shPartial[256 * 16];
+
+const float PI  = 3.14159265358979323846;
+const float PHI = 1.6180339887498948482;
+
+vec3 fibonacciSphere(uint i, uint N) {
+    float cosTheta = 1.0 - 2.0 * (float(i) + 0.5) / float(N);
+    float sinTheta = sqrt(max(1.0 - cosTheta * cosTheta, 0.0));
+    float phi      = 2.0 * PI * float(i) / PHI;
+    return vec3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta);
+}
+
+float expAxis(uint idx, uint N, float k) {
+    float u = 2.0 * float(idx) / float(N - 1u) - 1.0;
+    if (abs(k) < 1e-4) return u;
+    float expKm1 = exp(k) - 1.0;
+    return sign(u) * (exp(abs(u) * k) - 1.0) / expKm1;
+}
+
+// Trilinear sample from the flat float voxel grid.
+float sampleVoxels(vec3 pos) {
+    vec3 nxyz = (pos - aabbMin.xyz) / (aabbMax.xyz - aabbMin.xyz) * float(voxelN);
+    nxyz = clamp(nxyz, vec3(0.0), vec3(float(voxelN - 1u)));
+    ivec3 c = clamp(ivec3(nxyz), ivec3(0), ivec3(int(voxelN) - 2));
+    vec3  f = nxyz - vec3(c);
+    int   N = int(voxelN);
+    float s = 0.0;
+    for (int dz = 0; dz <= 1; dz++) for (int dy = 0; dy <= 1; dy++) for (int dx = 0; dx <= 1; dx++) {
+        float w = (dx==0 ? 1.0-f.x : f.x) * (dy==0 ? 1.0-f.y : f.y) * (dz==0 ? 1.0-f.z : f.z);
+        s += w * voxels[(c.z+dz)*N*N + (c.y+dy)*N + (c.x+dx)];
+    }
+    return s;
+}
+
+void main() {
+    uint probeIdx = gl_WorkGroupID.x;
+    uint dirIdx   = gl_LocalInvocationID.x;
+
+    for (uint k = 0u; k < 16u; k++)
+        shPartial[dirIdx * 16u + k] = 0.0;
+
+    uint gRes = gridRes;
+    uint iz   = probeIdx / (gRes * gRes);
+    uint iy   = (probeIdx / gRes) % gRes;
+    uint ix   = probeIdx % gRes;
+
+    vec3  aMin = aabbMin.xyz, aMax = aabbMax.xyz, cam = cameraPos.xyz;
+    float kc   = probeConcentration;
+
+    float u_x = expAxis(ix, gRes, kc), u_y = expAxis(iy, gRes, kc), u_z = expAxis(iz, gRes, kc);
+    vec3 probePos = vec3(
+        cam.x + u_x * (u_x < 0.0 ? (cam.x - aMin.x) : (aMax.x - cam.x)),
+        cam.y + u_y * (u_y < 0.0 ? (cam.y - aMin.y) : (aMax.y - cam.y)),
+        cam.z + u_z * (u_z < 0.0 ? (cam.z - aMin.z) : (aMax.z - cam.z))
+    );
+
+    vec3  dir      = fibonacciSphere(dirIdx, 256u);
+    uint  nSteps   = max(numSteps, 4u);
+    float stepSize = distThreshold / float(nSteps);
+
+    // Ray march: accumulate optical depth through voxel density field.
+    float tau = 0.0;
+    for (uint s = 1u; s <= nSteps; s++) {
+        vec3 sPos = probePos + dir * (float(s) * stepSize);
+        if (any(lessThan(sPos, aMin)) || any(greaterThan(sPos, aMax))) break;
+        tau += sampleVoxels(sPos) * stepSize;
+    }
+
+    float occ        = 1.0 - exp(-tau * sharpness);
+    float normFactor = 4.0 * PI / 256.0;
+
+    float x2 = dir.x * dir.x, y2 = dir.y * dir.y, z2 = dir.z * dir.z;
+
+    shPartial[dirIdx * 16u +  0u] = occ * SH_C0                                            * normFactor;
+    shPartial[dirIdx * 16u +  1u] = occ * SH_C1 * dir.y                                    * normFactor;
+    shPartial[dirIdx * 16u +  2u] = occ * SH_C1 * dir.z                                    * normFactor;
+    shPartial[dirIdx * 16u +  3u] = occ * SH_C1 * dir.x                                    * normFactor;
+    shPartial[dirIdx * 16u +  4u] = occ * SH_C2[0] * dir.x * dir.y                         * normFactor;
+    shPartial[dirIdx * 16u +  5u] = occ * SH_C2[1] * dir.y * dir.z                         * normFactor;
+    shPartial[dirIdx * 16u +  6u] = occ * SH_C2[2] * (2.0*z2 - x2 - y2)                   * normFactor;
+    shPartial[dirIdx * 16u +  7u] = occ * SH_C2[3] * dir.x * dir.z                         * normFactor;
+    shPartial[dirIdx * 16u +  8u] = occ * SH_C2[4] * (x2 - y2)                             * normFactor;
+    shPartial[dirIdx * 16u +  9u] = occ * SH_C3[0] * dir.y * (3.0*x2 - y2)                * normFactor;
+    shPartial[dirIdx * 16u + 10u] = occ * SH_C3[1] * dir.x * dir.y * dir.z                 * normFactor;
+    shPartial[dirIdx * 16u + 11u] = occ * SH_C3[2] * dir.y * (4.0*z2 - x2 - y2)           * normFactor;
+    shPartial[dirIdx * 16u + 12u] = occ * SH_C3[3] * dir.z * (2.0*z2 - 3.0*x2 - 3.0*y2)  * normFactor;
+    shPartial[dirIdx * 16u + 13u] = occ * SH_C3[4] * dir.x * (4.0*z2 - x2 - y2)           * normFactor;
+    shPartial[dirIdx * 16u + 14u] = occ * SH_C3[5] * (x2 - y2) * dir.z                     * normFactor;
+    shPartial[dirIdx * 16u + 15u] = occ * SH_C3[6] * dir.x * (x2 - 3.0*y2)                * normFactor;
+
+    barrier();
+
+    if (dirIdx == 0u) {
+        for (uint k = 0u; k < 16u; k++) {
+            float sum = 0.0;
+            for (uint i = 0u; i < 256u; i++) sum += shPartial[i * 16u + k];
+            shCoeffs[probeIdx * 16u + k] = sum;
+        }
+        // Validity: probe is inside solid geometry if voxel density at its position exceeds threshold.
+        float density = sampleVoxels(probePos);
+        validity[probeIdx] = (density < densityThreshold) ? 1.0 : 0.0;
+    }
+}

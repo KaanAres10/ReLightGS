@@ -80,6 +80,43 @@ public:
     int   shadowDepthMode     = 0;    // 0=weighted mean, 1=RaDe-GS, 2=iso-opacity
     float shadowIsoThreshold  = 0.7f;
 
+    // Ambient Occlusion
+    bool  aoEnabled            = false;
+    bool  aoBakePending        = false;
+    bool  aoBaked              = false;
+    int   aoGridRes            = 8;
+    float aoStrength           = 1.0f;
+    float aoSharpness          = 1.0f; // tau multiplier: 1=soft, >1=sharper AO
+    float aoDistThreshold      = 5.0f;
+    float aoProbeConcentration = 2.0f; // k: 0=uniform, higher=denser near camera
+    // Debug
+    bool  aoDebugViz           = false;
+    bool  aoProbeViz           = false;
+    float aoProbeVizRadius     = 0.05f;
+    // Cached bake info for probe visualization and runtime shader
+    float aoBakedCameraPos[3]  = {};     // model-space camera position at bake time
+    float aoBakedAabbMin[3]    = {};     // model-space AABB min used for the last bake
+    float aoBakedAabbMax[3]    = {};     // model-space AABB max used for the last bake
+    float aoBakedConcentration = 2.0f;
+    int   aoBakedGridResActual = 0;
+
+    // Gaussian voxelization
+    bool  aoVoxelizePending = false;
+    bool  aoVoxelized       = false;
+    int   aoVoxelizedN      = 0;
+    int   aoVoxelN          = 64;   // voxel grid resolution (16–128)
+    int   aoVoxelSteps      = 64;   // ray march steps per direction
+
+    // Screen-Space AO (SSAO)
+    bool  ssaoEnabled  = false;
+    bool  ssaoDebugViz = false;
+    int   ssaoSamples  = 16;
+    float ssaoRadius   = 1.0f;
+    float ssaoBias     = 0.025f;
+    float ssaoStrength = 1.0f;
+
+    void* probeAtlasTexId  = nullptr;  // ImTextureID set by Renderer; one 24px tile per probe
+
     bool gridEnabled = true;
     float gridSize = 10.0f;
 

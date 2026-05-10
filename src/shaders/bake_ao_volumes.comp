@@ -1,0 +1,185 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// One workgroup per probe, 256 threads cooperate over N_DIR directions.
+// Each thread owns one Fibonacci sphere direction and accumulates optical
+// depth over all Gaussians along that ray. Thread 0 reduces shared partial
+// SH contributions and writes 16 coefficients (L0–L3) to the output buffer.
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+// set 0 – raw Gaussian data (model-space: position.xyz, scale_opacity.xyz=scale, .w=opacity)
+layout(std430, set = 0, binding = 0) readonly buffer Vertices { Vertex vertices[]; };
+
+// set 1 – bake parameters
+layout(std140, set = 1, binding = 0) uniform BakeParamsUBO {
+    vec4  aabbMin;            // xyz = model-space AABB min (w unused)
+    vec4  aabbMax;            // xyz = model-space AABB max (w unused)
+    vec4  cameraPos;          // xyz = model-space camera position (w unused)
+    uint  numGaussians;
+    uint  gridRes;
+    float distThreshold;
+    float probeConcentration;  // k: 0=uniform, >0=denser near camera
+    uint  gaussianStride;      // subsampling stride to prevent GPU TDR on large scenes
+    float sharpness;           // tau multiplier: 1=soft, >1=sharper AO
+    float densityThreshold;    // isotropic opacity sum threshold for inside-geometry detection
+    float _pad;
+};
+
+// set 2 – output SH coefficients: [gridRes^3 * 16] floats (L0–L3)
+layout(std430, set = 2, binding = 0) writeonly buffer AOCoeffs { float shCoeffs[]; };
+
+// set 3 – per-probe validity: 1.0 = valid, 0.0 = inside solid geometry
+layout(std430, set = 3, binding = 0) writeonly buffer AOValidity { float validity[]; };
+
+// Shared memory: each thread writes its own 16-element SH slice (no atomics).
+shared float shPartial[256 * 16];
+
+const float PI  = 3.14159265358979323846;
+const float PHI = 1.6180339887498948482;
+
+vec3 fibonacciSphere(uint i, uint N) {
+    float cosTheta = 1.0 - 2.0 * (float(i) + 0.5) / float(N);
+    float sinTheta = sqrt(max(1.0 - cosTheta * cosTheta, 0.0));
+    float phi      = 2.0 * PI * float(i) / PHI;
+    return vec3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta);
+}
+
+// Maps a grid index [0, N-1] to a normalized axis coordinate in [-1, 1].
+// k=0 → linear; k>0 → exponential (denser near center).
+float expAxis(uint idx, uint N, float k) {
+    float u = 2.0 * float(idx) / float(N - 1u) - 1.0;
+    if (abs(k) < 1e-4) return u;
+    float expKm1 = exp(k) - 1.0;
+    return sign(u) * (exp(abs(u) * k) - 1.0) / expKm1;
+}
+
+void main() {
+    uint probeIdx = gl_WorkGroupID.x;
+    uint dirIdx   = gl_LocalInvocationID.x;
+
+    // Initialize this thread's partial SH slice.
+    for (uint k = 0u; k < 16u; k++)
+        shPartial[dirIdx * 16u + k] = 0.0;
+
+    // Compute probe position in model space using camera-centered exponential grid.
+    uint gRes = gridRes;
+    uint iz   = probeIdx / (gRes * gRes);
+    uint iy   = (probeIdx / gRes) % gRes;
+    uint ix   = probeIdx % gRes;
+
+    vec3  aMin = aabbMin.xyz;
+    vec3  aMax = aabbMax.xyz;
+    vec3  cam  = cameraPos.xyz;
+    float kc   = probeConcentration;
+
+    // Asymmetric expAxis: concentrated at camera, spanning full AABB on both sides.
+    float u_x = expAxis(ix, gRes, kc);
+    float u_y = expAxis(iy, gRes, kc);
+    float u_z = expAxis(iz, gRes, kc);
+    vec3 probePos = vec3(
+        cam.x + u_x * (u_x < 0.0 ? (cam.x - aMin.x) : (aMax.x - cam.x)),
+        cam.y + u_y * (u_y < 0.0 ? (cam.y - aMin.y) : (aMax.y - cam.y)),
+        cam.z + u_z * (u_z < 0.0 ? (cam.z - aMin.z) : (aMax.z - cam.z))
+    );
+
+    // Fibonacci sphere direction for this thread.
+    vec3 dir = fibonacciSphere(dirIdx, 256u);
+
+    // Stride-based Gaussian subsampling: thread dirIdx processes Gaussians at offsets
+    // (dirIdx % stride), (dirIdx % stride) + stride, ... across the full buffer.
+    // Tau is scaled by stride so the accumulated optical depth is unbiased in expectation.
+    uint stride = max(gaussianStride, 1u);
+    uint start  = dirIdx % stride;
+
+    // Single Gaussian loop: accumulate directional tau AND isotropic density together.
+    // Reading each Gaussian once avoids doubling memory bandwidth.
+    float tau            = 0.0;
+    float partialDensity = 0.0;
+    for (uint g = start; g < numGaussians; g += stride) {
+        vec3  gpos    = vertices[g].position.xyz;
+        float sx      = vertices[g].scale_opacity.x;
+        float sy      = vertices[g].scale_opacity.y;
+        float sz      = vertices[g].scale_opacity.z;
+        float opacity = vertices[g].scale_opacity.w;
+        float avgScale = (sx + sy + sz) / 3.0;
+        float sigma2   = max(avgScale * avgScale, 1e-6);
+
+        // Isotropic density — no t>0 condition, catches probes exactly inside Gaussians.
+        // Distance gate matches the tau cutoff so distant Gaussians skip exp() in both paths.
+        vec3  isoD  = gpos - probePos;
+        float d2iso = dot(isoD, isoD);
+        if (d2iso < distThreshold * distThreshold) {
+            float aIso = opacity * exp(-0.5 * d2iso / sigma2);
+            partialDensity += clamp(aIso, 0.0, 0.95);
+        }
+
+        // Directional tau for AO.
+        float t = dot(isoD, dir);
+        if (t > 0.0 && t <= distThreshold) {
+            vec3  closest   = probePos + t * dir;
+            vec3  diff      = gpos - closest;
+            float perpDist2 = dot(diff, diff);
+            float alpha     = opacity * exp(-0.5 * perpDist2 / sigma2);
+            float a         = clamp(alpha, 0.0, 0.95);
+            tau            += -log(1.0 - a);
+        }
+    }
+    // Compensate for subsampling.
+    tau *= float(stride);
+
+    // Smooth AO value in [0, 1]; sharpness > 1 steepens the sigmoid-like curve.
+    float occ        = 1.0 - exp(-tau * sharpness);
+    float normFactor = 4.0 * PI / 256.0;
+
+    // Project occ into SH degree-3 (16 coefficients: L0, L1, L2, L3).
+    float x2 = dir.x * dir.x;
+    float y2 = dir.y * dir.y;
+    float z2 = dir.z * dir.z;
+
+    shPartial[dirIdx * 16u +  0u] = occ * SH_C0                                             * normFactor;
+    shPartial[dirIdx * 16u +  1u] = occ * SH_C1 * dir.y                                     * normFactor;
+    shPartial[dirIdx * 16u +  2u] = occ * SH_C1 * dir.z                                     * normFactor;
+    shPartial[dirIdx * 16u +  3u] = occ * SH_C1 * dir.x                                     * normFactor;
+    shPartial[dirIdx * 16u +  4u] = occ * SH_C2[0] * dir.x * dir.y                          * normFactor;
+    shPartial[dirIdx * 16u +  5u] = occ * SH_C2[1] * dir.y * dir.z                          * normFactor;
+    shPartial[dirIdx * 16u +  6u] = occ * SH_C2[2] * (2.0*z2 - x2 - y2)                    * normFactor;
+    shPartial[dirIdx * 16u +  7u] = occ * SH_C2[3] * dir.x * dir.z                          * normFactor;
+    shPartial[dirIdx * 16u +  8u] = occ * SH_C2[4] * (x2 - y2)                              * normFactor;
+    shPartial[dirIdx * 16u +  9u] = occ * SH_C3[0] * dir.y * (3.0*x2 - y2)                 * normFactor;
+    shPartial[dirIdx * 16u + 10u] = occ * SH_C3[1] * dir.x * dir.y * dir.z                  * normFactor;
+    shPartial[dirIdx * 16u + 11u] = occ * SH_C3[2] * dir.y * (4.0*z2 - x2 - y2)            * normFactor;
+    shPartial[dirIdx * 16u + 12u] = occ * SH_C3[3] * dir.z * (2.0*z2 - 3.0*x2 - 3.0*y2)   * normFactor;
+    shPartial[dirIdx * 16u + 13u] = occ * SH_C3[4] * dir.x * (4.0*z2 - x2 - y2)            * normFactor;
+    shPartial[dirIdx * 16u + 14u] = occ * SH_C3[5] * (x2 - y2) * dir.z                      * normFactor;
+    shPartial[dirIdx * 16u + 15u] = occ * SH_C3[6] * dir.x * (x2 - 3.0*y2)                 * normFactor;
+
+    // ── Phase 1: SH reduction ────────────────────────────────────────────────
+    barrier(); // all SH partials written to shared memory
+
+    if (dirIdx == 0u) {
+        for (uint k = 0u; k < 16u; k++) {
+            float sum = 0.0;
+            for (uint i = 0u; i < 256u; i++)
+                sum += shPartial[i * 16u + k];
+            shCoeffs[probeIdx * 16u + k] = sum;
+        }
+    }
+
+    // ── Phase 2: parallel density reduction (reuse shared memory) ────────────
+    // SH coefficients are now in global memory; shPartial can be overwritten.
+    barrier(); // wait for thread 0 to finish writing shCoeffs
+
+    shPartial[dirIdx * 16u] = partialDensity; // one slot per thread, stride-16 layout
+
+    barrier(); // all partial densities written
+
+    if (dirIdx == 0u) {
+        float isoDensity = 0.0;
+        for (uint i = 0u; i < 256u; i++)
+            isoDensity += shPartial[i * 16u];
+        isoDensity *= float(stride); // compensate for subsampling
+        validity[probeIdx] = (isoDensity < densityThreshold) ? 1.0 : 0.0;
+    }
+}

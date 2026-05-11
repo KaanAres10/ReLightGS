@@ -64,6 +64,8 @@ public:
     float pendingCameraPos[3] = {};
     float pendingCameraEuler[3] = {};
 
+    uint32_t shDegreesMask = 0xFu; // bits 0-3: L0-L3 enabled
+
     bool depthVizEnabled = false;
     float depthVizNear = 0.1f;
     float depthVizFar = 50.0f;

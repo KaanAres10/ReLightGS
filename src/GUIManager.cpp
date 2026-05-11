@@ -1605,6 +1605,32 @@ void GUIManager::buildGui()
             ImGui::SliderFloat("##isoThresh", &isoDepthThreshold, 0.0f, 1.0f, "%.2f");
         }
 
+        // SH band visualization
+        ImGui::Spacing();
+        if (ImGui::CollapsingHeader("SH Bands"))
+        {
+            bool l0 = (shDegreesMask & 1u) != 0u;
+            bool l1 = (shDegreesMask & 2u) != 0u;
+            bool l2 = (shDegreesMask & 4u) != 0u;
+            bool l3 = (shDegreesMask & 8u) != 0u;
+            if (ImGui::Checkbox("L0  (DC)##sh", &l0))
+                shDegreesMask = (shDegreesMask & ~1u) | (l0 ? 1u : 0u);
+            ImGui::SameLine(0, 12);
+            if (ImGui::Checkbox("L1  (Linear)##sh", &l1))
+                shDegreesMask = (shDegreesMask & ~2u) | (l1 ? 2u : 0u);
+            if (ImGui::Checkbox("L2  (Quadratic)##sh", &l2))
+                shDegreesMask = (shDegreesMask & ~4u) | (l2 ? 4u : 0u);
+            ImGui::SameLine(0, 12);
+            if (ImGui::Checkbox("L3  (Cubic)##sh", &l3))
+                shDegreesMask = (shDegreesMask & ~8u) | (l3 ? 8u : 0u);
+            const float btnW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
+            if (ImGui::Button("All##sh", ImVec2(btnW, 0)))
+                shDegreesMask = 0xFu;
+            ImGui::SameLine(0, 4);
+            if (ImGui::Button("None##sh", ImVec2(-1.0f, 0)))
+                shDegreesMask = 0u;
+        }
+
         if (depthVizEnabled || normalVizEnabled || litVizEnabled)
         {
             ImGui::Spacing();

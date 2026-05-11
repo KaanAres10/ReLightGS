@@ -19,6 +19,7 @@ layout (std140, set = 1, binding = 0) uniform Params {
     uint height;
     float tan_fovx;
     float tan_fovy;
+    uint shDegreesMask; // bits 0-3: L0-L3 enabled
 };
 
 layout (std430, set = 1, binding = 1) writeonly buffer VertexAttributes {
@@ -77,25 +78,34 @@ vec3 compute_sh() {
     ray_direction /= length(ray_direction);
     float x = ray_direction.x, y = ray_direction.y, z = ray_direction.z;
 
-    vec3 c = SH_C0 * get_sh_vec3(0);
+    vec3 c = vec3(0.0);
 
-    c -= SH_C1 * get_sh_vec3(1) * y;
-    c += SH_C1 * get_sh_vec3(2) * z;
-    c -= SH_C1 * get_sh_vec3(3) * x;
+    if ((shDegreesMask & 1u) != 0u)
+        c += SH_C0 * get_sh_vec3(0);
 
-    c += SH_C2[0] * get_sh_vec3(4) * x * y;
-    c += SH_C2[1] * get_sh_vec3(5) * y * z;
-    c += SH_C2[2] * get_sh_vec3(6) * (2.0 * z * z - x * x - y * y);
-    c += SH_C2[3] * get_sh_vec3(7) * z * x;
-    c += SH_C2[4] * get_sh_vec3(8) * (x * x - y * y);
+    if ((shDegreesMask & 2u) != 0u) {
+        c -= SH_C1 * get_sh_vec3(1) * y;
+        c += SH_C1 * get_sh_vec3(2) * z;
+        c -= SH_C1 * get_sh_vec3(3) * x;
+    }
 
-    c += SH_C3[0] * get_sh_vec3(9) * (3.0 * x * x - y * y) * y;
-    c += SH_C3[1] * get_sh_vec3(10) * x * y * z;
-    c += SH_C3[2] * get_sh_vec3(11) * (4.0 * z * z - x * x - y * y) * y;
-    c += SH_C3[3] * get_sh_vec3(12) * z * (2.0 * z * z - 3.0 * x * x - 3.0 * y * y);
-    c += SH_C3[4] * get_sh_vec3(13) * x * (4.0 * z * z - x * x - y * y);
-    c += SH_C3[5] * get_sh_vec3(14) * (x * x - y * y) * z;
-    c += SH_C3[6] * get_sh_vec3(15) * x * (x * x - 3.0 * y * y);
+    if ((shDegreesMask & 4u) != 0u) {
+        c += SH_C2[0] * get_sh_vec3(4) * x * y;
+        c += SH_C2[1] * get_sh_vec3(5) * y * z;
+        c += SH_C2[2] * get_sh_vec3(6) * (2.0 * z * z - x * x - y * y);
+        c += SH_C2[3] * get_sh_vec3(7) * z * x;
+        c += SH_C2[4] * get_sh_vec3(8) * (x * x - y * y);
+    }
+
+    if ((shDegreesMask & 8u) != 0u) {
+        c += SH_C3[0] * get_sh_vec3(9) * (3.0 * x * x - y * y) * y;
+        c += SH_C3[1] * get_sh_vec3(10) * x * y * z;
+        c += SH_C3[2] * get_sh_vec3(11) * (4.0 * z * z - x * x - y * y) * y;
+        c += SH_C3[3] * get_sh_vec3(12) * z * (2.0 * z * z - 3.0 * x * x - 3.0 * y * y);
+        c += SH_C3[4] * get_sh_vec3(13) * x * (4.0 * z * z - x * x - y * y);
+        c += SH_C3[5] * get_sh_vec3(14) * (x * x - y * y) * z;
+        c += SH_C3[6] * get_sh_vec3(15) * x * (x * x - 3.0 * y * y);
+    }
 
     c += 0.5;
 

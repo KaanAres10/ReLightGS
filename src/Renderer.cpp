@@ -5304,6 +5304,7 @@ void Renderer::updateUniforms()
 
     data.tan_fovx = tan_fovx;
     data.tan_fovy = tan_fovy;
+    data.shDegreesMask = guiManager.shDegreesMask;
 
     // Pre-flip matrices for the ImGuizmo gizmo (standard OpenGL/GLM convention)
     memcpy(guiManager.gizmoView, glm::value_ptr(camView), sizeof(float) * 16);
@@ -5757,6 +5758,7 @@ void Renderer::runAutoLabeling()
             }
             ub.tan_fovx = tan_fovx;
             ub.tan_fovy = tan_fovy;
+            ub.shDegreesMask = guiManager.shDegreesMask;
             uniformBuffer->upload(&ub, sizeof(UniformBuffer), 0);
         }
 

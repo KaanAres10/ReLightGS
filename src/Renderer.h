@@ -379,6 +379,8 @@ private:
     VmaAllocation gaussianSSAOBakePropertyAllocation = VK_NULL_HANDLE;
     std::shared_ptr<Image> gaussianSSAOBakeIdImage;
     VmaAllocation gaussianSSAOBakeIdAllocation = VK_NULL_HANDLE;
+    std::shared_ptr<Image> gaussianSSAOBakeAOImage;
+    VmaAllocation gaussianSSAOBakeAOAllocation = VK_NULL_HANDLE;
     std::shared_ptr<DescriptorSet> gaussianSSAOBakeRenderOutputSet;
 
     // Gaussian voxelization + voxel-based AO bake
@@ -408,6 +410,8 @@ private:
 
     // Cached/baked shadow mode state
     struct ShadowCacheKey {
+        uint64_t sceneGeneration = 0;
+        uint32_t numGaussians    = 0;
         float lightPos[3]    = {};
         float lightDir[3]    = {};
         int   lightType      = -1;
@@ -419,6 +423,7 @@ private:
         }
     };
     ShadowCacheKey lastShadowKey{};
+    uint64_t sceneShadowGeneration = 0;
     bool shadowCacheValid      = false;
     bool shadowRenderThisFrame_ = false;
     bool shadowRefreshPending   = false;
@@ -515,6 +520,9 @@ private:
     void createGaussianSSAOBakeTargets(uint32_t resolution);
     void createGaussianSSAOBakePipeline();
     void ensureGaussianSSAOBakeResolution(uint32_t resolution);
+    bool loadGaussianSSAOCache();
+    void saveGaussianSSAOCache(uint32_t bakeResolution, uint32_t requestedViews, uint32_t usedViews);
+    void saveGaussianSSAOCapture(uint32_t viewIndex, uint32_t bakeResolution);
     void runVoxelize();
     void runAOBake();
     void runGaussianSSAOBake();

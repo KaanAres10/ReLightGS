@@ -10,6 +10,7 @@ layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) 
 layout(rgba32f, set = 0, binding = 0) uniform readonly image2D depth_accum;
 layout(rgba32f, set = 0, binding = 1) uniform readonly image2D normal_accum;
 layout(r32ui,   set = 0, binding = 2) uniform readonly uimage2D gaussian_id_image;
+layout(rgba32f, set = 0, binding = 3) uniform writeonly image2D ao_preview_image;
 
 layout(std140, set = 1, binding = 0) uniform Params {
     vec4  camera_position;
@@ -279,6 +280,8 @@ void main() {
     if (weight <= 1e-5) return;
 
     float ssao = computeSSAO(px, worldPos, worldNormal);
+    imageStore(ao_preview_image, px, vec4(vec3(1.0 - ssao), 1.0));
+
     float scale = max(fixedPointScale, 1.0);
     uint sumAdd = uint(clamp(ssao * weight, 0.0, 1.0) * scale + 0.5);
     uint weightAdd = uint(clamp(weight, 0.0, 1.0) * scale + 0.5);

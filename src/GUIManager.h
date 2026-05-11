@@ -120,6 +120,7 @@ public:
     bool  gaussianAOBakePending    = false;
     bool  gaussianAOBaked          = false;
     bool  gaussianAODebugViz       = false;
+    bool  gaussianAOSaveBakeCaptures = true;
     int   gaussianAOBakeResolution = 512; // 512, 1024, 2048, or 4096
     int   gaussianAOBakeViews      = 24;  // 24, 40, 80, 120, 160, 240, or 320
     float gaussianAOStrength       = 1.0f;

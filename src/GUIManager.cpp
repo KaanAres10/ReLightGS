@@ -2015,6 +2015,10 @@ void GUIManager::buildGui()
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("First 40 views use the current orbit sweep. Extra views are zoomed-out AABB-fitted overview captures. 240/320 can take a while.");
 
+            ImGui::Checkbox("Save Bake Captures", &gaussianAOSaveBakeCaptures);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Writes per-view AO preview PNGs directly into this scene's ao folder while baking.");
+
             ImGui::Spacing();
             ImGui::BeginDisabled(!sceneLoaded);
             if (ImGui::Button("Bake Gaussian SSAO", ImVec2(-1.0f, 0.0f)))

@@ -535,6 +535,40 @@ namespace
         out.write(reinterpret_cast<const char *>(png.data()), static_cast<std::streamsize>(png.size()));
     }
 
+    void saveRgba32fGrayscalePreviewPng(const float *pixels, uint32_t width, uint32_t height,
+                                        const std::filesystem::path &path, uint32_t maxDimension = 1024u)
+    {
+        if (!pixels || width == 0u || height == 0u)
+            return;
+
+        const uint32_t maxWH = std::max(width, height);
+        const float scale = maxWH > maxDimension
+                                ? static_cast<float>(maxDimension) / static_cast<float>(maxWH)
+                                : 1.0f;
+        const uint32_t outW = std::max(1u, static_cast<uint32_t>(std::round(static_cast<float>(width) * scale)));
+        const uint32_t outH = std::max(1u, static_cast<uint32_t>(std::round(static_cast<float>(height) * scale)));
+
+        std::vector<uint8_t> rgba(static_cast<size_t>(outW) * outH * 4u, 255u);
+        for (uint32_t y = 0; y < outH; y++)
+        {
+            const uint32_t sy = std::min(height - 1u, static_cast<uint32_t>((static_cast<uint64_t>(y) * height) / outH));
+            for (uint32_t x = 0; x < outW; x++)
+            {
+                const uint32_t sx = std::min(width - 1u, static_cast<uint32_t>((static_cast<uint64_t>(x) * width) / outW));
+                const float v = std::clamp(pixels[(static_cast<size_t>(sy) * width + sx) * 4u], 0.0f, 1.0f);
+                const uint8_t b = static_cast<uint8_t>(std::round(v * 255.0f));
+                uint8_t *dst = rgba.data() + (static_cast<size_t>(y) * outW + x) * 4u;
+                dst[0] = b;
+                dst[1] = b;
+                dst[2] = b;
+                dst[3] = 255u;
+            }
+        }
+
+        std::filesystem::create_directories(path.parent_path());
+        saveSwapchainPng(rgba.data(), outW, outH, vk::Format::eR8G8B8A8Unorm, path.string());
+    }
+
     std::string sanitizeCaptureToken(const std::string &value, const std::string &fallback)
     {
         std::string token;
@@ -682,6 +716,33 @@ namespace
     {
         return captureDirectoryForScene(scenePathText).parent_path() / "autolabel";
     }
+
+    std::filesystem::path aoDirectoryForScene(const std::string &scenePathText)
+    {
+        return captureDirectoryForScene(scenePathText).parent_path() / "ao";
+    }
+
+    std::filesystem::path gaussianSSAOCachePathForScene(const std::string &scenePathText)
+    {
+        return aoDirectoryForScene(scenePathText) / "gaussian_ssao.bin";
+    }
+
+    struct GaussianSSAOCacheHeader
+    {
+        uint32_t magic = 0x4F415347u; // "GSAO"
+        uint32_t version = 1u;
+        uint32_t numGaussians = 0u;
+        uint32_t bakeResolution = 0u;
+        uint32_t requestedViews = 0u;
+        uint32_t usedViews = 0u;
+        uint32_t ssaoSamples = 0u;
+        uint32_t normalEstMode = 0u;
+        uint32_t depthFilterMode = 0u;
+        uint32_t isoDepthMode = 0u;
+        float ssaoRadius = 0.0f;
+        float ssaoBias = 0.0f;
+        float ssaoStrength = 0.0f;
+    };
 
     std::string makeCapturePath(uint32_t index, const GUIManager &gui, const std::string &scenePathText)
     {
@@ -1300,7 +1361,11 @@ void Renderer::closeScene()
     rawGaussianLabelMaterials.clear();
     smoothedGaussianLabelMaterials.clear();
     activeLabelMaterialSource = LabelMaterialSource::Default;
+    shadowCacheValid = false;
+    shadowRenderThisFrame_ = false;
     shadowRefreshPending = false;
+    guiManager.shadowBakePending = false;
+    guiManager.shadowBaked = false;
     aoBaked                          = false;
     lastBakedGridRes                 = 0;
     guiManager.aoBaked               = false;
@@ -1320,6 +1385,7 @@ void Renderer::closeScene()
     guiManager.aoProbeViz            = false;
     guiManager.aoBakedGridResActual  = 0;
     configuration.scene.clear();
+    sceneShadowGeneration++;
 
     camera.position = glm::vec3(5.60f, 1.55f, 2.11f);
     camera.rotation = glm::normalize(glm::quat(0.6653047f, -0.0500245f, 0.7427973f, 0.0558512f));
@@ -1505,8 +1571,12 @@ void Renderer::loadScene(const std::string &path)
     bakeGaussianSSAOPipeline.reset();
     finalizeGaussianSSAOPipeline.reset();
     gaussianSSAOBakeRenderOutputSet.reset();
+    sceneShadowGeneration++;
     shadowCacheValid = false;
-    shadowRefreshPending = false;
+    shadowRenderThisFrame_ = false;
+    shadowRefreshPending = guiManager.litVizEnabled && guiManager.shadowsEnabled;
+    guiManager.shadowBakePending = false;
+    guiManager.shadowBaked = false;
 
     loadSceneToGPU();
     resetSceneView();
@@ -2606,7 +2676,7 @@ void Renderer::createShadowDepthAccumImage()
     imageInfo.arrayLayers = 1;
     imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
     imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-    imageInfo.usage = VK_IMAGE_USAGE_STORAGE_BIT;
+    imageInfo.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
@@ -2628,14 +2698,24 @@ void Renderer::createShadowDepthAccumImage()
     auto cmd = context->beginOneTimeCommandBuffer();
     vk::ImageMemoryBarrier barrier{};
     barrier.oldLayout = vk::ImageLayout::eUndefined;
-    barrier.newLayout = vk::ImageLayout::eGeneral;
+    barrier.newLayout = vk::ImageLayout::eTransferDstOptimal;
     barrier.image = vk::Image(vkImage);
     barrier.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
     barrier.srcAccessMask = vk::AccessFlagBits::eNoneKHR;
-    barrier.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
+    barrier.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
     barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                         vk::PipelineStageFlagBits::eTransfer,
+                         {}, nullptr, nullptr, barrier);
+    cmd->clearColorImage(vk::Image(vkImage), vk::ImageLayout::eTransferDstOptimal,
+                         vk::ClearColorValue(std::array<float, 4>{0.0f, 0.0f, 0.0f, 0.0f}),
+                         vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1});
+    barrier.oldLayout = vk::ImageLayout::eTransferDstOptimal;
+    barrier.newLayout = vk::ImageLayout::eGeneral;
+    barrier.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
+    barrier.dstAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
                          vk::PipelineStageFlagBits::eComputeShader,
                          {}, nullptr, nullptr, barrier);
     context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
@@ -2922,6 +3002,11 @@ void Renderer::createGaussianSSAOBakeTargets(uint32_t resolution)
                            VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                            gaussianSSAOBakeIdImage, gaussianSSAOBakeIdAllocation,
                            "gaussian ssao bake id image");
+    createSimpleAccumImage(context, R, R,
+                           VK_FORMAT_R32G32B32A32_SFLOAT,
+                           VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                           gaussianSSAOBakeAOImage, gaussianSSAOBakeAOAllocation,
+                           "gaussian ssao bake ao preview image");
 
     gaussianSSAOBakeRenderOutputSet = std::make_shared<DescriptorSet>(context, 1);
     gaussianSSAOBakeRenderOutputSet->bindImageToDescriptorSet(
@@ -2956,6 +3041,8 @@ void Renderer::createGaussianSSAOBakePipeline()
         1, vk::DescriptorType::eStorageImage, vk::ShaderStageFlagBits::eCompute, gaussianSSAOBakeNormalImage);
     bakeInputSet->bindImageToDescriptorSet(
         2, vk::DescriptorType::eStorageImage, vk::ShaderStageFlagBits::eCompute, gaussianSSAOBakeIdImage);
+    bakeInputSet->bindImageToDescriptorSet(
+        3, vk::DescriptorType::eStorageImage, vk::ShaderStageFlagBits::eCompute, gaussianSSAOBakeAOImage);
     bakeInputSet->build();
     bakeGaussianSSAOPipeline->addDescriptorSet(0, bakeInputSet);
 
@@ -2983,6 +3070,7 @@ void Renderer::ensureGaussianSSAOBakeResolution(uint32_t resolution)
     if (gaussianSSAOBakeResolution == resolution &&
         gaussianSSAOBakeOutputImage && gaussianSSAOBakeDepthImage &&
         gaussianSSAOBakeNormalImage && gaussianSSAOBakeIdImage &&
+        gaussianSSAOBakeAOImage &&
         gaussianSSAOBakeRenderOutputSet && bakeGaussianSSAOPipeline)
     {
         return;
@@ -3029,6 +3117,133 @@ void Renderer::createGaussianSSAOPipelines()
     finalizeGaussianSSAOPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0,
                                                   sizeof(GaussianSSAOFinalizePushConstants));
     finalizeGaussianSSAOPipeline->build();
+
+    loadGaussianSSAOCache();
+}
+
+bool Renderer::loadGaussianSSAOCache()
+{
+    if (!scene || !gaussianAOBuffer)
+        return false;
+
+    const uint32_t numGaussians = static_cast<uint32_t>(scene->getNumVertices());
+    const auto cachePath = gaussianSSAOCachePathForScene(configuration.scene);
+    if (!std::filesystem::exists(cachePath))
+        return false;
+
+    std::ifstream in(cachePath, std::ios::binary);
+    if (!in)
+        return false;
+
+    GaussianSSAOCacheHeader header{};
+    in.read(reinterpret_cast<char *>(&header), sizeof(header));
+    if (!in || header.magic != 0x4F415347u || header.version != 1u ||
+        header.numGaussians != numGaussians)
+    {
+        spdlog::warn("Gaussian SSAO cache ignored: incompatible cache at {}", cachePath.string());
+        return false;
+    }
+
+    const size_t payloadBytes = static_cast<size_t>(numGaussians) * sizeof(float);
+    std::vector<float> ao(numGaussians);
+    in.read(reinterpret_cast<char *>(ao.data()), static_cast<std::streamsize>(payloadBytes));
+    if (!in)
+    {
+        spdlog::warn("Gaussian SSAO cache ignored: truncated cache at {}", cachePath.string());
+        return false;
+    }
+
+    gaussianAOBuffer->upload(ao.data(), static_cast<uint32_t>(payloadBytes), 0);
+    gaussianSSAOBaked = true;
+    guiManager.gaussianAOBaked = true;
+    spdlog::info("Loaded Gaussian SSAO cache: {} Gaussians from {}",
+                 numGaussians, cachePath.string());
+    return true;
+}
+
+void Renderer::saveGaussianSSAOCache(uint32_t bakeResolution, uint32_t requestedViews, uint32_t usedViews)
+{
+    if (!scene || !gaussianAOBuffer)
+        return;
+
+    try
+    {
+        const uint32_t numGaussians = static_cast<uint32_t>(scene->getNumVertices());
+        const size_t payloadBytes = static_cast<size_t>(numGaussians) * sizeof(float);
+        auto readback = Buffer::readback(context, static_cast<unsigned long>(payloadBytes));
+        gaussianAOBuffer->downloadTo(readback, 0, 0);
+
+        GaussianSSAOCacheHeader header{};
+        header.numGaussians = numGaussians;
+        header.bakeResolution = bakeResolution;
+        header.requestedViews = requestedViews;
+        header.usedViews = usedViews;
+        header.ssaoSamples = static_cast<uint32_t>(std::clamp(guiManager.ssaoSamples, 4, 128));
+        header.normalEstMode = static_cast<uint32_t>(guiManager.normalEstMode);
+        header.depthFilterMode = static_cast<uint32_t>(guiManager.depthFilterMode);
+        header.isoDepthMode = guiManager.isoDepthEnabled ? 1u : 0u;
+        header.ssaoRadius = guiManager.ssaoRadius;
+        header.ssaoBias = guiManager.ssaoBias;
+        header.ssaoStrength = guiManager.ssaoStrength;
+
+        const auto cachePath = gaussianSSAOCachePathForScene(configuration.scene);
+        std::filesystem::create_directories(cachePath.parent_path());
+        std::ofstream out(cachePath, std::ios::binary);
+        if (!out)
+            throw std::runtime_error("failed to open cache file");
+
+        out.write(reinterpret_cast<const char *>(&header), sizeof(header));
+        out.write(static_cast<const char *>(readback->allocation_info.pMappedData),
+                  static_cast<std::streamsize>(payloadBytes));
+        spdlog::info("Saved Gaussian SSAO cache: {}", cachePath.string());
+    }
+    catch (const std::exception &e)
+    {
+        spdlog::warn("Failed to save Gaussian SSAO cache: {}", e.what());
+    }
+}
+
+void Renderer::saveGaussianSSAOCapture(uint32_t viewIndex, uint32_t bakeResolution)
+{
+    if (!guiManager.gaussianAOSaveBakeCaptures || !gaussianSSAOBakeAOImage)
+        return;
+
+    try
+    {
+        const size_t bytes = static_cast<size_t>(bakeResolution) * bakeResolution * 4u * sizeof(float);
+        auto readback = Buffer::readback(context, static_cast<unsigned long>(bytes));
+
+        auto cmd = context->beginOneTimeCommandBuffer();
+        vk::ImageMemoryBarrier toTransfer{};
+        toTransfer.oldLayout = toTransfer.newLayout = vk::ImageLayout::eGeneral;
+        toTransfer.image = gaussianSSAOBakeAOImage->image;
+        toTransfer.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+        toTransfer.srcAccessMask = vk::AccessFlagBits::eShaderWrite | vk::AccessFlagBits::eTransferWrite;
+        toTransfer.dstAccessMask = vk::AccessFlagBits::eTransferRead;
+        toTransfer.srcQueueFamilyIndex = toTransfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader | vk::PipelineStageFlagBits::eTransfer,
+                             vk::PipelineStageFlagBits::eTransfer,
+                             {}, nullptr, nullptr, toTransfer);
+
+        vk::BufferImageCopy region{};
+        region.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
+        region.imageOffset = vk::Offset3D{0, 0, 0};
+        region.imageExtent = vk::Extent3D{bakeResolution, bakeResolution, 1};
+        cmd->copyImageToBuffer(gaussianSSAOBakeAOImage->image, vk::ImageLayout::eGeneral,
+                               readback->buffer, region);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+        readback->invalidate(0, VK_WHOLE_SIZE);
+
+        const auto captureDir = aoDirectoryForScene(configuration.scene);
+        std::ostringstream name;
+        name << "gaussian_ssao_view_" << std::setw(4) << std::setfill('0') << viewIndex << ".png";
+        saveRgba32fGrayscalePreviewPng(static_cast<const float *>(readback->allocation_info.pMappedData),
+                                       bakeResolution, bakeResolution, captureDir / name.str());
+    }
+    catch (const std::exception &e)
+    {
+        spdlog::warn("Failed to save Gaussian SSAO bake capture {}: {}", viewIndex, e.what());
+    }
 }
 
 void Renderer::runVoxelize()
@@ -3652,6 +3867,12 @@ void Renderer::runGaussianSSAOBake()
     uint32_t usedViews = 0;
 
     spdlog::info("Gaussian SSAO bake: {} views at {}x{}", cameras.size(), bakeRes, bakeRes);
+    if (guiManager.gaussianAOSaveBakeCaptures)
+    {
+        const auto aoDir = aoDirectoryForScene(configuration.scene);
+        std::filesystem::create_directories(aoDir);
+        removeGeneratedAutoLabelFiles(aoDir, {"gaussian_ssao_view_"});
+    }
 
     for (uint32_t vi = 0; vi < cameras.size(); vi++)
     {
@@ -3734,17 +3955,19 @@ void Renderer::runGaussianSSAOBake()
             return b;
         };
 
-        std::array<vk::ImageMemoryBarrier, 6> toClear = {
+        std::array<vk::ImageMemoryBarrier, 7> toClear = {
             makeClearBarrier(gaussianSSAOBakeOutputImage->image),
             makeClearBarrier(gaussianSSAOBakeDepthImage->image),
             makeClearBarrier(gaussianSSAOBakeColorImage->image),
             makeClearBarrier(gaussianSSAOBakeNormalImage->image),
             makeClearBarrier(gaussianSSAOBakePropertyImage->image),
-            makeClearBarrier(gaussianSSAOBakeIdImage->image)};
+            makeClearBarrier(gaussianSSAOBakeIdImage->image),
+            makeClearBarrier(gaussianSSAOBakeAOImage->image)};
         cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader | vk::PipelineStageFlagBits::eTransfer,
                              vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, toClear);
 
         vk::ClearColorValue clearBlack{std::array<float, 4>{0.0f, 0.0f, 0.0f, 0.0f}};
+        vk::ClearColorValue clearWhite{std::array<float, 4>{1.0f, 1.0f, 1.0f, 1.0f}};
         vk::ClearColorValue clearId{std::array<uint32_t, 4>{0xFFFFFFFFu, 0u, 0u, 0u}};
         cmd->clearColorImage(gaussianSSAOBakeOutputImage->image, vk::ImageLayout::eGeneral, clearBlack, fullRange);
         cmd->clearColorImage(gaussianSSAOBakeDepthImage->image, vk::ImageLayout::eGeneral, clearBlack, fullRange);
@@ -3752,14 +3975,16 @@ void Renderer::runGaussianSSAOBake()
         cmd->clearColorImage(gaussianSSAOBakeNormalImage->image, vk::ImageLayout::eGeneral, clearBlack, fullRange);
         cmd->clearColorImage(gaussianSSAOBakePropertyImage->image, vk::ImageLayout::eGeneral, clearBlack, fullRange);
         cmd->clearColorImage(gaussianSSAOBakeIdImage->image, vk::ImageLayout::eGeneral, clearId, fullRange);
+        cmd->clearColorImage(gaussianSSAOBakeAOImage->image, vk::ImageLayout::eGeneral, clearWhite, fullRange);
 
-        std::array<vk::ImageMemoryBarrier, 6> toRender = {
+        std::array<vk::ImageMemoryBarrier, 7> toRender = {
             makeRenderBarrier(gaussianSSAOBakeOutputImage->image),
             makeRenderBarrier(gaussianSSAOBakeDepthImage->image),
             makeRenderBarrier(gaussianSSAOBakeColorImage->image),
             makeRenderBarrier(gaussianSSAOBakeNormalImage->image),
             makeRenderBarrier(gaussianSSAOBakePropertyImage->image),
-            makeRenderBarrier(gaussianSSAOBakeIdImage->image)};
+            makeRenderBarrier(gaussianSSAOBakeIdImage->image),
+            makeRenderBarrier(gaussianSSAOBakeAOImage->image)};
         cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
                              vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, toRender);
 
@@ -3870,6 +4095,7 @@ void Renderer::runGaussianSSAOBake()
 
         context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
         usedViews++;
+        saveGaussianSSAOCapture(vi + 1u, bakeRes);
         spdlog::info("Gaussian SSAO bake: view {}/{} done", vi + 1, cameras.size());
     }
 
@@ -3889,6 +4115,10 @@ void Renderer::runGaussianSSAOBake()
 
     gaussianSSAOBaked = usedViews > 0;
     guiManager.gaussianAOBaked = gaussianSSAOBaked;
+    if (gaussianSSAOBaked)
+    {
+        saveGaussianSSAOCache(bakeRes, viewCount, usedViews);
+    }
     updateUniforms();
 
     spdlog::info("Gaussian SSAO bake complete: {} usable views, {} Gaussians",
@@ -4190,6 +4420,8 @@ startOfRenderLoop:
 
             // Build cache key from light + scene state
             ShadowCacheKey key{};
+            key.sceneGeneration      = sceneShadowGeneration;
+            key.numGaussians         = scene ? scene->getNumVertices() : 0u;
             std::memcpy(key.lightPos,    guiManager.lightPositionWorld, sizeof(key.lightPos));
             std::memcpy(key.lightDir,    guiManager.lightDirection,     sizeof(key.lightDir));
             key.lightType            = guiManager.lightType;
@@ -5594,7 +5826,7 @@ void Renderer::runAutoLabeling()
         colorStaging->invalidate(0, VK_WHOLE_SIZE);
         idStaging->invalidate(0, VK_WHOLE_SIZE);
 
-        // Save BMP for Python
+        // Save BMP for Python.
         const std::string viewPath = numberedAutoLabelPath(autoLabelViewsDir, "view_", vi, ".bmp").string();
         AutoLabeler::saveRgbBmp(
             static_cast<const float *>(colorStaging->allocation_info.pMappedData),
@@ -5752,6 +5984,13 @@ Renderer::~Renderer()
         gaussianSSAOBakeIdImage.reset();
         vmaDestroyImage(context->allocator, rawImage, gaussianSSAOBakeIdAllocation);
         gaussianSSAOBakeIdAllocation = VK_NULL_HANDLE;
+    }
+    if (gaussianSSAOBakeAOAllocation != VK_NULL_HANDLE)
+    {
+        auto rawImage = static_cast<VkImage>(gaussianSSAOBakeAOImage->image);
+        gaussianSSAOBakeAOImage.reset();
+        vmaDestroyImage(context->allocator, rawImage, gaussianSSAOBakeAOAllocation);
+        gaussianSSAOBakeAOAllocation = VK_NULL_HANDLE;
     }
     if (probeAtlasTexId)
     {

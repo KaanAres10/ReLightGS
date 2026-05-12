@@ -152,6 +152,14 @@ public:
     float lightSpecularStrength = 0.35f;
     float shadowBias = 0.020f;
 
+    float spotInnerAngle = 20.0f;
+    float spotOuterAngle = 30.0f;
+
+    bool        envMapEnabled   = false;
+    float       envMapIntensity = 1.0f;
+    char        envMapPath[512] = {};
+    std::string pendingEnvMapPath;
+
 private:
     float camPos[3] = {};
     float camEuler[3] = {};

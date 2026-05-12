@@ -1,0 +1,42 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./ibl_utils.glsl"
+
+layout(set = 0, binding = 0) uniform sampler2D envMapRaw;
+layout(rgba32f, set = 1, binding = 0) uniform writeonly image2D prefOut;
+
+layout(push_constant) uniform PC {
+    float roughness;
+    uint  numSamples;
+    uint  outW;
+    uint  outH;
+};
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(outW) || px.y >= int(outH)) return;
+
+    float u = (float(px.x) + 0.5) / float(outW);
+    float v = (float(px.y) + 0.5) / float(outH);
+    float phi   = (u - 0.5) * 2.0 * PI;
+    float theta = (v - 0.5) * PI;
+    vec3 N = normalize(vec3(cos(theta) * sin(phi), sin(theta), cos(theta) * cos(phi)));
+
+    vec3  V = N;
+
+    vec3  color  = vec3(0.0);
+    float weight = 0.0;
+    for (uint i = 0u; i < numSamples; i++) {
+        vec2 Xi = Hammersley(i, numSamples);
+        vec3 H  = ImportanceSampleGGX(Xi, roughness, N);
+        vec3 L  = normalize(2.0 * dot(V, H) * H - V);
+        float NdotL = max(dot(N, L), 0.0);
+        if (NdotL > 0.0) {
+            color  += textureLod(envMapRaw, dirToEquirect(L), 0.0).rgb * NdotL;
+            weight += NdotL;
+        }
+    }
+    imageStore(prefOut, px, vec4(color / max(weight, 1e-6), 1.0));
+}

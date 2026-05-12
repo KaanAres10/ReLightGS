@@ -96,6 +96,21 @@ void DescriptorSet::bindImageToDescriptorSet(uint32_t i, vk::DescriptorType desc
     });
 }
 
+void DescriptorSet::bindSampledImageToDescriptorSet(uint32_t binding, vk::ShaderStageFlagBits stage,
+                                                     std::shared_ptr<Image> image, vk::Sampler sampler,
+                                                     vk::ImageLayout layout)
+{
+    const vk::DescriptorSetLayoutBinding lb{
+        binding, vk::DescriptorType::eCombinedImageSampler, 1, stage};
+    const auto& bv = bindings[binding];
+    if (!bv.empty() && bv.back().layoutBinding != lb)
+        throw std::runtime_error("Binding " + std::to_string(binding) + " already exists with different layout binding");
+    bindings[binding].push_back(DescriptorBinding{
+        vk::DescriptorType::eCombinedImageSampler, lb, nullptr, {}, image,
+        vk::DescriptorImageInfo(sampler, image->imageView.get(), layout)
+    });
+}
+
 DescriptorSet::DescriptorSet(const std::shared_ptr<VulkanContext>&_context, uint8_t framesInFlight) : context(_context),
     framesInFlight(framesInFlight) {
 }

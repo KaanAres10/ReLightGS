@@ -2,6 +2,7 @@
 
 #include <fstream>
 #include <filesystem>
+#include "stb_image.h"
 
 #include "vulkan/Swapchain.h"
 
@@ -1012,6 +1013,8 @@ void Renderer::initialize()
     initializeVulkan();
     createGui();
     createCommandPool();
+    createCubeShadowImages();
+    createIblResources();
     if (!configuration.scene.empty() && hasExtension(configuration.scene, ".png"))
     {
         std::string presetPath = configuration.scene;
@@ -1571,6 +1574,17 @@ void Renderer::loadScene(const std::string &path)
     bakeGaussianSSAOPipeline.reset();
     finalizeGaussianSSAOPipeline.reset();
     gaussianSSAOBakeRenderOutputSet.reset();
+    // IBL pipelines survive scene reloads (they're re-used), but their descriptor sets
+    // must be freed before the pool reset, otherwise vkFreeDescriptorSets on stale handles
+    // corrupts the pool and later causes crashes in unrelated pipelines.
+    if (prefilterEnvPipeline) {
+        prefilterEnvPipeline->addDescriptorSet(0, nullptr);
+        prefilterEnvPipeline->addDescriptorSet(1, nullptr);
+    }
+    if (irradianceConvPipeline) {
+        irradianceConvPipeline->addDescriptorSet(0, nullptr);
+        irradianceConvPipeline->addDescriptorSet(1, nullptr);
+    }
     sceneShadowGeneration++;
     shadowCacheValid = false;
     shadowRenderThisFrame_ = false;
@@ -2556,6 +2570,56 @@ void Renderer::createLitPipeline()
     litGaussianAOSet->build();
     litPipeline->addDescriptorSet(13, litGaussianAOSet);
 
+    // set 14 – GGX-prefiltered env map (or dummy if none loaded)
+    {
+        auto img = envMapPrefilteredImage ? envMapPrefilteredImage : envMapDummyImage;
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
+            img, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
+        s->build();
+        litPipeline->addDescriptorSet(14, s);
+    }
+
+    // set 15 – BRDF LUT
+    {
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
+            brdfLutImage, brdfLutSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
+        s->build();
+        litPipeline->addDescriptorSet(15, s);
+    }
+
+    // set 16 – cubemap shadow face images (6 bindings)
+    {
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        for (int i = 0; i < 6; i++) {
+            auto face = shadowCubeFaceImages[i] ? shadowCubeFaceImages[i] : shadowDummyFaceImage;
+            s->bindImageToDescriptorSet(i, vk::DescriptorType::eStorageImage,
+                vk::ShaderStageFlagBits::eCompute, face);
+        }
+        s->build();
+        litPipeline->addDescriptorSet(16, s);
+    }
+
+    // set 17 – cube shadow view-projection matrices UBO
+    {
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
+            vk::ShaderStageFlagBits::eCompute, cubeShadowMatricesBuffer);
+        s->build();
+        litPipeline->addDescriptorSet(17, s);
+    }
+
+    // set 18 – Lambertian irradiance map (or dummy if none loaded)
+    {
+        auto img = envMapIrradianceImage ? envMapIrradianceImage : envMapDummyImage;
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
+            img, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
+        s->build();
+        litPipeline->addDescriptorSet(18, s);
+    }
+
     litPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(LitPushConstants));
     litPipeline->build();
 }
@@ -2593,6 +2657,709 @@ void Renderer::createMaterialLabPipeline()
 
     materialLabPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(MatLabPushConstants));
     materialLabPipeline->build();
+}
+
+// ── helpers ───────────────────────────────────────────────────────────────────
+
+// Creates a 2D image (no mip-level image view) and transitions it.
+static std::shared_ptr<Image> makeImage2D(
+    std::shared_ptr<VulkanContext> ctx,
+    uint32_t w, uint32_t h,
+    VkFormat fmt,
+    VkImageUsageFlags usage,
+    VmaAllocation& outAlloc,
+    vk::ImageLayout dstLayout)
+{
+    VkImageCreateInfo info{};
+    info.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    info.imageType     = VK_IMAGE_TYPE_2D;
+    info.format        = fmt;
+    info.extent        = {w, h, 1};
+    info.mipLevels     = 1;
+    info.arrayLayers   = 1;
+    info.samples       = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling        = VK_IMAGE_TILING_OPTIMAL;
+    info.usage         = usage;
+    info.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VmaAllocationCreateInfo allocInfo{};
+    allocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+    VkImage vkImg = VK_NULL_HANDLE;
+    if (vmaCreateImage(ctx->allocator, &info, &allocInfo, &vkImg, &outAlloc, nullptr) != VK_SUCCESS)
+        throw std::runtime_error("Failed to create image");
+    auto view = ctx->device->createImageViewUnique(vk::ImageViewCreateInfo{
+        {}, vk::Image(vkImg), vk::ImageViewType::e2D,
+        vk::Format(fmt), {},
+        {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}});
+    auto img = std::make_shared<Image>(vk::Image(vkImg), std::move(view),
+        vk::Format(fmt), vk::Extent2D{w, h});
+
+    vk::AccessFlags dstAccess = (dstLayout == vk::ImageLayout::eGeneral)
+        ? (vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite)
+        : vk::AccessFlagBits::eShaderRead;
+    auto cmd = ctx->beginOneTimeCommandBuffer();
+    vk::ImageMemoryBarrier b{};
+    b.oldLayout           = vk::ImageLayout::eUndefined;
+    b.newLayout           = dstLayout;
+    b.image               = vk::Image(vkImg);
+    b.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    b.srcAccessMask       = vk::AccessFlagBits::eNoneKHR;
+    b.dstAccessMask       = dstAccess;
+    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                         vk::PipelineStageFlagBits::eComputeShader,
+                         {}, nullptr, nullptr, b);
+    ctx->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+    return img;
+}
+
+// Creates a mipmapped 2D image with all mip-level views and transitions all mips to dstLayout.
+static std::shared_ptr<Image> makeImage2DMip(
+    std::shared_ptr<VulkanContext> ctx,
+    uint32_t w, uint32_t h, uint32_t mipLevels,
+    VkFormat fmt, VkImageUsageFlags usage,
+    VmaAllocation& outAlloc,
+    vk::ImageLayout dstLayout)
+{
+    VkImageCreateInfo info{};
+    info.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    info.imageType     = VK_IMAGE_TYPE_2D;
+    info.format        = fmt;
+    info.extent        = {w, h, 1};
+    info.mipLevels     = mipLevels;
+    info.arrayLayers   = 1;
+    info.samples       = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling        = VK_IMAGE_TILING_OPTIMAL;
+    info.usage         = usage;
+    info.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VmaAllocationCreateInfo allocInfo{};
+    allocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+    VkImage vkImg = VK_NULL_HANDLE;
+    if (vmaCreateImage(ctx->allocator, &info, &allocInfo, &vkImg, &outAlloc, nullptr) != VK_SUCCESS)
+        throw std::runtime_error("Failed to create mipmapped image");
+    // Main image view covers all mip levels (for sampled access)
+    auto view = ctx->device->createImageViewUnique(vk::ImageViewCreateInfo{
+        {}, vk::Image(vkImg), vk::ImageViewType::e2D,
+        vk::Format(fmt), {},
+        {vk::ImageAspectFlagBits::eColor, 0, mipLevels, 0, 1}});
+    auto img = std::make_shared<Image>(vk::Image(vkImg), std::move(view),
+        vk::Format(fmt), vk::Extent2D{w, h});
+
+    vk::AccessFlags dstAccess = (dstLayout == vk::ImageLayout::eGeneral)
+        ? (vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite)
+        : vk::AccessFlagBits::eShaderRead;
+    auto cmd = ctx->beginOneTimeCommandBuffer();
+    vk::ImageMemoryBarrier b{};
+    b.oldLayout           = vk::ImageLayout::eUndefined;
+    b.newLayout           = dstLayout;
+    b.image               = vk::Image(vkImg);
+    b.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, mipLevels, 0, 1};
+    b.srcAccessMask       = vk::AccessFlagBits::eNoneKHR;
+    b.dstAccessMask       = dstAccess;
+    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                         vk::PipelineStageFlagBits::eComputeShader,
+                         {}, nullptr, nullptr, b);
+    ctx->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+    return img;
+}
+
+// ── createCubeShadowImages ────────────────────────────────────────────────────
+
+void Renderer::createCubeShadowImages()
+{
+    // Dummy 1×1 face image used when shadows are bound for directional/spot
+    shadowDummyFaceImage = makeImage2D(context, 1, 1,
+        VK_FORMAT_R32G32B32A32_SFLOAT,
+        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        shadowDummyFaceAllocation, vk::ImageLayout::eGeneral);
+
+    // Upload {1,1,1,1} so unsampled faces return lit
+    {
+        float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+        auto stg = Buffer::staging(context, sizeof(white));
+        stg->upload(white, sizeof(white));
+        auto cmd = context->beginOneTimeCommandBuffer();
+        vk::ImageMemoryBarrier b{};
+        b.oldLayout = vk::ImageLayout::eGeneral; b.newLayout = vk::ImageLayout::eTransferDstOptimal;
+        b.image = shadowDummyFaceImage->image;
+        b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+        b.srcAccessMask = vk::AccessFlagBits::eShaderWrite; b.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, b);
+        vk::BufferImageCopy r{}; r.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1}; r.imageExtent = vk::Extent3D{1, 1, 1};
+        cmd->copyBufferToImage(stg->buffer, shadowDummyFaceImage->image, vk::ImageLayout::eTransferDstOptimal, r);
+        b.oldLayout = vk::ImageLayout::eTransferDstOptimal; b.newLayout = vk::ImageLayout::eGeneral;
+        b.srcAccessMask = vk::AccessFlagBits::eTransferWrite; b.dstAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
+        cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+    }
+
+    // Six SHADOW_MAP_SIZE face images
+    for (int i = 0; i < 6; i++) {
+        shadowCubeFaceImages[i] = makeImage2D(context, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE,
+            VK_FORMAT_R32G32B32A32_SFLOAT,
+            VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+            shadowCubeFaceAllocations[i], vk::ImageLayout::eGeneral);
+    }
+
+    // CubeShadowMatrices uniform buffer (identity matrices by default)
+    cubeShadowMatricesBuffer = Buffer::uniform(context, sizeof(CubeShadowMatrices));
+    CubeShadowMatrices identity{};
+    for (int i = 0; i < 6; i++) identity.faceViewProj[i] = glm::mat4(1.0f);
+    identity.lightNear = 0.1f; identity.lightFar = 100.0f;
+    cubeShadowMatricesBuffer->upload(&identity, sizeof(CubeShadowMatrices), 0);
+}
+
+// ── renderPointLightCubeShadow / dispatchShadowFaceRender ─────────────────────
+
+void Renderer::renderPointLightCubeShadow()
+{
+    constexpr float shadowNear = 0.1f;
+    const float shadowFar = std::max(10.0f, guiManager.lightRange + 4.0f);
+
+    const glm::vec3 lightPosWorld(
+        guiManager.lightPositionWorld[0],
+        guiManager.lightPositionWorld[1],
+        guiManager.lightPositionWorld[2]);
+    const glm::mat4 modelMat = glm::make_mat4(guiManager.sceneMatrix);
+    const glm::mat4 modelInv = glm::inverse(modelMat);
+
+    constexpr glm::vec3 faceDirs[6] = {
+        { 1, 0, 0}, {-1, 0, 0},
+        { 0, 1, 0}, { 0,-1, 0},
+        { 0, 0, 1}, { 0, 0,-1}
+    };
+    constexpr glm::vec3 faceUps[6] = {
+        {0,-1, 0}, {0,-1, 0},
+        {0, 0, 1}, {0, 0,-1},
+        {0,-1, 0}, {0,-1, 0}
+    };
+
+    const auto iters = static_cast<uint32_t>(
+        std::ceil(std::log2(static_cast<float>(scene->getNumVertices()))));
+
+    CubeShadowMatrices cubeMats{};
+    cubeMats.lightNear = shadowNear;
+    cubeMats.lightFar  = shadowFar;
+
+    for (int fi = 0; fi < 6; fi++)
+    {
+        glm::mat4 faceView      = glm::lookAt(lightPosWorld, lightPosWorld + faceDirs[fi], faceUps[fi]);
+        glm::mat4 faceViewWorld = faceView * modelMat;
+        glm::mat4 faceProj      = glm::perspective(glm::radians(90.0f), 1.0f, shadowNear, shadowFar);
+
+        for (int c = 0; c < 4; c++) {
+            faceViewWorld[c][1] *= -1.0f;
+            faceViewWorld[c][2] *= -1.0f;
+            faceProj[c][1]      *= -1.0f;
+        }
+
+        cubeMats.faceViewProj[fi] = faceProj * faceViewWorld;
+
+        UniformBuffer shadowData{};
+        shadowData.width    = SHADOW_MAP_SIZE;
+        shadowData.height   = SHADOW_MAP_SIZE;
+        shadowData.camera_position = modelInv * glm::vec4(lightPosWorld, 1.0f);
+        shadowData.view_mat = faceViewWorld;
+        shadowData.proj_mat = faceProj * faceViewWorld;
+        shadowData.tan_fovx = 1.0f;   // tan(45°)
+        shadowData.tan_fovy = 1.0f;
+        shadowUniformBuffer->upload(&shadowData, sizeof(UniformBuffer), 0);
+
+        auto shadowSubmitInfo = vk::SubmitInfo{}.setCommandBuffers(shadowPreprocessCommandBuffer.get());
+        context->queues[VulkanContext::Queue::COMPUTE].queue.submit(shadowSubmitInfo, inflightFences[0].get());
+
+        auto ret = context->device->waitForFences(inflightFences[0].get(), VK_TRUE, UINT64_MAX);
+        if (ret != vk::Result::eSuccess)
+            throw std::runtime_error("Failed to wait for cube shadow preprocess fence");
+        context->device->resetFences(inflightFences[0].get());
+
+        uint32_t shadowNumInstances = shadowTotalSumBufferHost->readOne<uint32_t>();
+        dispatchShadowFaceRender(fi, shadowNumInstances,
+                                 guiManager.shadowDepthMode, guiManager.shadowIsoThreshold,
+                                 iters);
+    }
+
+    cubeShadowMatricesBuffer->upload(&cubeMats, sizeof(CubeShadowMatrices), 0);
+}
+
+void Renderer::dispatchShadowFaceRender(
+    int faceIdx, uint32_t shadowNumInstances,
+    int shadowDepthMode, float shadowIsoThreshold,
+    uint32_t iters)
+{
+    const auto numGroups = (scene->getNumVertices() + 255) / 256;
+
+    // Rebind shadow render pipeline set 1 to this face's output image
+    {
+        auto faceOutSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        faceOutSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+            vk::ShaderStageFlagBits::eCompute, shadowCubeFaceImages[faceIdx]);
+        faceOutSet->build();
+        shadowRenderPipeline->addDescriptorSet(1, faceOutSet);
+    }
+
+    auto cmd = context->beginOneTimeCommandBuffer();
+
+    // Clear face image: eGeneral → eTransferDstOptimal → eGeneral
+    vk::ImageMemoryBarrier cb{};
+    cb.srcQueueFamilyIndex = cb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    cb.image               = shadowCubeFaceImages[faceIdx]->image;
+    cb.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    cb.srcAccessMask       = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
+    cb.dstAccessMask       = vk::AccessFlagBits::eTransferWrite;
+    cb.oldLayout           = vk::ImageLayout::eGeneral;
+    cb.newLayout           = vk::ImageLayout::eTransferDstOptimal;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                         vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, cb);
+    cmd->clearColorImage(shadowCubeFaceImages[faceIdx]->image,
+        vk::ImageLayout::eTransferDstOptimal,
+        vk::ClearColorValue(std::array<float, 4>{0.f, 0.f, 0.f, 0.f}),
+        vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1});
+    cb.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
+    cb.dstAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
+    cb.oldLayout     = vk::ImageLayout::eTransferDstOptimal;
+    cb.newLayout     = vk::ImageLayout::eGeneral;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+                         vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, cb);
+
+    // Shadow vertex attributes written by shadowPreprocessCommandBuffer
+    shadowVertexAttributeBuffer->computeWriteReadBarrier(cmd.get());
+
+    // Shadow preprocess sort → sortKBufferEven / sortVBufferEven
+    shadowPreprocessSortPipeline->bind(cmd, 0, iters % 2 == 0 ? 0 : 1);
+    const uint32_t shadowTileX = SHADOW_MAP_SIZE / 16;
+    cmd->pushConstants(shadowPreprocessSortPipeline->pipelineLayout.get(),
+                       vk::ShaderStageFlagBits::eCompute, 0, sizeof(uint32_t), &shadowTileX);
+    cmd->dispatch(numGroups, 1, 1);
+    sortKBufferEven->computeWriteReadBarrier(cmd.get());
+
+    // Radix sort (8 passes)
+    for (int i = 0; i < 8; i++)
+    {
+        sortHistPipeline->bind(cmd, 0, i % 2 == 0 ? 0 : 1);
+        auto invSize = (shadowNumInstances + numRadixSortBlocksPerWorkgroup - 1) / numRadixSortBlocksPerWorkgroup;
+        invSize = (invSize + 255) / 256;
+        if (invSize == 0) invSize = 1;
+
+        RadixSortPushConstants spc{};
+        spc.g_num_elements              = shadowNumInstances;
+        spc.g_num_blocks_per_workgroup  = numRadixSortBlocksPerWorkgroup;
+        spc.g_shift                     = static_cast<uint32_t>(i) * 8;
+        spc.g_num_workgroups            = invSize;
+
+        cmd->pushConstants(sortHistPipeline->pipelineLayout.get(),
+                           vk::ShaderStageFlagBits::eCompute, 0, sizeof(RadixSortPushConstants), &spc);
+        cmd->dispatch(invSize, 1, 1);
+        sortHistBuffer->computeWriteReadBarrier(cmd.get());
+
+        sortPipeline->bind(cmd, 0, i % 2 == 0 ? 0 : 1);
+        cmd->pushConstants(sortPipeline->pipelineLayout.get(),
+                           vk::ShaderStageFlagBits::eCompute, 0, sizeof(RadixSortPushConstants), &spc);
+        cmd->dispatch(invSize, 1, 1);
+
+        if (i % 2 == 0) {
+            sortKBufferOdd->computeWriteReadBarrier(cmd.get());
+            sortVBufferOdd->computeWriteReadBarrier(cmd.get());
+        } else {
+            sortKBufferEven->computeWriteReadBarrier(cmd.get());
+            sortVBufferEven->computeWriteReadBarrier(cmd.get());
+        }
+    }
+
+    // Shadow tile boundary
+    cmd->fillBuffer(shadowTileBoundaryBuffer->buffer, 0, VK_WHOLE_SIZE, 0);
+    Utils::BarrierBuilder()
+        .queueFamilyIndex(context->queues[VulkanContext::Queue::COMPUTE].queueFamily)
+        .addBufferBarrier(shadowTileBoundaryBuffer,
+                          vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eShaderWrite)
+        .build(cmd.get(), vk::PipelineStageFlagBits::eTransfer,
+               vk::PipelineStageFlagBits::eComputeShader);
+
+    shadowTileBoundaryPipeline->bind(cmd, 0, 0);
+    cmd->pushConstants(shadowTileBoundaryPipeline->pipelineLayout.get(),
+                       vk::ShaderStageFlagBits::eCompute, 0, sizeof(uint32_t), &shadowNumInstances);
+    cmd->dispatch((shadowNumInstances + 255) / 256, 1, 1);
+    shadowTileBoundaryBuffer->computeWriteReadBarrier(cmd.get());
+
+    // Shadow render → face image
+    shadowRenderPipeline->bind(cmd, 0, std::vector<uint32_t>{0, 0});
+    ShadowRenderPushConstants srpc{static_cast<uint32_t>(shadowDepthMode), shadowIsoThreshold};
+    cmd->pushConstants(shadowRenderPipeline->pipelineLayout.get(),
+                       vk::ShaderStageFlagBits::eCompute, 0, sizeof(ShadowRenderPushConstants), &srpc);
+    cmd->dispatch(SHADOW_MAP_SIZE / TILE_WIDTH, SHADOW_MAP_SIZE / TILE_HEIGHT, 1);
+
+    // Barrier: face write → lit read
+    vk::ImageMemoryBarrier shadowBarrier{};
+    shadowBarrier.oldLayout            = vk::ImageLayout::eGeneral;
+    shadowBarrier.newLayout            = vk::ImageLayout::eGeneral;
+    shadowBarrier.image                = shadowCubeFaceImages[faceIdx]->image;
+    shadowBarrier.subresourceRange     = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    shadowBarrier.srcAccessMask        = vk::AccessFlagBits::eShaderWrite;
+    shadowBarrier.dstAccessMask        = vk::AccessFlagBits::eShaderRead;
+    shadowBarrier.srcQueueFamilyIndex  = VK_QUEUE_FAMILY_IGNORED;
+    shadowBarrier.dstQueueFamilyIndex  = VK_QUEUE_FAMILY_IGNORED;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                         vk::PipelineStageFlagBits::eComputeShader,
+                         {}, nullptr, nullptr, shadowBarrier);
+
+    context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+}
+
+// ── createIblResources ────────────────────────────────────────────────────────
+
+void Renderer::createIblResources()
+{
+    // Samplers
+    {
+        vk::SamplerCreateInfo si{};
+        si.magFilter        = vk::Filter::eLinear;
+        si.minFilter        = vk::Filter::eLinear;
+        si.mipmapMode       = vk::SamplerMipmapMode::eLinear;
+        si.addressModeU     = vk::SamplerAddressMode::eRepeat;
+        si.addressModeV     = vk::SamplerAddressMode::eClampToEdge;
+        si.addressModeW     = vk::SamplerAddressMode::eClampToEdge;
+        si.minLod           = 0.0f;
+        si.maxLod           = VK_LOD_CLAMP_NONE;
+        si.anisotropyEnable = VK_FALSE;
+        envMapSampler = context->device->createSamplerUnique(si);
+    }
+    {
+        vk::SamplerCreateInfo si{};
+        si.magFilter    = vk::Filter::eLinear;
+        si.minFilter    = vk::Filter::eLinear;
+        si.mipmapMode   = vk::SamplerMipmapMode::eLinear;
+        si.addressModeU = vk::SamplerAddressMode::eClampToEdge;
+        si.addressModeV = vk::SamplerAddressMode::eClampToEdge;
+        si.addressModeW = vk::SamplerAddressMode::eClampToEdge;
+        si.minLod       = 0.0f;
+        si.maxLod       = 0.0f;
+        brdfLutSampler = context->device->createSamplerUnique(si);
+    }
+
+    // Dummy 1×1 white image (fallback when no HDR is loaded)
+    envMapDummyImage = makeImage2D(context, 1, 1,
+        VK_FORMAT_R32G32B32A32_SFLOAT,
+        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        envMapDummyAllocation, vk::ImageLayout::eShaderReadOnlyOptimal);
+    {
+        float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+        auto stg = Buffer::staging(context, sizeof(white));
+        stg->upload(white, sizeof(white));
+        auto cmd = context->beginOneTimeCommandBuffer();
+        vk::ImageMemoryBarrier b{};
+        b.oldLayout = vk::ImageLayout::eShaderReadOnlyOptimal; b.newLayout = vk::ImageLayout::eTransferDstOptimal;
+        b.image = envMapDummyImage->image;
+        b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+        b.srcAccessMask = vk::AccessFlagBits::eShaderRead; b.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, b);
+        vk::BufferImageCopy r{}; r.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1}; r.imageExtent = vk::Extent3D{1, 1, 1};
+        cmd->copyBufferToImage(stg->buffer, envMapDummyImage->image, vk::ImageLayout::eTransferDstOptimal, r);
+        b.oldLayout = vk::ImageLayout::eTransferDstOptimal; b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+        b.srcAccessMask = vk::AccessFlagBits::eTransferWrite; b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+        cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+    }
+
+    // BRDF LUT: 256×256 RG32F — compute once at startup
+    brdfLutImage = makeImage2D(context, BRDF_LUT_SIZE, BRDF_LUT_SIZE,
+        VK_FORMAT_R32G32_SFLOAT,
+        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+        brdfLutAllocation, vk::ImageLayout::eGeneral);
+
+    {
+        brdfLutPipeline = std::make_shared<ComputePipeline>(
+            context, std::make_shared<Shader>(context, "brdf_lut", SPV_BRDF_LUT, SPV_BRDF_LUT_len));
+        auto ds = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        ds->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+            vk::ShaderStageFlagBits::eCompute, brdfLutImage);
+        ds->build();
+        brdfLutPipeline->addDescriptorSet(0, ds);
+        brdfLutPipeline->build();
+
+        auto cmd = context->beginOneTimeCommandBuffer();
+        brdfLutPipeline->bind(cmd, 0, 0);
+        cmd->dispatch((BRDF_LUT_SIZE + 15) / 16, (BRDF_LUT_SIZE + 15) / 16, 1);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+
+        // Transition to shader read
+        auto cmd2 = context->beginOneTimeCommandBuffer();
+        vk::ImageMemoryBarrier b{};
+        b.oldLayout = vk::ImageLayout::eGeneral; b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+        b.image = brdfLutImage->image;
+        b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+        b.srcAccessMask = vk::AccessFlagBits::eShaderWrite; b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        cmd2->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                              vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
+        context->endOneTimeCommandBuffer(std::move(cmd2), VulkanContext::Queue::COMPUTE);
+        // BRDF LUT is baked; free the descriptor set so it's not stale after a pool reset.
+        brdfLutPipeline->addDescriptorSet(0, nullptr);
+    }
+
+    // Build prefilter + irradiance pipelines (dispatched on HDR load).
+    // Descriptor sets must be added before build() so the pipeline layout includes them.
+    // Use dummy images as placeholders — the actual images are bound per-dispatch.
+    {
+        auto dummySampled = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        dummySampled->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
+            envMapDummyImage, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
+        dummySampled->build();
+
+        auto dummyStorage = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        dummyStorage->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+            vk::ShaderStageFlagBits::eCompute, envMapDummyImage);
+        dummyStorage->build();
+
+        prefilterEnvPipeline = std::make_shared<ComputePipeline>(
+            context, std::make_shared<Shader>(context, "prefilter_env", SPV_PREFILTER_ENV, SPV_PREFILTER_ENV_len));
+        prefilterEnvPipeline->addDescriptorSet(0, dummySampled);
+        prefilterEnvPipeline->addDescriptorSet(1, dummyStorage);
+        prefilterEnvPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, 4 * sizeof(uint32_t));
+        prefilterEnvPipeline->build();
+        // Pipeline layout is now built; free the dummy descriptor sets immediately so they
+        // don't become stale if the descriptor pool is reset before the first HDR load.
+        prefilterEnvPipeline->addDescriptorSet(0, nullptr);
+        prefilterEnvPipeline->addDescriptorSet(1, nullptr);
+
+        auto dummySampled2 = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        dummySampled2->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
+            envMapDummyImage, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
+        dummySampled2->build();
+
+        auto dummyStorage2 = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        dummyStorage2->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+            vk::ShaderStageFlagBits::eCompute, envMapDummyImage);
+        dummyStorage2->build();
+
+        irradianceConvPipeline = std::make_shared<ComputePipeline>(
+            context, std::make_shared<Shader>(context, "irradiance_conv", SPV_IRRADIANCE_CONV, SPV_IRRADIANCE_CONV_len));
+        irradianceConvPipeline->addDescriptorSet(0, dummySampled2);
+        irradianceConvPipeline->addDescriptorSet(1, dummyStorage2);
+        irradianceConvPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, 3 * sizeof(uint32_t));
+        irradianceConvPipeline->build();
+        // Same as above — free dummy sets while pool is still valid.
+        irradianceConvPipeline->addDescriptorSet(0, nullptr);
+        irradianceConvPipeline->addDescriptorSet(1, nullptr);
+    }
+
+    // Persistent IBL images (filled on first HDR load)
+    envMapPrefilteredImage = makeImage2DMip(context, PREFILTER_W, PREFILTER_H, NUM_ENV_MIPS,
+        VK_FORMAT_R32G32B32A32_SFLOAT,
+        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+        envMapPrefilteredAlloc, vk::ImageLayout::eShaderReadOnlyOptimal);
+
+    envMapIrradianceImage = makeImage2D(context, IRRADIANCE_W, IRRADIANCE_H,
+        VK_FORMAT_R32G32B32A32_SFLOAT,
+        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+        envMapIrradianceAlloc, vk::ImageLayout::eShaderReadOnlyOptimal);
+}
+
+// ── loadEnvironmentMap ────────────────────────────────────────────────────────
+
+void Renderer::loadEnvironmentMap(const std::string& path)
+{
+    spdlog::info("loadEnvironmentMap: loading '{}'", path);
+    int w = 0, h = 0, channels = 0;
+    float* pixels = stbi_loadf(path.c_str(), &w, &h, &channels, 4);
+    if (!pixels) {
+        spdlog::warn("loadEnvironmentMap: failed to load '{}'", path);
+        return;
+    }
+    spdlog::info("loadEnvironmentMap: decoded {}x{} HDR ({} MB)", w, h,
+                 (size_t)w * h * 4 * sizeof(float) / (1024 * 1024));
+
+    // Upload HDR to raw image
+    if (envMapRawAllocation != VK_NULL_HANDLE) {
+        spdlog::info("loadEnvironmentMap: destroying previous raw image");
+        auto rawVk = static_cast<VkImage>(envMapRawImage->image);
+        envMapRawImage.reset();
+        vmaDestroyImage(context->allocator, rawVk, envMapRawAllocation);
+        envMapRawAllocation = VK_NULL_HANDLE;
+    }
+
+    spdlog::info("loadEnvironmentMap: creating raw GPU image");
+    size_t byteSize = (size_t)w * h * 4 * sizeof(float);
+    envMapRawImage = makeImage2D(context, (uint32_t)w, (uint32_t)h,
+        VK_FORMAT_R32G32B32A32_SFLOAT,
+        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        envMapRawAllocation, vk::ImageLayout::eShaderReadOnlyOptimal);
+
+    spdlog::info("loadEnvironmentMap: uploading {} MB via staging buffer",
+                 byteSize / (1024 * 1024));
+    {
+        auto stg = Buffer::staging(context, (unsigned long)byteSize);
+        stg->upload(pixels, (uint32_t)byteSize);
+        stbi_image_free(pixels);
+        spdlog::info("loadEnvironmentMap: stbi pixels freed, recording copy cmds");
+
+        auto cmd = context->beginOneTimeCommandBuffer();
+        vk::ImageMemoryBarrier b{};
+        b.oldLayout = vk::ImageLayout::eShaderReadOnlyOptimal; b.newLayout = vk::ImageLayout::eTransferDstOptimal;
+        b.image = envMapRawImage->image;
+        b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+        b.srcAccessMask = vk::AccessFlagBits::eShaderRead; b.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, b);
+        vk::BufferImageCopy region{};
+        region.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
+        region.imageExtent = vk::Extent3D{(uint32_t)w, (uint32_t)h, 1};
+        cmd->copyBufferToImage(stg->buffer, envMapRawImage->image, vk::ImageLayout::eTransferDstOptimal, region);
+        b.oldLayout = vk::ImageLayout::eTransferDstOptimal; b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+        b.srcAccessMask = vk::AccessFlagBits::eTransferWrite; b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+        cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+        spdlog::info("loadEnvironmentMap: raw image upload complete");
+    }
+
+    envMapLoadedPath = path;
+
+    spdlog::info("loadEnvironmentMap: transitioning prefiltered image to eGeneral");
+    // Transition prefiltered image (all mips) → eGeneral for storage write
+    // Use eUndefined as src so we don't need to track current layout across reloads.
+    {
+        auto cmd = context->beginOneTimeCommandBuffer();
+        vk::ImageMemoryBarrier b{};
+        b.oldLayout = vk::ImageLayout::eUndefined; b.newLayout = vk::ImageLayout::eGeneral;
+        b.image = envMapPrefilteredImage->image;
+        b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, NUM_ENV_MIPS, 0, 1};
+        b.srcAccessMask = {}; b.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                             vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+    }
+
+    spdlog::info("loadEnvironmentMap: starting prefilter dispatches ({} mips)", NUM_ENV_MIPS);
+    // Dispatch prefilterEnvPipeline for each mip
+    for (uint32_t mip = 0; mip < NUM_ENV_MIPS; mip++) {
+        uint32_t mipW = std::max(1u, PREFILTER_W >> mip);
+        uint32_t mipH = std::max(1u, PREFILTER_H >> mip);
+        spdlog::info("loadEnvironmentMap: prefilter mip {} ({}x{})", mip, mipW, mipH);
+
+        // Create per-mip single-level image view
+        auto mipViewHandle = context->device->createImageViewUnique(vk::ImageViewCreateInfo{
+            {}, envMapPrefilteredImage->image, vk::ImageViewType::e2D,
+            vk::Format::eR32G32B32A32Sfloat, {},
+            {vk::ImageAspectFlagBits::eColor, mip, 1, 0, 1}});
+        auto mipImg = std::make_shared<Image>(
+            envMapPrefilteredImage->image, std::move(mipViewHandle),
+            vk::Format::eR32G32B32A32Sfloat, vk::Extent2D{mipW, mipH});
+
+        // Set 0: envMapRaw sampler2D
+        auto rawSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        rawSet->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
+            envMapRawImage, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
+        rawSet->build();
+
+        // Set 1: mip-level output storage image
+        auto outSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        outSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+            vk::ShaderStageFlagBits::eCompute, mipImg);
+        outSet->build();
+
+        prefilterEnvPipeline->addDescriptorSet(0, rawSet);
+        prefilterEnvPipeline->addDescriptorSet(1, outSet);
+
+        float roughness = static_cast<float>(mip) / static_cast<float>(NUM_ENV_MIPS - 1);
+        uint32_t numSamples = 512u;
+        struct { float r; uint32_t n, ow, oh; } pc{roughness, numSamples, mipW, mipH};
+
+        auto cmd = context->beginOneTimeCommandBuffer();
+        prefilterEnvPipeline->bind(cmd, 0, 0);
+        cmd->pushConstants(prefilterEnvPipeline->pipelineLayout.get(),
+                           vk::ShaderStageFlagBits::eCompute, 0, sizeof(pc), &pc);
+        cmd->dispatch((mipW + 15) / 16, (mipH + 15) / 16, 1);
+
+        // Barrier between mips
+        vk::ImageMemoryBarrier b{};
+        b.oldLayout = vk::ImageLayout::eGeneral; b.newLayout = vk::ImageLayout::eGeneral;
+        b.image = envMapPrefilteredImage->image;
+        b.subresourceRange = {vk::ImageAspectFlagBits::eColor, mip, 1, 0, 1};
+        b.srcAccessMask = vk::AccessFlagBits::eShaderWrite; b.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                             vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+        spdlog::info("loadEnvironmentMap: prefilter mip {} done", mip);
+    }
+
+    spdlog::info("loadEnvironmentMap: transitioning prefiltered image to eShaderReadOnlyOptimal");
+    // Transition prefiltered → shader read
+    {
+        auto cmd = context->beginOneTimeCommandBuffer();
+        vk::ImageMemoryBarrier b{};
+        b.oldLayout = vk::ImageLayout::eGeneral; b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+        b.image = envMapPrefilteredImage->image;
+        b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, NUM_ENV_MIPS, 0, 1};
+        b.srcAccessMask = vk::AccessFlagBits::eShaderWrite; b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                             vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+    }
+
+    spdlog::info("loadEnvironmentMap: transitioning irradiance image to eGeneral");
+    // Transition irradiance image → eGeneral
+    {
+        auto cmd = context->beginOneTimeCommandBuffer();
+        vk::ImageMemoryBarrier b{};
+        b.oldLayout = vk::ImageLayout::eUndefined; b.newLayout = vk::ImageLayout::eGeneral;
+        b.image = envMapIrradianceImage->image;
+        b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+        b.srcAccessMask = {}; b.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                             vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+    }
+
+    spdlog::info("loadEnvironmentMap: dispatching irradiance convolution");
+    // Dispatch irradiance convolution
+    {
+        auto rawSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        rawSet->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
+            envMapRawImage, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
+        rawSet->build();
+
+        auto outSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        outSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+            vk::ShaderStageFlagBits::eCompute, envMapIrradianceImage);
+        outSet->build();
+
+        irradianceConvPipeline->addDescriptorSet(0, rawSet);
+        irradianceConvPipeline->addDescriptorSet(1, outSet);
+
+        struct { uint32_t n, ow, oh; } pc{2048u, IRRADIANCE_W, IRRADIANCE_H};
+        auto cmd = context->beginOneTimeCommandBuffer();
+        irradianceConvPipeline->bind(cmd, 0, 0);
+        cmd->pushConstants(irradianceConvPipeline->pipelineLayout.get(),
+                           vk::ShaderStageFlagBits::eCompute, 0, sizeof(pc), &pc);
+        cmd->dispatch((IRRADIANCE_W + 7) / 8, (IRRADIANCE_H + 7) / 8, 1);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+        spdlog::info("loadEnvironmentMap: irradiance dispatch complete");
+    }
+
+    spdlog::info("loadEnvironmentMap: transitioning irradiance to eShaderReadOnlyOptimal");
+    // Transition irradiance → shader read
+    {
+        auto cmd = context->beginOneTimeCommandBuffer();
+        vk::ImageMemoryBarrier b{};
+        b.oldLayout = vk::ImageLayout::eGeneral; b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+        b.image = envMapIrradianceImage->image;
+        b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+        b.srcAccessMask = vk::AccessFlagBits::eShaderWrite; b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                             vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+    }
+    spdlog::info("loadEnvironmentMap: DONE");
 }
 
 void Renderer::updateMatLabUniforms()
@@ -2646,13 +3413,21 @@ void Renderer::updateMatLabUniforms()
     litData.ambientColorStrength = glm::vec4(
         guiManager.lightAmbientColor[0], guiManager.lightAmbientColor[1],
         guiManager.lightAmbientColor[2], guiManager.lightAmbientStrength);
-    litData.lightDirection = glm::vec4(
-        guiManager.lightDirection[0], guiManager.lightDirection[1],
-        guiManager.lightDirection[2], 0.0f);
-    litData.specularStrength = guiManager.lightSpecularStrength;
-    litData.lightType = static_cast<uint32_t>(guiManager.lightType);
-    litData.shadowBias = 0.0f;
-    litData._pad = 0.0f;
+    {
+        float outerRad = glm::radians(guiManager.spotOuterAngle);
+        float innerRad = glm::radians(guiManager.spotInnerAngle);
+        litData.lightDirection    = glm::vec4(
+            guiManager.lightDirection[0], guiManager.lightDirection[1],
+            guiManager.lightDirection[2], std::cos(outerRad));
+        litData.specularStrength  = guiManager.lightSpecularStrength;
+        litData.lightType         = static_cast<uint32_t>(guiManager.lightType);
+        litData.shadowBias        = 0.0f;
+        litData.spotInnerAngleCos = std::cos(innerRad);
+        litData.envMapEnabled     = 0u;
+        litData.envMapIntensity   = 0.0f;
+        litData._pad1             = 0.0f;
+        litData._pad2             = 0.0f;
+    }
 
     matLabLitBuffer->upload(&litData, sizeof(LitUniformBuffer), 0);
 }
@@ -2813,12 +3588,12 @@ void Renderer::createShadowPipelines()
     shadowRenderInputSet->bindBufferToDescriptorSet(2, vk::DescriptorType::eStorageBuffer,
                                                     vk::ShaderStageFlagBits::eCompute, sortVBufferEven);
     shadowRenderInputSet->build();
-    auto shadowRenderOutputSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
-    shadowRenderOutputSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
-                                                    vk::ShaderStageFlagBits::eCompute, shadowDepthAccumImage);
-    shadowRenderOutputSet->build();
+    shadowDepthAccumOutputSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+    shadowDepthAccumOutputSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                                        vk::ShaderStageFlagBits::eCompute, shadowDepthAccumImage);
+    shadowDepthAccumOutputSet->build();
     shadowRenderPipeline->addDescriptorSet(0, shadowRenderInputSet);
-    shadowRenderPipeline->addDescriptorSet(1, shadowRenderOutputSet);
+    shadowRenderPipeline->addDescriptorSet(1, shadowDepthAccumOutputSet);
     shadowRenderPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(ShadowRenderPushConstants));
     shadowRenderPipeline->build();
 }
@@ -4185,36 +4960,45 @@ void Renderer::updateLitUniforms()
 
     if (guiManager.lightType == 0)
     {
-        // JS: shadowCamera.position.copy(lightPositionWorld)
         lightPosWorld = glm::vec3(
             guiManager.lightPositionWorld[0],
             guiManager.lightPositionWorld[1],
             guiManager.lightPositionWorld[2]);
 
-        // JS: 2 * atan(shadowFocusRadius / max(distanceToTarget, 0.25))
         float distanceToTarget = glm::length(lightPosWorld - targetWorld);
         shadowFovDeg = glm::clamp(
             glm::degrees(2.0f * std::atan(shadowFocusRadius / std::max(distanceToTarget, 0.25f))),
             35.0f, 140.0f);
-
-        // JS: far = max(10.0, distanceToTarget + shadowFocusRadius + 4.0)
         shadowFar = std::max(10.0f, distanceToTarget + shadowFocusRadius + 4.0f);
+    }
+    else if (guiManager.lightType == 2)
+    {
+        // Spot: position-based, FOV = 2 × outer angle, far = range + margin
+        lightPosWorld = glm::vec3(
+            guiManager.lightPositionWorld[0],
+            guiManager.lightPositionWorld[1],
+            guiManager.lightPositionWorld[2]);
+        shadowFovDeg = glm::clamp(guiManager.spotOuterAngle * 2.0f, 1.0f, 170.0f);
+        shadowFar    = std::max(10.0f, guiManager.lightRange + 4.0f);
     }
     else
     {
-        // Directional: anchor behind scene center instead of world origin
+        // Directional: anchor behind scene center
         lightPosWorld = targetWorld - lightDirWorld * 20.0f;
         shadowFovDeg = 30.0f;
         shadowFar = 100.0f;
     }
 
     glm::vec3 up = glm::vec3(0.0f, 1.0f, 0.0f);
-    glm::vec3 toTarget = glm::normalize(targetWorld - lightPosWorld);
+    // Spot aims along its cone axis; point/directional aim at scene center
+    glm::vec3 lookTarget = (guiManager.lightType == 2)
+        ? lightPosWorld + lightDirWorld
+        : targetWorld;
+    glm::vec3 toTarget = glm::normalize(lookTarget - lightPosWorld);
     if (std::abs(glm::dot(toTarget, up)) > 0.99f)
         up = glm::vec3(0.0f, 0.0f, 1.0f);
 
-    // JS: shadowCamera.position.copy(lightPositionWorld); shadowCamera.lookAt(shadowTarget)
-    glm::mat4 lightCamView = glm::lookAt(lightPosWorld, targetWorld, up);
+    glm::mat4 lightCamView = glm::lookAt(lightPosWorld, lookTarget, up);
     glm::mat4 lightViewWorld = lightCamView * modelMat;
     float shadowTanFov = std::tan(glm::radians(shadowFovDeg) * 0.5f);
     glm::mat4 lightProj = glm::perspective(glm::radians(shadowFovDeg), 1.0f, shadowNear, shadowFar);
@@ -4258,11 +5042,19 @@ void Renderer::updateLitUniforms()
     litData.ambientColorStrength = glm::vec4(
         guiManager.lightAmbientColor[0], guiManager.lightAmbientColor[1],
         guiManager.lightAmbientColor[2], guiManager.lightAmbientStrength);
-    litData.lightDirection = glm::vec4(lightDirModel, 0.0f);
-    litData.specularStrength = guiManager.lightSpecularStrength;
-    litData.lightType = static_cast<uint32_t>(guiManager.lightType);
-    litData.shadowBias = guiManager.shadowBias;
-    litData._pad = 0.0f;
+    {
+        float outerRad = glm::radians(guiManager.spotOuterAngle);
+        float innerRad = glm::radians(guiManager.spotInnerAngle);
+        litData.lightDirection    = glm::vec4(lightDirModel, std::cos(outerRad));
+        litData.specularStrength  = guiManager.lightSpecularStrength;
+        litData.lightType         = static_cast<uint32_t>(guiManager.lightType);
+        litData.shadowBias        = guiManager.shadowBias;
+        litData.spotInnerAngleCos = std::cos(innerRad);
+        litData.envMapEnabled     = (guiManager.envMapEnabled && !envMapLoadedPath.empty()) ? 1u : 0u;
+        litData.envMapIntensity   = guiManager.envMapIntensity;
+        litData._pad1             = 0.0f;
+        litData._pad2             = 0.0f;
+    }
     litUniformBuffer->upload(&litData, sizeof(LitUniformBuffer), 0);
 
     updateAOUniforms();
@@ -4381,6 +5173,22 @@ void Renderer::draw()
     {
         runGaussianSSAOBake();
     }
+    if (!guiManager.pendingEnvMapPath.empty())
+    {
+        try {
+            loadEnvironmentMap(guiManager.pendingEnvMapPath);
+            guiManager.pendingEnvMapPath.clear();
+            if (sceneLoaded) {
+                createLitPipeline();
+            }
+        } catch (const std::exception& e) {
+            spdlog::error("loadEnvironmentMap EXCEPTION: {}", e.what());
+            guiManager.pendingEnvMapPath.clear();
+        } catch (...) {
+            spdlog::error("loadEnvironmentMap UNKNOWN EXCEPTION");
+            guiManager.pendingEnvMapPath.clear();
+        }
+    }
     if (sceneLoaded)
     {
         applyLabelMaterialSelection(false, true);
@@ -4428,6 +5236,8 @@ startOfRenderLoop:
             std::memcpy(key.sceneMatrix, guiManager.sceneMatrix,        sizeof(key.sceneMatrix));
             key.shadowDepthMode      = guiManager.shadowDepthMode;
             key.shadowIsoThreshold   = guiManager.shadowIsoThreshold;
+            key.lightRange           = guiManager.lightRange;
+            key.spotOuterAngle       = guiManager.spotOuterAngle;
 
             bool lightChanged = !shadowCacheValid || !(key == lastShadowKey);
             int  mode = guiManager.shadowUpdateMode;
@@ -4441,13 +5251,18 @@ startOfRenderLoop:
 
             if (shadowRenderThisFrame_)
             {
-                auto shadowSubmitInfo = vk::SubmitInfo{}.setCommandBuffers(shadowPreprocessCommandBuffer.get());
-                context->queues[VulkanContext::Queue::COMPUTE].queue.submit(shadowSubmitInfo, inflightFences[0].get());
+                if (guiManager.lightType == 0) {
+                    // Point light: render 6 cube faces before the main render command buffer
+                    renderPointLightCubeShadow();
+                } else {
+                    auto shadowSubmitInfo = vk::SubmitInfo{}.setCommandBuffers(shadowPreprocessCommandBuffer.get());
+                    context->queues[VulkanContext::Queue::COMPUTE].queue.submit(shadowSubmitInfo, inflightFences[0].get());
 
-                ret = context->device->waitForFences(inflightFences[0].get(), VK_TRUE, UINT64_MAX);
-                if (ret != vk::Result::eSuccess)
-                    throw std::runtime_error("Failed to wait for shadow preprocess fence");
-                context->device->resetFences(inflightFences[0].get());
+                    ret = context->device->waitForFences(inflightFences[0].get(), VK_TRUE, UINT64_MAX);
+                    if (ret != vk::Result::eSuccess)
+                        throw std::runtime_error("Failed to wait for shadow preprocess fence");
+                    context->device->resetFences(inflightFences[0].get());
+                }
 
                 lastShadowKey    = key;
                 shadowCacheValid = true;
@@ -4819,100 +5634,107 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
     // ── shadow pass (runs first, uses shared sort buffers) ───────────────────
     if (guiManager.litVizEnabled && !guiManager.depthVizEnabled && shadowRenderThisFrame_)
     {
-        uint32_t shadowNumInstances = shadowTotalSumBufferHost->readOne<uint32_t>();
-
-        // Ensure shadow vertex attributes (written by shadowPreprocessCommandBuffer) are visible
-        shadowVertexAttributeBuffer->computeWriteReadBarrier(renderCommandBuffer.get());
-
-        // Shadow preprocess sort → sortKBufferEven / sortVBufferEven
-        shadowPreprocessSortPipeline->bind(renderCommandBuffer, 0, iters % 2 == 0 ? 0 : 1);
-        const uint32_t shadowTileX = SHADOW_MAP_SIZE / 16;
-        renderCommandBuffer->pushConstants(shadowPreprocessSortPipeline->pipelineLayout.get(),
-                                           vk::ShaderStageFlagBits::eCompute, 0,
-                                           sizeof(uint32_t), &shadowTileX);
-        renderCommandBuffer->dispatch(numGroups, 1, 1);
-        sortKBufferEven->computeWriteReadBarrier(renderCommandBuffer.get());
-
-        // Shadow radix sort
-        for (int i = 0; i < 8; i++)
+        // Point light: 6-face cubemap shadows rendered pre-frame in renderPointLightCubeShadow()
+        if (guiManager.lightType != 0)
         {
-            sortHistPipeline->bind(renderCommandBuffer, 0, i % 2 == 0 ? 0 : 1);
-            auto invSize = (shadowNumInstances + numRadixSortBlocksPerWorkgroup - 1) / numRadixSortBlocksPerWorkgroup;
-            invSize = (invSize + 255) / 256;
-            if (invSize == 0)
-                invSize = 1;
+            uint32_t shadowNumInstances = shadowTotalSumBufferHost->readOne<uint32_t>();
 
-            RadixSortPushConstants spc{};
-            spc.g_num_elements = shadowNumInstances;
-            spc.g_num_blocks_per_workgroup = numRadixSortBlocksPerWorkgroup;
-            spc.g_shift = static_cast<uint32_t>(i) * 8;
-            spc.g_num_workgroups = invSize;
+            // Ensure shadow vertex attributes (written by shadowPreprocessCommandBuffer) are visible
+            shadowVertexAttributeBuffer->computeWriteReadBarrier(renderCommandBuffer.get());
 
-            renderCommandBuffer->pushConstants(sortHistPipeline->pipelineLayout.get(),
+            // Shadow preprocess sort → sortKBufferEven / sortVBufferEven
+            shadowPreprocessSortPipeline->bind(renderCommandBuffer, 0, iters % 2 == 0 ? 0 : 1);
+            const uint32_t shadowTileX = SHADOW_MAP_SIZE / 16;
+            renderCommandBuffer->pushConstants(shadowPreprocessSortPipeline->pipelineLayout.get(),
                                                vk::ShaderStageFlagBits::eCompute, 0,
-                                               sizeof(RadixSortPushConstants), &spc);
-            renderCommandBuffer->dispatch(invSize, 1, 1);
-            sortHistBuffer->computeWriteReadBarrier(renderCommandBuffer.get());
+                                               sizeof(uint32_t), &shadowTileX);
+            renderCommandBuffer->dispatch(numGroups, 1, 1);
+            sortKBufferEven->computeWriteReadBarrier(renderCommandBuffer.get());
 
-            sortPipeline->bind(renderCommandBuffer, 0, i % 2 == 0 ? 0 : 1);
-            renderCommandBuffer->pushConstants(sortPipeline->pipelineLayout.get(),
+            // Shadow radix sort
+            for (int i = 0; i < 8; i++)
+            {
+                sortHistPipeline->bind(renderCommandBuffer, 0, i % 2 == 0 ? 0 : 1);
+                auto invSize = (shadowNumInstances + numRadixSortBlocksPerWorkgroup - 1) / numRadixSortBlocksPerWorkgroup;
+                invSize = (invSize + 255) / 256;
+                if (invSize == 0)
+                    invSize = 1;
+
+                RadixSortPushConstants spc{};
+                spc.g_num_elements = shadowNumInstances;
+                spc.g_num_blocks_per_workgroup = numRadixSortBlocksPerWorkgroup;
+                spc.g_shift = static_cast<uint32_t>(i) * 8;
+                spc.g_num_workgroups = invSize;
+
+                renderCommandBuffer->pushConstants(sortHistPipeline->pipelineLayout.get(),
+                                                   vk::ShaderStageFlagBits::eCompute, 0,
+                                                   sizeof(RadixSortPushConstants), &spc);
+                renderCommandBuffer->dispatch(invSize, 1, 1);
+                sortHistBuffer->computeWriteReadBarrier(renderCommandBuffer.get());
+
+                sortPipeline->bind(renderCommandBuffer, 0, i % 2 == 0 ? 0 : 1);
+                renderCommandBuffer->pushConstants(sortPipeline->pipelineLayout.get(),
+                                                   vk::ShaderStageFlagBits::eCompute, 0,
+                                                   sizeof(RadixSortPushConstants), &spc);
+                renderCommandBuffer->dispatch(invSize, 1, 1);
+
+                if (i % 2 == 0)
+                {
+                    sortKBufferOdd->computeWriteReadBarrier(renderCommandBuffer.get());
+                    sortVBufferOdd->computeWriteReadBarrier(renderCommandBuffer.get());
+                }
+                else
+                {
+                    sortKBufferEven->computeWriteReadBarrier(renderCommandBuffer.get());
+                    sortVBufferEven->computeWriteReadBarrier(renderCommandBuffer.get());
+                }
+            }
+
+            // Shadow tile boundary
+            renderCommandBuffer->fillBuffer(shadowTileBoundaryBuffer->buffer, 0, VK_WHOLE_SIZE, 0);
+            Utils::BarrierBuilder()
+                .queueFamilyIndex(context->queues[VulkanContext::Queue::COMPUTE].queueFamily)
+                .addBufferBarrier(shadowTileBoundaryBuffer, vk::AccessFlagBits::eTransferWrite,
+                                  vk::AccessFlagBits::eShaderWrite)
+                .build(renderCommandBuffer.get(), vk::PipelineStageFlagBits::eTransfer,
+                       vk::PipelineStageFlagBits::eComputeShader);
+
+            shadowTileBoundaryPipeline->bind(renderCommandBuffer, 0, 0);
+            renderCommandBuffer->pushConstants(shadowTileBoundaryPipeline->pipelineLayout.get(),
                                                vk::ShaderStageFlagBits::eCompute, 0,
-                                               sizeof(RadixSortPushConstants), &spc);
-            renderCommandBuffer->dispatch(invSize, 1, 1);
+                                               sizeof(uint32_t), &shadowNumInstances);
+            renderCommandBuffer->dispatch((shadowNumInstances + 255) / 256, 1, 1);
+            shadowTileBoundaryBuffer->computeWriteReadBarrier(renderCommandBuffer.get());
 
-            if (i % 2 == 0)
-            {
-                sortKBufferOdd->computeWriteReadBarrier(renderCommandBuffer.get());
-                sortVBufferOdd->computeWriteReadBarrier(renderCommandBuffer.get());
-            }
-            else
-            {
-                sortKBufferEven->computeWriteReadBarrier(renderCommandBuffer.get());
-                sortVBufferEven->computeWriteReadBarrier(renderCommandBuffer.get());
-            }
+            // Restore set 1 to shadowDepthAccumImage (may have been replaced by a cube face)
+            shadowRenderPipeline->addDescriptorSet(1, shadowDepthAccumOutputSet);
+
+            // Shadow render → shadowDepthAccumImage
+            shadowRenderPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0});
+            ShadowRenderPushConstants srpc{
+                static_cast<uint32_t>(guiManager.shadowDepthMode),
+                guiManager.shadowIsoThreshold
+            };
+            renderCommandBuffer->pushConstants(shadowRenderPipeline->pipelineLayout.get(),
+                                               vk::ShaderStageFlagBits::eCompute, 0,
+                                               sizeof(ShadowRenderPushConstants), &srpc);
+            renderCommandBuffer->dispatch(SHADOW_MAP_SIZE / TILE_WIDTH, SHADOW_MAP_SIZE / TILE_HEIGHT, 1);
+
+            // Barrier: shadow render write → lit pass read
+            vk::ImageMemoryBarrier shadowBarrier{};
+            shadowBarrier.oldLayout = vk::ImageLayout::eGeneral;
+            shadowBarrier.newLayout = vk::ImageLayout::eGeneral;
+            shadowBarrier.image = shadowDepthAccumImage->image;
+            shadowBarrier.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+            shadowBarrier.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
+            shadowBarrier.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+            shadowBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            shadowBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            renderCommandBuffer->pipelineBarrier(
+                vk::PipelineStageFlagBits::eComputeShader,
+                vk::PipelineStageFlagBits::eComputeShader,
+                {}, nullptr, nullptr, shadowBarrier);
         }
-
-        // Shadow tile boundary
-        renderCommandBuffer->fillBuffer(shadowTileBoundaryBuffer->buffer, 0, VK_WHOLE_SIZE, 0);
-        Utils::BarrierBuilder()
-            .queueFamilyIndex(context->queues[VulkanContext::Queue::COMPUTE].queueFamily)
-            .addBufferBarrier(shadowTileBoundaryBuffer, vk::AccessFlagBits::eTransferWrite,
-                              vk::AccessFlagBits::eShaderWrite)
-            .build(renderCommandBuffer.get(), vk::PipelineStageFlagBits::eTransfer,
-                   vk::PipelineStageFlagBits::eComputeShader);
-
-        shadowTileBoundaryPipeline->bind(renderCommandBuffer, 0, 0);
-        renderCommandBuffer->pushConstants(shadowTileBoundaryPipeline->pipelineLayout.get(),
-                                           vk::ShaderStageFlagBits::eCompute, 0,
-                                           sizeof(uint32_t), &shadowNumInstances);
-        renderCommandBuffer->dispatch((shadowNumInstances + 255) / 256, 1, 1);
-        shadowTileBoundaryBuffer->computeWriteReadBarrier(renderCommandBuffer.get());
-
-        // Shadow render → shadowDepthAccumImage
-        shadowRenderPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0});
-        ShadowRenderPushConstants srpc{
-            static_cast<uint32_t>(guiManager.shadowDepthMode),
-            guiManager.shadowIsoThreshold
-        };
-        renderCommandBuffer->pushConstants(shadowRenderPipeline->pipelineLayout.get(),
-                                           vk::ShaderStageFlagBits::eCompute, 0,
-                                           sizeof(ShadowRenderPushConstants), &srpc);
-        renderCommandBuffer->dispatch(SHADOW_MAP_SIZE / TILE_WIDTH, SHADOW_MAP_SIZE / TILE_HEIGHT, 1);
-
-        // Barrier: shadow render write → lit pass read
-        vk::ImageMemoryBarrier shadowBarrier{};
-        shadowBarrier.oldLayout = vk::ImageLayout::eGeneral;
-        shadowBarrier.newLayout = vk::ImageLayout::eGeneral;
-        shadowBarrier.image = shadowDepthAccumImage->image;
-        shadowBarrier.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-        shadowBarrier.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
-        shadowBarrier.dstAccessMask = vk::AccessFlagBits::eShaderRead;
-        shadowBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        shadowBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        renderCommandBuffer->pipelineBarrier(
-            vk::PipelineStageFlagBits::eComputeShader,
-            vk::PipelineStageFlagBits::eComputeShader,
-            {}, nullptr, nullptr, shadowBarrier);
 
         // Shadow map is now populated; mark bake complete so the GUI status updates.
         if (guiManager.shadowUpdateMode == 2 && (guiManager.shadowBakePending || shadowRefreshPending)) {
@@ -4956,17 +5778,13 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         renderCommandBuffer->pushConstants(sortHistPipeline->pipelineLayout.get(),
                                            vk::ShaderStageFlagBits::eCompute, 0,
                                            sizeof(RadixSortPushConstants), &pushConstants);
-
         renderCommandBuffer->dispatch(invocationSize, 1, 1);
-
         sortHistBuffer->computeWriteReadBarrier(renderCommandBuffer.get());
-
         sortPipeline->bind(renderCommandBuffer, 0, i % 2 == 0 ? 0 : 1);
         renderCommandBuffer->pushConstants(sortPipeline->pipelineLayout.get(),
                                            vk::ShaderStageFlagBits::eCompute, 0,
                                            sizeof(RadixSortPushConstants), &pushConstants);
         renderCommandBuffer->dispatch(invocationSize, 1, 1);
-
         if (i % 2 == 0)
         {
             sortKBufferOdd->computeWriteReadBarrier(renderCommandBuffer.get());
@@ -5166,7 +5984,7 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         else if (runLitViz)
         {
             litPipeline->bind(renderCommandBuffer, 0,
-                              std::vector<uint32_t>{0, 0, 0, 0, 0, currentImageIndex, 0, 0, 0, 0, 0, 0, 0, 0});
+                              std::vector<uint32_t>{0, 0, 0, 0, 0, currentImageIndex, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
             LitPushConstants npc{
                 static_cast<uint32_t>(guiManager.normalEstMode),
                 static_cast<uint32_t>(guiManager.depthFilterMode),
@@ -5259,7 +6077,6 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
                                              vk::DependencyFlagBits::eByRegion, nullptr, nullptr, imageMemoryBarrier);
     }
     renderCommandBuffer->end();
-
     return true;
 }
 

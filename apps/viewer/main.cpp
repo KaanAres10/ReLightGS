@@ -9,6 +9,7 @@
 
 int main(int argc, char** argv) {
     spdlog::set_pattern("[%H:%M:%S] [%^%L%$] %v");
+    spdlog::flush_on(spdlog::level::trace);  // flush every message so crash location is accurate
 
     args::ArgumentParser parser("Vulkan Splatting");
     args::HelpFlag helpFlag{parser, "help", "Display this help menu", {'h', "help"}};

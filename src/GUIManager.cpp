@@ -767,8 +767,74 @@ void GUIManager::buildGui()
                     ImGuizmo::RecomposeMatrixFromComponents(lt, lr, ls, lightMatrix);
                 }
             }
+            else if (lightType == 2)
+            {
+                // Spot light: cone visual (apex + outer/inner ring + spokes)
+                const glm::vec3 lp(lightPositionWorld[0], lightPositionWorld[1], lightPositionWorld[2]);
+                glm::vec3 dir = glm::normalize(glm::vec3(lightDirection[0], lightDirection[1], lightDirection[2]));
+                glm::vec3 side = glm::normalize(glm::cross(
+                    std::fabs(dir.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0), dir));
+                glm::vec3 up3 = glm::cross(dir, side);
+
+                const float coneLen  = glm::clamp(lightRange * 0.4f, 0.5f, 3.0f);
+                const float outerRad = coneLen * std::tan(glm::radians(spotOuterAngle));
+                const float innerRad = coneLen * std::tan(glm::radians(spotInnerAngle));
+                const glm::vec3 coneBase = lp + dir * coneLen;
+                constexpr int SEGS = 32;
+                constexpr float TWO_PI = 6.28318530f;
+                const ImU32 innerCol = IM_COL32(255, 210, 80, 110);
+
+                // Outer ring
+                for (int i = 0; i < SEGS; i++)
+                {
+                    float a0 = i * TWO_PI / SEGS, a1 = (i + 1) * TWO_PI / SEGS;
+                    glm::vec3 p0 = coneBase + side * cosf(a0) * outerRad + up3 * sinf(a0) * outerRad;
+                    glm::vec3 p1 = coneBase + side * cosf(a1) * outerRad + up3 * sinf(a1) * outerRad;
+                    auto [pa, oka] = project(p0.x, p0.y, p0.z);
+                    auto [pb, okb] = project(p1.x, p1.y, p1.z);
+                    if (oka && okb) bgList->AddLine(pa, pb, col, 1.5f);
+                }
+                // Inner ring (softer)
+                for (int i = 0; i < SEGS; i++)
+                {
+                    float a0 = i * TWO_PI / SEGS, a1 = (i + 1) * TWO_PI / SEGS;
+                    glm::vec3 p0 = coneBase + side * cosf(a0) * innerRad + up3 * sinf(a0) * innerRad;
+                    glm::vec3 p1 = coneBase + side * cosf(a1) * innerRad + up3 * sinf(a1) * innerRad;
+                    auto [pa, oka] = project(p0.x, p0.y, p0.z);
+                    auto [pb, okb] = project(p1.x, p1.y, p1.z);
+                    if (oka && okb) bgList->AddLine(pa, pb, innerCol, 1.0f);
+                }
+                // 4 spokes from apex to outer ring
+                for (int i = 0; i < 4; i++)
+                {
+                    float a = i * TWO_PI / 4.0f;
+                    glm::vec3 rim = coneBase + side * cosf(a) * outerRad + up3 * sinf(a) * outerRad;
+                    auto [pa, oka] = project(lp.x, lp.y, lp.z);
+                    auto [pb, okb] = project(rim.x, rim.y, rim.z);
+                    if (oka && okb) bgList->AddLine(pa, pb, col, 1.5f);
+                }
+                // Apex dot
+                auto [ctr, ctrOk] = project(lp.x, lp.y, lp.z);
+                if (ctrOk) bgList->AddCircleFilled(ctr, 3.5f, col);
+
+                // Rebuild matrix from position + direction when gizmo is idle
+                if (!ImGuizmo::IsUsing())
+                {
+                    glm::vec3 zA = dir;
+                    glm::vec3 upV = std::fabs(zA.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+                    glm::vec3 xA = glm::normalize(glm::cross(upV, zA));
+                    glm::vec3 yA = glm::cross(zA, xA);
+                    glm::mat4 m(1.0f);
+                    m[0] = glm::vec4(xA, 0);
+                    m[1] = glm::vec4(yA, 0);
+                    m[2] = glm::vec4(zA, 0);
+                    m[3] = glm::vec4(lp, 1);   // position encoded here
+                    memcpy(lightMatrix, glm::value_ptr(m), sizeof(lightMatrix));
+                }
+            }
             else
             {
+                // Directional light: arrow visual
                 glm::vec3 dir = glm::normalize(glm::vec3(lightDirection[0], lightDirection[1], lightDirection[2]));
                 glm::vec3 perp = glm::normalize(glm::cross(
                     dir, std::fabs(dir.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0)));
@@ -812,9 +878,12 @@ void GUIManager::buildGui()
             {
                 ImGuizmo::SetID(LIGHT_GIZMO_ID);
                 ImGuizmo::SetDrawlist(bgList);
-                const auto lop = (lightType == 0) ? ImGuizmo::TRANSLATE : ImGuizmo::ROTATE;
+                ImGuizmo::OPERATION lop;
+                if (lightType == 1)       lop = ImGuizmo::ROTATE;
+                else if (lightType == 2)  lop = ImGuizmo::TRANSLATE;
+                else                      lop = ImGuizmo::TRANSLATE;
                 ImGuizmo::Manipulate(gizmoView, gizmoProj, lop, ImGuizmo::WORLD, lightMatrix);
-                if (lightType == 0)
+                if (lightType == 0 || lightType == 2)
                 {
                     lightPositionWorld[0] = lightMatrix[12];
                     lightPositionWorld[1] = lightMatrix[13];
@@ -1177,12 +1246,18 @@ void GUIManager::buildGui()
         ImGui::Spacing();
         if (ImGui::CollapsingHeader("LIGHT##ml", ImGuiTreeNodeFlags_DefaultOpen))
         {
-            const float halfW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
+            const float thirdW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
             ImGui::Text("Type");
             ImGui::PushStyleColor(ImGuiCol_Button,
                                   lightType == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
-            if (ImGui::Button("Point##mlt", ImVec2(halfW, 0)))
+            if (ImGui::Button("Point##mlt", ImVec2(thirdW, 0)))
                 lightType = 0;
+            ImGui::PopStyleColor();
+            ImGui::SameLine(0, 4);
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                                  lightType == 2 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+            if (ImGui::Button("Spot##mlt", ImVec2(thirdW, 0)))
+                lightType = 2;
             ImGui::PopStyleColor();
             ImGui::SameLine(0, 4);
             ImGui::PushStyleColor(ImGuiCol_Button,
@@ -1200,6 +1275,25 @@ void GUIManager::buildGui()
                 ImGui::Text("Range");
                 ImGui::SetNextItemWidth(-1.0f);
                 ImGui::SliderFloat("##mlrng", &lightRange, 0.1f, 200.0f, "%.1f");
+            }
+            else if (lightType == 2)
+            {
+                ImGui::Text("Position");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::DragFloat3("##mlspos", lightPositionWorld, 0.05f, -1000.0f, 1000.0f, "%.2f");
+                ImGui::Text("Direction (toward scene)");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::DragFloat3("##mlsdir", lightDirection, 0.01f, -1.0f, 1.0f, "%.2f");
+                ImGui::Text("Range");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##mlsrng", &lightRange, 0.1f, 200.0f, "%.1f");
+                ImGui::Text("Inner Angle");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##mlsina", &spotInnerAngle, 1.0f, 89.0f, "%.1f deg");
+                ImGui::Text("Outer Angle");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##mlsoua", &spotOuterAngle, 1.0f, 90.0f, "%.1f deg");
+                if (spotInnerAngle > spotOuterAngle) spotInnerAngle = spotOuterAngle;
             }
             else
             {
@@ -1678,11 +1772,17 @@ void GUIManager::buildGui()
             {
                 ImGui::Spacing();
                 ImGui::Text("Type");
-                const float typeW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
+                const float typeW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
                 ImGui::PushStyleColor(ImGuiCol_Button,
                                       lightType == 0 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
                 if (ImGui::Button("Point##lt", ImVec2(typeW, 0.0f)))
                     lightType = 0;
+                ImGui::PopStyleColor();
+                ImGui::SameLine(0, 4);
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                                      lightType == 2 ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                if (ImGui::Button("Spot##lt", ImVec2(typeW, 0.0f)))
+                    lightType = 2;
                 ImGui::PopStyleColor();
                 ImGui::SameLine(0, 4);
                 ImGui::PushStyleColor(ImGuiCol_Button,
@@ -1708,6 +1808,25 @@ void GUIManager::buildGui()
                     ImGui::Text("Range");
                     ImGui::SetNextItemWidth(-1.0f);
                     ImGui::SliderFloat("##lrng", &lightRange, 0.1f, 200.0f, "%.1f");
+                }
+                else if (lightType == 2)
+                {
+                    ImGui::Text("Position");
+                    ImGui::SetNextItemWidth(-1.0f);
+                    ImGui::DragFloat3("##lspos", lightPositionWorld, 0.05f, -1000.0f, 1000.0f, "%.2f");
+                    ImGui::Text("Direction (toward scene)");
+                    ImGui::SetNextItemWidth(-1.0f);
+                    ImGui::DragFloat3("##lsdir", lightDirection, 0.01f, -1.0f, 1.0f, "%.2f");
+                    ImGui::Text("Range");
+                    ImGui::SetNextItemWidth(-1.0f);
+                    ImGui::SliderFloat("##lsrng", &lightRange, 0.1f, 200.0f, "%.1f");
+                    ImGui::Text("Inner Angle");
+                    ImGui::SetNextItemWidth(-1.0f);
+                    ImGui::SliderFloat("##lsina", &spotInnerAngle, 1.0f, 89.0f, "%.1f deg");
+                    ImGui::Text("Outer Angle");
+                    ImGui::SetNextItemWidth(-1.0f);
+                    ImGui::SliderFloat("##lsoua", &spotOuterAngle, 1.0f, 90.0f, "%.1f deg");
+                    if (spotInnerAngle > spotOuterAngle) spotInnerAngle = spotOuterAngle;
                 }
                 else
                 {
@@ -1743,6 +1862,43 @@ void GUIManager::buildGui()
                 ImGui::Text("Specular");
                 ImGui::SetNextItemWidth(-1.0f);
                 ImGui::SliderFloat("##spec", &lightSpecularStrength, 0.0f, 2.0f, "%.2f");
+                ImGui::Spacing();
+            }
+
+            if (ImGui::CollapsingHeader("ENVIRONMENT MAP"))
+            {
+                ImGui::Spacing();
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                    envMapEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
+                if (ImGui::Button(envMapEnabled ? "IBL  [ON]" : "IBL [OFF]", ImVec2(-1.0f, 0.0f)))
+                    envMapEnabled = !envMapEnabled;
+                ImGui::PopStyleColor(2);
+
+                ImGui::Spacing();
+                ImGui::Text("HDR File");
+                ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 70.0f);
+                ImGui::InputText("##envpath", envMapPath, sizeof(envMapPath),
+                                 ImGuiInputTextFlags_ReadOnly);
+                ImGui::SameLine(0, 4);
+#ifdef _WIN32
+                if (ImGui::Button("Open...##env", ImVec2(-1.0f, 0.0f)))
+                {
+                    std::string p = openFileDialog(
+                        "HDR Files\0*.hdr\0All Files\0*.*\0", "Open HDR Environment Map");
+                    if (!p.empty())
+                    {
+                        strncpy(envMapPath, p.c_str(), sizeof(envMapPath) - 1);
+                        envMapPath[sizeof(envMapPath) - 1] = '\0';
+                        pendingEnvMapPath = p;
+                    }
+                }
+#endif
+
+                ImGui::Spacing();
+                ImGui::Text("Intensity");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##envint", &envMapIntensity, 0.0f, 5.0f, "%.2f");
                 ImGui::Spacing();
             }
 

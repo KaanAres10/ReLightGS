@@ -191,12 +191,25 @@ public:
         glm::vec4 lightPositionWorld;    // xyz=pos,   w=range
         glm::vec4 lightColorIntensity;   // xyz=color, w=intensity
         glm::vec4 ambientColorStrength;  // xyz=color, w=strength
-        glm::vec4 lightDirection;        // xyz=ray direction toward scene, w=unused
+        glm::vec4 lightDirection;        // xyz=ray direction toward scene, w=spotOuterAngleCos
         float     specularStrength;
-        uint32_t  lightType;             // 0=point, 1=directional
+        uint32_t  lightType;             // 0=point, 1=directional, 2=spot
         float     shadowBias;
-        float     _pad;
+        float     spotInnerAngleCos;
+        float     envMapIntensity;
+        uint32_t  envMapEnabled;
+        float     _pad1;
+        float     _pad2;
     };
+    static_assert(sizeof(LitUniformBuffer) == 224, "LitUniformBuffer size mismatch");
+
+    struct alignas(16) CubeShadowMatrices {
+        glm::mat4 faceViewProj[6];
+        float     lightNear;
+        float     lightFar;
+        float     _pad[2];
+    };
+    static_assert(sizeof(CubeShadowMatrices) == 400, "CubeShadowMatrices size mismatch");
 
     struct GaussianMaterial {
         uint32_t segmentId;   // DMS class ID (1-56)
@@ -264,6 +277,40 @@ private:
     std::shared_ptr<GSScene> scene;
     std::shared_ptr<QueryManager> queryManager = std::make_shared<QueryManager>();
     GUIManager guiManager {};
+
+    // IBL resources
+    std::shared_ptr<Image>           envMapRawImage;
+    VmaAllocation                    envMapRawAllocation         = VK_NULL_HANDLE;
+    std::shared_ptr<Image>           envMapPrefilteredImage;     // 512×256 RGBA32F, NUM_ENV_MIPS mips
+    VmaAllocation                    envMapPrefilteredAlloc      = VK_NULL_HANDLE;
+    std::shared_ptr<Image>           envMapIrradianceImage;      // 32×16 RGBA32F
+    VmaAllocation                    envMapIrradianceAlloc       = VK_NULL_HANDLE;
+    std::shared_ptr<Image>           brdfLutImage;               // 256×256 RG32F
+    VmaAllocation                    brdfLutAllocation           = VK_NULL_HANDLE;
+    std::shared_ptr<Image>           envMapDummyImage;           // 1×1 white fallback
+    VmaAllocation                    envMapDummyAllocation       = VK_NULL_HANDLE;
+    vk::UniqueSampler                envMapSampler;
+    vk::UniqueSampler                brdfLutSampler;
+    std::string                      envMapLoadedPath;
+
+    std::shared_ptr<ComputePipeline> brdfLutPipeline;
+    std::shared_ptr<ComputePipeline> prefilterEnvPipeline;
+    std::shared_ptr<ComputePipeline> irradianceConvPipeline;
+
+    static constexpr uint32_t PREFILTER_W   = 512;
+    static constexpr uint32_t PREFILTER_H   = 256;
+    static constexpr uint32_t NUM_ENV_MIPS  = 8;
+    static constexpr uint32_t BRDF_LUT_SIZE = 256;
+    static constexpr uint32_t IRRADIANCE_W  = 32;
+    static constexpr uint32_t IRRADIANCE_H  = 16;
+
+    // Cubemap shadow maps (point light)
+    std::shared_ptr<Image>  shadowCubeFaceImages[6]            = {};
+    VmaAllocation           shadowCubeFaceAllocations[6]       = {};
+    std::shared_ptr<Image>  shadowDummyFaceImage;
+    VmaAllocation           shadowDummyFaceAllocation          = VK_NULL_HANDLE;
+    std::shared_ptr<Buffer> cubeShadowMatricesBuffer;
+    std::shared_ptr<DescriptorSet> shadowDepthAccumOutputSet;  // set 1 for directional/spot
 
     std::shared_ptr<ComputePipeline> preprocessPipeline;
     std::shared_ptr<ComputePipeline> renderPipeline;
@@ -411,14 +458,16 @@ private:
 
     // Cached/baked shadow mode state
     struct ShadowCacheKey {
-        uint64_t sceneGeneration = 0;
-        uint32_t numGaussians    = 0;
-        float lightPos[3]    = {};
-        float lightDir[3]    = {};
-        int   lightType      = -1;
-        float sceneMatrix[16]= {};
-        int   shadowDepthMode    = -1;
-        float shadowIsoThreshold = -1.0f;
+        uint64_t sceneGeneration    = 0;
+        uint32_t numGaussians       = 0;
+        float    lightPos[3]        = {};
+        float    lightDir[3]        = {};
+        int      lightType          = -1;
+        float    sceneMatrix[16]    = {};
+        int      shadowDepthMode    = -1;
+        float    shadowIsoThreshold = -1.0f;
+        float    lightRange         = -1.0f;
+        float    spotOuterAngle     = -1.0f;
         bool operator==(const ShadowCacheKey& o) const {
             return std::memcmp(this, &o, sizeof(*this)) == 0;
         }
@@ -506,6 +555,14 @@ private:
     void createLitPipeline();
 
     void createMaterialLabPipeline();
+
+    void createIblResources();
+    void loadEnvironmentMap(const std::string& path);
+    void createCubeShadowImages();
+    void renderPointLightCubeShadow();
+    void dispatchShadowFaceRender(int faceIdx, uint32_t shadowNumInstances,
+                                  int shadowDepthMode, float shadowIsoThreshold,
+                                  uint32_t iters);
 
     void updateMatLabUniforms();
 

@@ -36,6 +36,10 @@ public:
 
     void bindImageToDescriptorSet(uint32_t i, vk::DescriptorType descriptor, vk::ShaderStageFlagBits stage, std::shared_ptr<Image> image);
 
+    void bindSampledImageToDescriptorSet(uint32_t binding, vk::ShaderStageFlagBits stage,
+                                         std::shared_ptr<Image> image, vk::Sampler sampler,
+                                         vk::ImageLayout layout = vk::ImageLayout::eShaderReadOnlyOptimal);
+
     vk::UniqueDescriptorSetLayout descriptorSetLayout;
 
     std::vector<vk::UniqueDescriptorSet> descriptorSets;

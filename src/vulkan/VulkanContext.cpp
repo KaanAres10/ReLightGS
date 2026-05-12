@@ -317,14 +317,15 @@ void VulkanContext::createCommandPool() {
 void VulkanContext::createDescriptorPool(uint8_t framesInFlight) {
     // get max number of descriptor sets from physical device
     std::vector<vk::DescriptorPoolSize> poolSizes = {
-        {vk::DescriptorType::eUniformBuffer, static_cast<uint32_t>(framesInFlight * 10)},
-        {vk::DescriptorType::eStorageBuffer, static_cast<uint32_t>(framesInFlight * 50)},
-        {vk::DescriptorType::eStorageImage, static_cast<uint32_t>(framesInFlight * 10)}
+        {vk::DescriptorType::eUniformBuffer,        static_cast<uint32_t>(framesInFlight * 60)},
+        {vk::DescriptorType::eStorageBuffer,        static_cast<uint32_t>(framesInFlight * 150)},
+        {vk::DescriptorType::eStorageImage,         static_cast<uint32_t>(framesInFlight * 200)},
+        {vk::DescriptorType::eCombinedImageSampler, static_cast<uint32_t>(framesInFlight * 60)},
     };
 
     vk::DescriptorPoolCreateInfo poolInfo{
         vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
-        100, static_cast<uint32_t>(poolSizes.size()),
+        500, static_cast<uint32_t>(poolSizes.size()),
         poolSizes.data()
     };
 

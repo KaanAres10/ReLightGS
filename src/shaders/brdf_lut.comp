@@ -1,0 +1,43 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./ibl_utils.glsl"
+
+layout(rg32f, set = 0, binding = 0) uniform writeonly image2D brdfLUT;
+layout(local_size_x = 16, local_size_y = 16) in;
+
+float G_IBL(float NdotX, float roughness) {
+    float k = (roughness * roughness) / 2.0;
+    return NdotX / (NdotX * (1.0 - k) + k);
+}
+
+void main() {
+    ivec2 sz = imageSize(brdfLUT);
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= sz.x || px.y >= sz.y) return;
+
+    float NdotV     = (float(px.x) + 0.5) / float(sz.x);
+    float roughness = (float(px.y) + 0.5) / float(sz.y);
+
+    vec3 V = vec3(sqrt(1.0 - NdotV * NdotV), 0.0, NdotV);
+    vec3 N = vec3(0.0, 0.0, 1.0);
+
+    float scale = 0.0, bias = 0.0;
+    const uint N_SAMPLES = 1024u;
+    for (uint i = 0u; i < N_SAMPLES; i++) {
+        vec2 Xi = Hammersley(i, N_SAMPLES);
+        vec3 H  = ImportanceSampleGGX(Xi, roughness, N);
+        vec3 L  = normalize(2.0 * dot(V, H) * H - V);
+        float NdotL = max(L.z, 0.0);
+        float NdotH = max(H.z, 0.0);
+        float VdotH = max(dot(V, H), 0.0);
+        if (NdotL > 0.0) {
+            float G    = G_IBL(NdotV, roughness) * G_IBL(NdotL, roughness);
+            float GVis = G * VdotH / max(NdotH * NdotV, 1e-6);
+            float Fc   = pow(1.0 - VdotH, 5.0);
+            scale += (1.0 - Fc) * GVis;
+            bias  += Fc          * GVis;
+        }
+    }
+    imageStore(brdfLUT, px, vec4(scale / float(N_SAMPLES),
+                                 bias  / float(N_SAMPLES), 0.0, 1.0));
+}

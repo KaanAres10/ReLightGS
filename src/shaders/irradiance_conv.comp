@@ -1,0 +1,43 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./ibl_utils.glsl"
+
+layout(set = 0, binding = 0) uniform sampler2D envMapRaw;
+layout(rgba32f, set = 1, binding = 0) uniform writeonly image2D irradianceOut;
+
+layout(push_constant) uniform PC {
+    uint numSamples;
+    uint outW;
+    uint outH;
+};
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(outW) || px.y >= int(outH)) return;
+
+    float u = (float(px.x) + 0.5) / float(outW);
+    float v = (float(px.y) + 0.5) / float(outH);
+    float phi   = (u - 0.5) * 2.0 * PI;
+    float theta = (v - 0.5) * PI;
+    vec3 N = normalize(vec3(cos(theta) * sin(phi), sin(theta), cos(theta) * cos(phi)));
+
+    vec3 up = abs(N.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    vec3 T  = normalize(cross(up, N));
+    vec3 B  = cross(N, T);
+
+    // Cosine-weighted hemisphere sampling: stores E(N)/PI = (1/N)*sum(L)
+    vec3 irr = vec3(0.0);
+    for (uint i = 0u; i < numSamples; i++) {
+        vec2 Xi    = Hammersley(i, numSamples);
+        float phi_s    = 2.0 * PI * Xi.x;
+        float cosTheta = sqrt(1.0 - Xi.y);
+        float sinTheta = sqrt(Xi.y);
+        vec3  L = normalize(T * sinTheta * cos(phi_s)
+                          + B * sinTheta * sin(phi_s)
+                          + N * cosTheta);
+        irr += textureLod(envMapRaw, dirToEquirect(L), 0.0).rgb;
+    }
+    imageStore(irradianceOut, px, vec4(irr / float(numSamples), 1.0));
+}

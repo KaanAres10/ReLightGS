@@ -198,8 +198,8 @@ public:
         float     spotInnerAngleCos;
         float     envMapIntensity;
         uint32_t  envMapEnabled;
-        float     _pad1;
-        float     _pad2;
+        uint32_t  skyboxEnabled;
+        uint32_t  shadowDebugMode;  // 0=off 1=factor 2=depths 3=face
     };
     static_assert(sizeof(LitUniformBuffer) == 224, "LitUniformBuffer size mismatch");
 
@@ -558,6 +558,8 @@ private:
 
     void createIblResources();
     void loadEnvironmentMap(const std::string& path);
+    bool loadIblCache(const std::string& hdrPath);
+    void saveIblCache(const std::string& hdrPath);
     void createCubeShadowImages();
     void renderPointLightCubeShadow();
     void dispatchShadowFaceRender(int faceIdx, uint32_t shadowNumInstances,

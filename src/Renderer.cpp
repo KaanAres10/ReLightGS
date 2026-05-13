@@ -3,6 +3,7 @@
 #include <fstream>
 #include <filesystem>
 #include "stb_image.h"
+#include "stb_image_write.h"
 
 #include "vulkan/Swapchain.h"
 
@@ -2619,6 +2620,15 @@ void Renderer::createLitPipeline()
         s->build();
         litPipeline->addDescriptorSet(18, s);
     }
+    // set 19 – raw env map for background/skybox sampling (full resolution, or dummy)
+    {
+        auto img = envMapRawImage ? envMapRawImage : envMapDummyImage;
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
+            img, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
+        s->build();
+        litPipeline->addDescriptorSet(19, s);
+    }
 
     litPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(LitPushConstants));
     litPipeline->build();
@@ -2819,7 +2829,6 @@ void Renderer::createCubeShadowImages()
 void Renderer::renderPointLightCubeShadow()
 {
     constexpr float shadowNear = 0.1f;
-    const float shadowFar = std::max(10.0f, guiManager.lightRange + 4.0f);
 
     const glm::vec3 lightPosWorld(
         guiManager.lightPositionWorld[0],
@@ -2827,6 +2836,16 @@ void Renderer::renderPointLightCubeShadow()
         guiManager.lightPositionWorld[2]);
     const glm::mat4 modelMat = glm::make_mat4(guiManager.sceneMatrix);
     const glm::mat4 modelInv = glm::inverse(modelMat);
+
+    // Build entirely in model space so cubeFaceIdx() in lit.comp (which works in model space)
+    // selects the correct face. The face directions are model-space ±X/±Y/±Z axes.
+    const glm::vec3 lightPosModel = glm::vec3(modelInv * glm::vec4(lightPosWorld, 1.0f));
+
+    const float sx = glm::length(glm::vec3(modelMat[0]));
+    const float sy = glm::length(glm::vec3(modelMat[1]));
+    const float sz = glm::length(glm::vec3(modelMat[2]));
+    const float avgScale   = std::max((sx + sy + sz) / 3.0f, 1e-6f);
+    const float shadowFar  = std::max(10.0f, guiManager.lightRange / avgScale + 4.0f);
 
     constexpr glm::vec3 faceDirs[6] = {
         { 1, 0, 0}, {-1, 0, 0},
@@ -2848,24 +2867,30 @@ void Renderer::renderPointLightCubeShadow()
 
     for (int fi = 0; fi < 6; fi++)
     {
-        glm::mat4 faceView      = glm::lookAt(lightPosWorld, lightPosWorld + faceDirs[fi], faceUps[fi]);
-        glm::mat4 faceViewWorld = faceView * modelMat;
-        glm::mat4 faceProj      = glm::perspective(glm::radians(90.0f), 1.0f, shadowNear, shadowFar);
+        // Pure model-space face camera — no modelMat multiplication
+        glm::mat4 faceViewOrig = glm::lookAt(lightPosModel, lightPosModel + faceDirs[fi], faceUps[fi]);
+        glm::mat4 faceProj     = glm::perspective(glm::radians(90.0f), 1.0f, shadowNear, shadowFar);
 
+        // Match main camera convention: multiply BEFORE flip, then Y-flip combined only.
+        glm::mat4 faceProjView = faceProj * faceViewOrig;
+        for (int c = 0; c < 4; c++)
+            faceProjView[c][1] *= -1.0f;
+
+        // view_mat for preprocess: Y/Z flip so in-front objects get positive view-space Z
+        glm::mat4 faceViewFlip = faceViewOrig;
         for (int c = 0; c < 4; c++) {
-            faceViewWorld[c][1] *= -1.0f;
-            faceViewWorld[c][2] *= -1.0f;
-            faceProj[c][1]      *= -1.0f;
+            faceViewFlip[c][1] *= -1.0f;
+            faceViewFlip[c][2] *= -1.0f;
         }
 
-        cubeMats.faceViewProj[fi] = faceProj * faceViewWorld;
+        cubeMats.faceViewProj[fi] = faceProjView;
 
         UniformBuffer shadowData{};
         shadowData.width    = SHADOW_MAP_SIZE;
         shadowData.height   = SHADOW_MAP_SIZE;
-        shadowData.camera_position = modelInv * glm::vec4(lightPosWorld, 1.0f);
-        shadowData.view_mat = faceViewWorld;
-        shadowData.proj_mat = faceProj * faceViewWorld;
+        shadowData.camera_position = glm::vec4(lightPosModel, 1.0f);
+        shadowData.view_mat = faceViewFlip;
+        shadowData.proj_mat = faceProjView;
         shadowData.tan_fovx = 1.0f;   // tan(45°)
         shadowData.tan_fovy = 1.0f;
         shadowUniformBuffer->upload(&shadowData, sizeof(UniformBuffer), 0);
@@ -3160,11 +3185,212 @@ void Renderer::createIblResources()
         envMapIrradianceAlloc, vk::ImageLayout::eShaderReadOnlyOptimal);
 }
 
+// ── IBL cache helpers ─────────────────────────────────────────────────────────
+
+// Returns the base path prefix for IBL cache files (no extension).
+// Files are placed alongside the HDR: <parent>/<stem>_ibl_*
+// e.g. for grasslands_sunset_2k/grasslands_sunset_2k.hdr →
+//      grasslands_sunset_2k/grasslands_sunset_2k_ibl_prefiltered.bin
+static std::filesystem::path iblCacheBase(const std::string& hdrPath) {
+    std::filesystem::path p(hdrPath);
+    return p.parent_path() / (p.stem().string() + "_ibl");
+}
+
+// Download one mip level from a GPU image (must be in eShaderReadOnlyOptimal) to CPU.
+static std::vector<float> downloadImageMip(
+    std::shared_ptr<VulkanContext> ctx,
+    vk::Image image, uint32_t mipW, uint32_t mipH, uint32_t mip)
+{
+    size_t byteSize = (size_t)mipW * mipH * 4 * sizeof(float);
+    auto rb = Buffer::readback(ctx, byteSize);
+
+    auto cmd = ctx->beginOneTimeCommandBuffer();
+    vk::ImageMemoryBarrier b{};
+    b.image = image;
+    b.subresourceRange = {vk::ImageAspectFlagBits::eColor, mip, 1, 0, 1};
+    b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.oldLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+    b.newLayout = vk::ImageLayout::eTransferSrcOptimal;
+    b.srcAccessMask = vk::AccessFlagBits::eShaderRead;
+    b.dstAccessMask = vk::AccessFlagBits::eTransferRead;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                         vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, b);
+    vk::BufferImageCopy region{};
+    region.imageSubresource = {vk::ImageAspectFlagBits::eColor, mip, 0, 1};
+    region.imageExtent = vk::Extent3D{mipW, mipH, 1};
+    cmd->copyImageToBuffer(image, vk::ImageLayout::eTransferSrcOptimal, rb->buffer, region);
+    b.oldLayout = vk::ImageLayout::eTransferSrcOptimal;
+    b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+    b.srcAccessMask = vk::AccessFlagBits::eTransferRead;
+    b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+                         vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
+    ctx->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+
+    std::vector<float> data(mipW * mipH * 4);
+    memcpy(data.data(), rb->allocation_info.pMappedData, byteSize);
+    return data;
+}
+
+// Upload CPU float data to one mip level of a GPU image, leaving it in eShaderReadOnlyOptimal.
+static void uploadImageMip(
+    std::shared_ptr<VulkanContext> ctx,
+    const float* data, size_t byteSize,
+    vk::Image image, uint32_t mipW, uint32_t mipH, uint32_t mip)
+{
+    auto stg = Buffer::staging(ctx, byteSize);
+    stg->upload(data, (uint32_t)byteSize);
+
+    auto cmd = ctx->beginOneTimeCommandBuffer();
+    vk::ImageMemoryBarrier b{};
+    b.image = image;
+    b.subresourceRange = {vk::ImageAspectFlagBits::eColor, mip, 1, 0, 1};
+    b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.oldLayout = vk::ImageLayout::eUndefined;
+    b.newLayout = vk::ImageLayout::eTransferDstOptimal;
+    b.srcAccessMask = {};
+    b.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                         vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, b);
+    vk::BufferImageCopy region{};
+    region.imageSubresource = {vk::ImageAspectFlagBits::eColor, mip, 0, 1};
+    region.imageExtent = vk::Extent3D{mipW, mipH, 1};
+    cmd->copyBufferToImage(stg->buffer, image, vk::ImageLayout::eTransferDstOptimal, region);
+    b.oldLayout = vk::ImageLayout::eTransferDstOptimal;
+    b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+    b.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
+    b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+                         vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
+    ctx->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+}
+
+static constexpr uint32_t IBL_CACHE_MAGIC_PREF = 0xC4C4ED02u;  // v2: Reinhard tone-map
+static constexpr uint32_t IBL_CACHE_MAGIC_IRR  = 0xC4C4ED03u;  // v2: Reinhard tone-map
+
+bool Renderer::loadIblCache(const std::string& hdrPath)
+{
+    auto base     = iblCacheBase(hdrPath);
+    auto prefPath = std::filesystem::path(base.string() + "_prefiltered.bin");
+    auto irrPath  = std::filesystem::path(base.string() + "_irradiance.bin");
+
+    if (!std::filesystem::exists(prefPath) || !std::filesystem::exists(irrPath))
+        return false;
+
+    // Validate file sizes and magic
+    size_t expectedPref = 4;
+    for (uint32_t m = 0; m < NUM_ENV_MIPS; m++) {
+        uint32_t mw = std::max(1u, PREFILTER_W >> m);
+        uint32_t mh = std::max(1u, PREFILTER_H >> m);
+        expectedPref += (size_t)mw * mh * 4 * sizeof(float);
+    }
+    size_t expectedIrr = 4 + (size_t)IRRADIANCE_W * IRRADIANCE_H * 4 * sizeof(float);
+
+    {
+        std::error_code ec;
+        if (std::filesystem::file_size(prefPath, ec) != expectedPref ||
+            std::filesystem::file_size(irrPath,  ec) != expectedIrr  || ec) {
+            spdlog::warn("loadIblCache: cache size mismatch, will recompute");
+            return false;
+        }
+    }
+    {
+        std::ifstream f(prefPath, std::ios::binary);
+        uint32_t magic = 0; f.read(reinterpret_cast<char*>(&magic), 4);
+        if (magic != IBL_CACHE_MAGIC_PREF) { spdlog::warn("loadIblCache: prefiltered magic mismatch"); return false; }
+    }
+    {
+        std::ifstream f(irrPath, std::ios::binary);
+        uint32_t magic = 0; f.read(reinterpret_cast<char*>(&magic), 4);
+        if (magic != IBL_CACHE_MAGIC_IRR) { spdlog::warn("loadIblCache: irradiance magic mismatch"); return false; }
+    }
+
+    spdlog::info("loadIblCache: loading from '{}'", prefPath.string());
+
+    {
+        std::ifstream f(prefPath, std::ios::binary);
+        f.seekg(4);
+        for (uint32_t m = 0; m < NUM_ENV_MIPS; m++) {
+            uint32_t mw = std::max(1u, PREFILTER_W >> m);
+            uint32_t mh = std::max(1u, PREFILTER_H >> m);
+            size_t byteSize = (size_t)mw * mh * 4 * sizeof(float);
+            std::vector<float> data(mw * mh * 4);
+            f.read(reinterpret_cast<char*>(data.data()), (std::streamsize)byteSize);
+            uploadImageMip(context, data.data(), byteSize, envMapPrefilteredImage->image, mw, mh, m);
+        }
+    }
+    {
+        std::ifstream f(irrPath, std::ios::binary);
+        f.seekg(4);
+        size_t byteSize = (size_t)IRRADIANCE_W * IRRADIANCE_H * 4 * sizeof(float);
+        std::vector<float> data(IRRADIANCE_W * IRRADIANCE_H * 4);
+        f.read(reinterpret_cast<char*>(data.data()), (std::streamsize)byteSize);
+        uploadImageMip(context, data.data(), byteSize, envMapIrradianceImage->image, IRRADIANCE_W, IRRADIANCE_H, 0);
+    }
+
+    spdlog::info("loadIblCache: loaded successfully");
+    return true;
+}
+
+// Converts float [0,1] data to RGBA8 and writes a PNG preview.
+static void savePng(const std::filesystem::path& path,
+                    const std::vector<float>& data, uint32_t w, uint32_t h)
+{
+    std::vector<uint8_t> px(w * h * 4);
+    for (size_t i = 0; i < px.size(); i++)
+        px[i] = static_cast<uint8_t>(std::clamp(data[i] * 255.0f + 0.5f, 0.0f, 255.0f));
+    stbi_write_png(path.string().c_str(), (int)w, (int)h, 4, px.data(), (int)(w * 4));
+    spdlog::info("saveIblCache: wrote PNG '{}'", path.string());
+}
+
+void Renderer::saveIblCache(const std::string& hdrPath)
+{
+    auto base     = iblCacheBase(hdrPath);
+    auto prefBin  = std::filesystem::path(base.string() + "_prefiltered.bin");
+    auto irrBin   = std::filesystem::path(base.string() + "_irradiance.bin");
+    auto prefPng  = std::filesystem::path(base.string() + "_prefiltered.png");
+    auto irrPng   = std::filesystem::path(base.string() + "_irradiance.png");
+
+    // Save prefiltered env map (all mips in one binary, mip 0 as PNG preview)
+    {
+        std::ofstream f(prefBin, std::ios::binary);
+        if (!f) { spdlog::warn("saveIblCache: cannot write '{}'", prefBin.string()); return; }
+        uint32_t magic = IBL_CACHE_MAGIC_PREF;
+        f.write(reinterpret_cast<const char*>(&magic), 4);
+        for (uint32_t m = 0; m < NUM_ENV_MIPS; m++) {
+            uint32_t mw = std::max(1u, PREFILTER_W >> m);
+            uint32_t mh = std::max(1u, PREFILTER_H >> m);
+            auto data = downloadImageMip(context, envMapPrefilteredImage->image, mw, mh, m);
+            f.write(reinterpret_cast<const char*>(data.data()),
+                    (std::streamsize)(data.size() * sizeof(float)));
+            if (m == 0)
+                savePng(prefPng, data, mw, mh);
+        }
+        spdlog::info("saveIblCache: wrote '{}'", prefBin.string());
+    }
+
+    // Save irradiance map
+    {
+        std::ofstream f(irrBin, std::ios::binary);
+        if (!f) { spdlog::warn("saveIblCache: cannot write '{}'", irrBin.string()); return; }
+        uint32_t magic = IBL_CACHE_MAGIC_IRR;
+        f.write(reinterpret_cast<const char*>(&magic), 4);
+        auto data = downloadImageMip(context, envMapIrradianceImage->image, IRRADIANCE_W, IRRADIANCE_H, 0);
+        f.write(reinterpret_cast<const char*>(data.data()),
+                (std::streamsize)(data.size() * sizeof(float)));
+        savePng(irrPng, data, IRRADIANCE_W, IRRADIANCE_H);
+        spdlog::info("saveIblCache: wrote '{}'", irrBin.string());
+    }
+}
+
 // ── loadEnvironmentMap ────────────────────────────────────────────────────────
 
 void Renderer::loadEnvironmentMap(const std::string& path)
 {
     spdlog::info("loadEnvironmentMap: loading '{}'", path);
+
+    // Always decode the raw HDR — needed for the skybox background (set 19).
+    // Cache check comes after upload so envMapRawImage is always valid.
     int w = 0, h = 0, channels = 0;
     float* pixels = stbi_loadf(path.c_str(), &w, &h, &channels, 4);
     if (!pixels) {
@@ -3218,6 +3444,13 @@ void Renderer::loadEnvironmentMap(const std::string& path)
     }
 
     envMapLoadedPath = path;
+
+    // Try loading pre-computed IBL from disk cache — skip expensive GPU dispatches.
+    // envMapRawImage is already uploaded above so the skybox background will work.
+    if (loadIblCache(path)) {
+        spdlog::info("loadEnvironmentMap: cache hit, skipping compute dispatches");
+        return;
+    }
 
     spdlog::info("loadEnvironmentMap: transitioning prefiltered image to eGeneral");
     // Transition prefiltered image (all mips) → eGeneral for storage write
@@ -3359,6 +3592,8 @@ void Renderer::loadEnvironmentMap(const std::string& path)
                              vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
         context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
     }
+    spdlog::info("loadEnvironmentMap: saving IBL cache");
+    saveIblCache(path);
     spdlog::info("loadEnvironmentMap: DONE");
 }
 
@@ -3424,9 +3659,9 @@ void Renderer::updateMatLabUniforms()
         litData.shadowBias        = 0.0f;
         litData.spotInnerAngleCos = std::cos(innerRad);
         litData.envMapEnabled     = 0u;
+        litData.skyboxEnabled     = 0u;
         litData.envMapIntensity   = 0.0f;
-        litData._pad1             = 0.0f;
-        litData._pad2             = 0.0f;
+        litData.shadowDebugMode   = 0u;
     }
 
     matLabLitBuffer->upload(&litData, sizeof(LitUniformBuffer), 0);
@@ -5051,9 +5286,9 @@ void Renderer::updateLitUniforms()
         litData.shadowBias        = guiManager.shadowBias;
         litData.spotInnerAngleCos = std::cos(innerRad);
         litData.envMapEnabled     = (guiManager.envMapEnabled && !envMapLoadedPath.empty()) ? 1u : 0u;
+        litData.skyboxEnabled     = (!envMapLoadedPath.empty() && guiManager.envMapSkyboxEnabled) ? 1u : 0u;
         litData.envMapIntensity   = guiManager.envMapIntensity;
-        litData._pad1             = 0.0f;
-        litData._pad2             = 0.0f;
+        litData.shadowDebugMode   = static_cast<uint32_t>(guiManager.shadowDebugMode);
     }
     litUniformBuffer->upload(&litData, sizeof(LitUniformBuffer), 0);
 
@@ -5984,7 +6219,7 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         else if (runLitViz)
         {
             litPipeline->bind(renderCommandBuffer, 0,
-                              std::vector<uint32_t>{0, 0, 0, 0, 0, currentImageIndex, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+                              std::vector<uint32_t>{0, 0, 0, 0, 0, currentImageIndex, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
             LitPushConstants npc{
                 static_cast<uint32_t>(guiManager.normalEstMode),
                 static_cast<uint32_t>(guiManager.depthFilterMode),

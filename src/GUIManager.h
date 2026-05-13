@@ -81,6 +81,7 @@ public:
     bool  shadowDeletePending  = false;
     int   shadowDepthMode     = 0;    // 0=weighted mean, 1=RaDe-GS, 2=iso-opacity
     float shadowIsoThreshold  = 0.7f;
+    int   shadowDebugMode     = 0;    // 0=off 1=factor 2=depths 3=face
 
     // Ambient Occlusion
     bool  aoEnabled            = false;
@@ -155,9 +156,10 @@ public:
     float spotInnerAngle = 20.0f;
     float spotOuterAngle = 30.0f;
 
-    bool        envMapEnabled   = false;
-    float       envMapIntensity = 1.0f;
-    char        envMapPath[512] = {};
+    bool        envMapEnabled       = false;
+    bool        envMapSkyboxEnabled = true;
+    float       envMapIntensity     = 1.0f;
+    char        envMapPath[512]     = {};
     std::string pendingEnvMapPath;
 
 private:

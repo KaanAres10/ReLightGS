@@ -37,8 +37,8 @@ layout(std140, set = 4, binding = 0) uniform LitParams {
     float spotInnerAngleCos;
     float envMapIntensity;
     uint  envMapEnabled;
-    float _pad1;
-    float _pad2;
+    uint  skyboxEnabled;
+    uint  shadowDebugMode;   // 0=off 1=factor 2=depths 3=face
 };
 
 // set 5 – swapchain output (per-image binding)
@@ -134,6 +134,7 @@ layout(std140, set = 17, binding = 0) uniform CubeShadowData {
 
 // set 18 – Lambertian irradiance map (cosine-convolved, stores E(N)/PI)
 layout(set = 18, binding = 0) uniform sampler2D irradianceMap;
+layout(set = 19, binding = 0) uniform sampler2D envMapRaw;
 
 layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
 
@@ -661,15 +662,15 @@ float samplePointShadow(vec3 worldPos, vec3 worldNormal, vec3 toLight) {
     // toLight = lightPos - worldPos (fragment→light); cubemap face needs light→fragment direction
     int  fi   = cubeFaceIdx(-toLight);
     vec4 clip = faceViewProj[fi] * vec4(worldPos, 1.0);
-    if (clip.w >= 0.0) return 1.0;             // point is behind this face's camera
+    if (clip.w <= 0.0) return 1.0;             // point is behind this face's camera
     vec3 ndc  = clip.xyz / clip.w;
     if (any(greaterThan(abs(ndc.xy), vec2(1.0)))) return 1.0;
     vec2 uv = ndc.xy * 0.5 + 0.5;
     ivec2 sz = imageSize(shadowFace0);
     ivec2 px = clamp(ivec2(uv * vec2(sz)), ivec2(0), sz - 1);
 
-    // clip.w = -view.z, so -clip.w = view.z (positive depth matching stored attr.depth = p_view.z)
-    float fragDepth    = -clip.w;
+    // clip.w = view.z (positive for in-front), matching stored attr.depth = p_view.z
+    float fragDepth    = clip.w;
     float bias = shadowBias * (1.0 - max(dot(worldNormal, normalize(toLight)), 0.0));
     float compareDepth = fragDepth - bias;
 
@@ -686,6 +687,58 @@ float samplePointShadow(vec3 worldPos, vec3 worldNormal, vec3 toLight) {
     return shadow / 9.0;
 }
 
+// ── shadow debug sampling ─────────────────────────────────────────────────────
+// Returns vec4(fragDepthNorm, storedZNorm, faceIdxNorm, shadowFactor)
+// fragDepthNorm / storedZNorm are in [0,1] normalized by lightFar.
+// faceIdxNorm = face index / 5.0 (point light only, else 0).
+
+vec4 samplePointShadowDebug(vec3 worldPos, vec3 worldNormal, vec3 toLight) {
+    int  fi   = cubeFaceIdx(-toLight);
+    vec4 clip = faceViewProj[fi] * vec4(worldPos, 1.0);
+    if (clip.w <= 0.0) return vec4(0.0, 0.0, float(fi) / 5.0, 1.0);
+    vec3 ndc  = clip.xyz / clip.w;
+    if (any(greaterThan(abs(ndc.xy), vec2(1.0)))) return vec4(0.0, 0.0, float(fi) / 5.0, 1.0);
+    vec2 uv   = ndc.xy * 0.5 + 0.5;
+    ivec2 sz  = imageSize(shadowFace0);
+    ivec2 px  = clamp(ivec2(uv * vec2(sz)), ivec2(0), sz - 1);
+
+    float farPlane  = max(lightFar, 1e-3);
+    float fragDepth = clip.w;
+    vec4  s         = loadCubeFace(fi, px);
+    float storedZ   = (s.g < MIN_WEIGHT) ? farPlane : s.r / s.g;
+    float bias      = shadowBias * (1.0 - max(dot(worldNormal, normalize(toLight)), 0.0));
+    float sfactor   = ((fragDepth - bias) <= storedZ) ? 1.0 : 0.0;
+
+    return vec4(clamp(fragDepth / farPlane, 0.0, 1.0),
+                clamp(storedZ   / farPlane, 0.0, 1.0),
+                float(fi) / 5.0,
+                sfactor);
+}
+
+vec4 sampleShadowDebug(vec3 worldPos, vec3 worldNormal, vec3 lightDir) {
+    vec4  lv4          = lightViewMatrix * vec4(worldPos, 1.0);
+    float receiverDepth = lv4.z;
+    if (receiverDepth <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
+    vec4 lc   = lightProjectionMatrix * lv4;
+    if (lc.w >= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
+    vec3 lndc = lc.xyz / lc.w;
+    if (abs(lndc.x) > 1.0 || abs(lndc.y) > 1.0) return vec4(0.0, 0.0, 0.0, 1.0);
+    ivec2 sp = clamp(ivec2(vec2(ndc2Pix(lndc.x, float(SHADOW_MAP_SIZE)),
+                                ndc2Pix(lndc.y, float(SHADOW_MAP_SIZE)))),
+                     ivec2(0), ivec2(SHADOW_MAP_SIZE - 1));
+    vec4  s     = imageLoad(shadow_depth_accum, sp);
+    // Normalize by light range (model-space); lightPositionWorld.w holds range for point/spot,
+    // use a fixed 50 for directional to give a readable gradient.
+    float farRef = (lightType != 1u) ? max(lightPositionWorld.w, 1.0) : 50.0;
+    float storedZ = (s.g < MIN_WEIGHT) ? farRef : s.r / s.g;
+    float normalBias = shadowBias * (1.0 - max(dot(worldNormal, lightDir), 0.0));
+    float sfactor = ((receiverDepth - shadowBias - normalBias) <= storedZ) ? 1.0 : 0.0;
+
+    return vec4(clamp(receiverDepth / farRef, 0.0, 1.0),
+                clamp(storedZ      / farRef, 0.0, 1.0),
+                0.0, sfactor);
+}
+
 // ── main ──────────────────────────────────────────────────────────────────────
 
 void main() {
@@ -698,6 +751,19 @@ void main() {
     vec3 worldPos;
     if (!sampleWorldPos(px, viewInv, worldPos)) {
         vec4 fallback = imageLoad(color_accum, px);
+        if (skyboxEnabled != 0u) {
+            float u = (float(px.x) + 0.5) / float(width);
+            float v = (float(px.y) + 0.5) / float(height);
+            vec3 rayDir = normalize(mat3(viewInv) * normalize(vec3(
+                (2.0 * u - 1.0) * tan_fovx,
+                (2.0 * v - 1.0) * tan_fovy,
+                1.0)));
+            // Sample full-resolution raw HDR for crisp background; apply Reinhard to match IBL energy
+            vec3 bg = textureLod(envMapRaw, dirToEquirect(rayDir), 0.0).rgb;
+            bg = bg / (bg + vec3(1.0));
+            bg *= envMapIntensity;
+            fallback = vec4(clamp(bg, 0.0, 1.0), 1.0);
+        }
         if (aoDebugMode != 0u && imageLoad(depth_accum, px).g > 1.0 / 255.0)
             fallback = vec4(1.0);
         imageStore(output_image, px, fallback);
@@ -724,10 +790,10 @@ void main() {
     // Read per-pixel material properties; use depth_accum.g (=1-T) as normalization weight.
     vec4  matAccum     = imageLoad(property_accum, px);
     float matWeight    = max(imageLoad(depth_accum, px).g, 1e-5);
-    float pixDiffuse   = matAccum.r / matWeight;
-    float pixSpecular  = matAccum.g / matWeight;
-    float pixRoughness = matAccum.b / matWeight;
-    float pixMetallic  = matAccum.a / matWeight;
+    float pixDiffuse   = clamp(matAccum.r / matWeight, 0.0, 1.0);
+    float pixSpecular  = clamp(matAccum.g / matWeight, 0.0, 1.0);
+    float pixRoughness = clamp(matAccum.b / matWeight, 0.0, 1.0);
+    float pixMetallic  = clamp(matAccum.a / matWeight, 0.0, 1.0);
 
     // Dominant Gaussian segId for label visualization
     uint bestGid  = imageLoad(gaussian_id_image, px).r;
@@ -790,6 +856,36 @@ void main() {
         shadowFactor = 1.0;
     }
 
+    // Shadow debug override: replaces output with diagnostic visualization.
+    if (shadowDebugMode != 0u) {
+        vec4 dbg;
+        if (lightType == 0u) {
+            vec3 toLight = lightPositionWorld.xyz - worldPos;
+            dbg = samplePointShadowDebug(worldPos, worldNormal, toLight);
+        } else {
+            dbg = sampleShadowDebug(worldPos, worldNormal, lightDir);
+        }
+        vec3 debugColor;
+        if (shadowDebugMode == 1u) {
+            // Grayscale shadow factor
+            debugColor = vec3(dbg.w);
+        } else if (shadowDebugMode == 2u) {
+            // R = fragment depth (from light), G = stored shadow depth, B = shadow factor
+            // Similar R≈G means correct; R>G means fragment farther (shadowed).
+            debugColor = vec3(dbg.r, dbg.g, dbg.w * 0.5);
+        } else {
+            // Mode 3: cubemap face index color (point light). +X=red,-X=cyan,+Y=green,-Y=magenta,+Z=blue,-Z=yellow
+            const vec3 faceColors[6] = vec3[6](
+                vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 1.0),
+                vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 1.0),
+                vec3(0.0, 0.0, 1.0), vec3(1.0, 1.0, 0.0));
+            int fi = cubeFaceIdx(-(lightPositionWorld.xyz - worldPos));
+            debugColor = faceColors[fi];
+        }
+        imageStore(output_image, px, vec4(debugColor, 1.0));
+        return;
+    }
+
     // AO debug: mode 1 = probe AO, mode 2 = SSAO, mode 3 = combined, mode 4 = per-Gaussian baked.
     // White = no occlusion.
     if (aoDebugMode != 0u) {
@@ -828,10 +924,11 @@ void main() {
         vec3  F0     = mix(vec3(dF0), albedo, pixMetallic);
         vec3  kS     = mix(F0, vec3(1.0), pow(1.0 - NdotV, 5.0));
         vec3  kD     = (vec3(1.0) - kS) * (1.0 - pixMetallic);
-        vec3  iblDiff = texture(irradianceMap, dirToEquirect(worldNormal)).rgb * envMapIntensity;
+        vec3  iblDiff = textureLod(irradianceMap, dirToEquirect(worldNormal), 0.0).rgb * envMapIntensity;
         vec3  R       = reflect(-viewDir, worldNormal);
-        vec3  iblSpec = sampleEnvMap(R, pixRoughness * maxMip) * envMapIntensity;
-        vec2  brdf    = texture(brdfLUT, vec2(NdotV, pixRoughness)).rg;
+        float iblLod  = clamp(pixRoughness, 0.25, 1.0) * maxMip;
+        vec3  iblSpec = sampleEnvMap(R, iblLod) * envMapIntensity;
+        vec2  brdf    = textureLod(brdfLUT, vec2(NdotV, pixRoughness), 0.0).rg;
         vec3  specIBL = iblSpec * (F0 * brdf.x + brdf.y);
         ambient = (kD * iblDiff * albedo * pixDiffuse + specIBL) * (1.0 - ao);
     } else {

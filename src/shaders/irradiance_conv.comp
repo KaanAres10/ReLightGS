@@ -37,7 +37,10 @@ void main() {
         vec3  L = normalize(T * sinTheta * cos(phi_s)
                           + B * sinTheta * sin(phi_s)
                           + N * cosTheta);
-        irr += textureLod(envMapRaw, dirToEquirect(L), 0.0).rgb;
+        vec3 s = textureLod(envMapRaw, dirToEquirect(L), 0.0).rgb;
+        // Per-channel Reinhard: maps HDR fire/sun values to [0,1] range.
+        s = s / (s + vec3(1.0));
+        irr += s;
     }
     imageStore(irradianceOut, px, vec4(irr / float(numSamples), 1.0));
 }

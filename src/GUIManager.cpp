@@ -1865,14 +1865,22 @@ void GUIManager::buildGui()
                 ImGui::Spacing();
             }
 
-            if (ImGui::CollapsingHeader("ENVIRONMENT MAP"))
+            if (ImGui::CollapsingHeader("ENVIRONMENT MAP", ImGuiTreeNodeFlags_DefaultOpen))
             {
                 ImGui::Spacing();
+                const float halfW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
                 ImGui::PushStyleColor(ImGuiCol_Button,
                     envMapEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
-                if (ImGui::Button(envMapEnabled ? "IBL  [ON]" : "IBL [OFF]", ImVec2(-1.0f, 0.0f)))
+                if (ImGui::Button(envMapEnabled ? "IBL  [ON]" : "IBL [OFF]", ImVec2(halfW, 0.0f)))
                     envMapEnabled = !envMapEnabled;
+                ImGui::PopStyleColor(2);
+                ImGui::SameLine(0, 4);
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                    envMapSkyboxEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
+                if (ImGui::Button(envMapSkyboxEnabled ? "Skybox  [ON]" : "Skybox [OFF]", ImVec2(-1.0f, 0.0f)))
+                    envMapSkyboxEnabled = !envMapSkyboxEnabled;
                 ImGui::PopStyleColor(2);
 
                 ImGui::Spacing();
@@ -1994,6 +2002,33 @@ void GUIManager::buildGui()
                         }
                     }
                 } // if (shadowsEnabled)
+
+                // ── Shadow Debug ──────────────────────────────────────────────
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Spacing();
+                ImGui::TextUnformatted("Shadow Debug");
+                ImGui::Spacing();
+                {
+                    const float bW = (ImGui::GetContentRegionAvail().x - 12.0f) / 4.0f;
+                    const char* labels[]   = {"None##sdbg",   "Factor##sdbg", "Depths##sdbg", "Face##sdbg"};
+                    const char* tooltips[] = {
+                        "Normal rendering",
+                        "Shadow factor grayscale (white=lit, black=shadowed)",
+                        "Depth compare: R=frag depth, G=shadow map depth, B=shadow factor",
+                        "Point light cubemap face index (color coded by axis)"
+                    };
+                    for (int i = 0; i < 4; i++) {
+                        if (i > 0) ImGui::SameLine(0, 4);
+                        ImGui::PushStyleColor(ImGuiCol_Button,
+                            shadowDebugMode == i ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f)
+                                                 : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
+                        if (ImGui::Button(labels[i], ImVec2(bW, 0))) shadowDebugMode = i;
+                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tooltips[i]);
+                        ImGui::PopStyleColor(2);
+                    }
+                }
                 ImGui::Spacing();
 
                 // ── Ambient Occlusion ─────────────────────────────────────────

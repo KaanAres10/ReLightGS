@@ -9,7 +9,7 @@ layout(std430, set = 0, binding = 2) readonly buffer SortedVerts { uint sorted_v
 layout(rgba32f, set = 1, binding = 0) uniform writeonly image2D shadow_depth_accum;
 
 layout(push_constant) uniform Constants {
-    uint  shadowDepthMode;    // 0=weighted mean, 1=iso-opacity, 2=RaDe-GS per-pixel
+    uint  shadowDepthMode;    // 0=weighted mean, 1=RaDe-GS per-pixel, 2=iso-opacity
     float shadowIsoThreshold; // transmittance threshold for iso mode (e.g. 0.7)
 };
 

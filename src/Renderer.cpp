@@ -5218,10 +5218,10 @@ void Renderer::updateLitUniforms()
     }
     else
     {
-        // Directional: anchor behind scene center
+        // Directional: orthographic shadow anchored behind scene center
         lightPosWorld = targetWorld - lightDirWorld * 20.0f;
-        shadowFovDeg = 30.0f;
-        shadowFar = 100.0f;
+        shadowFovDeg = 0.0f;  // unused; orthographic path selected below
+        shadowFar = 70.0f;
     }
 
     glm::vec3 up = glm::vec3(0.0f, 1.0f, 0.0f);
@@ -5235,8 +5235,20 @@ void Renderer::updateLitUniforms()
 
     glm::mat4 lightCamView = glm::lookAt(lightPosWorld, lookTarget, up);
     glm::mat4 lightViewWorld = lightCamView * modelMat;
-    float shadowTanFov = std::tan(glm::radians(shadowFovDeg) * 0.5f);
-    glm::mat4 lightProj = glm::perspective(glm::radians(shadowFovDeg), 1.0f, shadowNear, shadowFar);
+    float shadowTanFov;
+    glm::mat4 lightProj;
+    if (guiManager.lightType == 1)
+    {
+        // Directional light: orthographic projection covering the scene focus volume
+        constexpr float r = shadowFocusRadius;
+        lightProj    = glm::ortho(-r, r, -r, r, shadowNear, shadowFar);
+        shadowTanFov = r;  // ortho half-width; focal = width/(2r) gives correct px/world-unit
+    }
+    else
+    {
+        shadowTanFov = std::tan(glm::radians(shadowFovDeg) * 0.5f);
+        lightProj    = glm::perspective(glm::radians(shadowFovDeg), 1.0f, shadowNear, shadowFar);
+    }
 
     // Vulkan Y/Z flip (same convention as main camera)
     for (int c = 0; c < 4; c++)
@@ -5253,8 +5265,9 @@ void Renderer::updateLitUniforms()
     shadowData.camera_position = modelInv * glm::vec4(lightPosWorld, 1.0f);
     shadowData.view_mat = lightViewWorld;
     shadowData.proj_mat = lightProj * lightViewWorld;
-    shadowData.tan_fovx = shadowTanFov;
-    shadowData.tan_fovy = shadowTanFov;
+    shadowData.tan_fovx       = shadowTanFov;
+    shadowData.tan_fovy       = shadowTanFov;
+    shadowData.isOrthographic = (guiManager.lightType == 1) ? 1u : 0u;
     shadowUniformBuffer->upload(&shadowData, sizeof(UniformBuffer), 0);
 
     // lit.comp reconstructs model-space positions, so convert light data to model space

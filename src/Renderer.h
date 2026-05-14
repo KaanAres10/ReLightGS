@@ -35,6 +35,7 @@ public:
         float tan_fovx;
         float tan_fovy;
         uint32_t shDegreesMask = 0xFu; // bits 0-3: L0-L3 enabled
+        uint32_t isOrthographic = 0u;
     };
 
     struct VertexAttributeBuffer {

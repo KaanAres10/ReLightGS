@@ -12,14 +12,15 @@ layout (std430, set = 0, binding = 1) readonly buffer Cov3Ds {
 };
 
 layout (std140, set = 1, binding = 0) uniform Params {
-    vec4 camera_position;
-    mat4 proj_mat;
-    mat4 view_mat;
-    uint width;
-    uint height;
+    vec4  camera_position;
+    mat4  proj_mat;
+    mat4  view_mat;
+    uint  width;
+    uint  height;
     float tan_fovx;
     float tan_fovy;
-    uint shDegreesMask; // bits 0-3: L0-L3 enabled
+    uint  shDegreesMask; // bits 0-3: L0-L3 enabled
+    uint  isOrthographic;
 };
 
 layout (std430, set = 1, binding = 1) writeonly buffer VertexAttributes {
@@ -33,21 +34,27 @@ layout (std430, set = 1, binding = 2) writeonly buffer NumTilesOverlap {
 layout (local_size_x = TILE_WIDTH * TILE_HEIGHT, local_size_y = 1, local_size_z = 1) in;
 
 mat3 get_projection_jacobian_approx(vec3 t) {
+    float focal_x = float(width)  / (2.0 * tan_fovx);
+    float focal_y = float(height) / (2.0 * tan_fovy);
+
+    if (isOrthographic != 0u) {
+        // Ortho: footprint is constant with z — no 1/z scaling.
+        return mat3(focal_x, 0, 0,
+                    0, focal_y, 0,
+                    0, 0, 0);
+    }
+
+    // Perspective: footprint scales with 1/z.
     float limx = 1.3 * tan_fovx;
     float limy = 1.3 * tan_fovy;
     float txtz = t.x / t.z;
     float tytz = t.y / t.z;
     t.x = min(limx, max(-limx, txtz)) * t.z;
     t.y = min(limy, max(-limy, tytz)) * t.z;
-
-    float focal_x = width / (2 * tan_fovx);
-    float focal_y = height / (2 * tan_fovy);
-
     return mat3(
         focal_x / t.z, 0, -(focal_x * t.x) / (t.z * t.z),
         0, focal_y / t.z, -(focal_y * t.y) / (t.z * t.z),
-        0, 0, 0
-    );
+        0, 0, 0);
 }
 
 mat2 compute_cov2d(vec3 cam) {
@@ -194,7 +201,7 @@ void main() {
     // depth(u,v) = pz + q_x*(uc-u) + q_y*(vc-v)
     // Uses cofactor expansion on world-space Sigma3D to avoid NaN on degenerate Gaussians.
     {
-        float focal_x = float(width) / (2.0 * tan_fovx);
+        float focal_x = float(width)  / (2.0 * tan_fovx);
         float focal_y = float(height) / (2.0 * tan_fovy);
         float pz = p_view.z;
 
@@ -223,7 +230,10 @@ void main() {
             mat3 R  = mat3(view_mat);   // camera-from-world rotation
             mat3 W  = transpose(R);     // world-from-camera
 
-            vec3 d_c     = vec3(p_view.x / pz, p_view.y / pz, 1.0);
+            // Ortho: all rays are parallel along the camera axis; perspective: rays diverge.
+            vec3 d_c     = (isOrthographic != 0u)
+                               ? vec3(0.0, 0.0, 1.0)
+                               : vec3(p_view.x / pz, p_view.y / pz, 1.0);
             vec3 d_world = W * d_c;
             float dx = d_world.x, dy = d_world.y, dz = d_world.z;
 
@@ -239,8 +249,10 @@ void main() {
             float denom  = dot(d_world, v2);   // == dot(d_c, Sinv_dc)
 
             if (abs(denom) > 1e-10) {
-                q.x = -pz * Sinv_dc.x / (focal_x * denom);
-                q.y = -pz * Sinv_dc.y / (focal_y * denom);
+                // Perspective needs pz to convert from angular to pixel units; ortho does not.
+                float scale = (isOrthographic != 0u) ? 1.0 : pz;
+                q.x = -scale * Sinv_dc.x / (focal_x * denom);
+                q.y = -scale * Sinv_dc.y / (focal_y * denom);
             }
         }
         attr[index].ray_plane = vec4(q, pz, 0.0);

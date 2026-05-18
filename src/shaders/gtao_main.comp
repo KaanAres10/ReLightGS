@@ -1,0 +1,400 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// ============================================================================
+// XeGTAO_MainPass — 1:1 port of XeGTAO.hlsli (Intel, MIT)
+// Computes per-pixel visibility + bent normal from a viewspace depth pyramid.
+// Output is packed as RGBA8: rgb = bentNormal*0.5+0.5, a = visibility/1.5
+// (matches XeGTAO_EncodeVisibilityBentNormal). XE_GTAO_OCCLUSION_TERM_SCALE=1.5
+// is recovered on the final denoise pass.
+// ============================================================================
+
+// set 0: world-space analytic normals (from render.comp normal_accum)
+layout(rgba32f, set = 0, binding = 0) uniform readonly image2D normalAccum;
+
+// set 1: camera uniform buffer (world → view matrix + intrinsics)
+layout(std140, set = 1, binding = 0) uniform CameraBlock {
+    vec4  _cam_pos;
+    mat4  _proj;
+    mat4  view_mat;
+    uint  _cam_w;
+    uint  _cam_h;
+    float _cam_tx;
+    float _cam_ty;
+} cam;
+
+// sets 2–6: prefiltered viewspace depth MIP pyramid (r32f)
+layout(r32f, set = 2, binding = 0) uniform readonly image2D depthMip0;
+layout(r32f, set = 3, binding = 0) uniform readonly image2D depthMip1;
+layout(r32f, set = 4, binding = 0) uniform readonly image2D depthMip2;
+layout(r32f, set = 5, binding = 0) uniform readonly image2D depthMip3;
+layout(r32f, set = 6, binding = 0) uniform readonly image2D depthMip4;
+
+// set 7: packed edge output (r16f stores PackEdges()/255.0)
+layout(r16f, set = 7, binding = 0) uniform writeonly image2D edgesImage;
+
+// set 8: working AO term — rgba8 (bent normal in rgb, visibility/1.5 in a)
+layout(rgba8, set = 8, binding = 0) uniform writeonly image2D workingAOTerm;
+
+layout(push_constant) uniform PushConsts {
+    float    effectRadius;
+    float    effectRadiusMul;
+    float    effectFalloffRange;
+    float    sampleDistPower;
+    float    thinOccluderCompensation;   // XE_GTAO_DEFAULT_THIN_OCCLUDER_COMPENSATION
+    float    finalValuePower;
+    uint     sliceCount;
+    uint     stepsPerSlice;
+    uint     noiseIndex;                 // frameIndex % 64 if TAA, else 0
+    uint     width;
+    uint     height;
+    float    tanHalfFovX;
+    float    tanHalfFovY;
+    float    depthMIPSamplingOffset;     // XE_GTAO_DEFAULT_DEPTH_MIP_SAMPLING_OFFSET (3.30)
+};
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// XE_GTAO_OCCLUSION_TERM_SCALE = 1.5 from XeGTAO.h
+const float OCCLUSION_TERM_SCALE = 1.5;
+const float PI                   = 3.1415926535897932;
+const float PI_HALF              = 1.5707963267948966;
+
+// ============================================================================
+// HilbertIndex + SpatioTemporalNoise (XeGTAO.h)
+// ============================================================================
+uint HilbertIndex(uint posX, uint posY) {
+    uint index = 0u;
+    for (uint curLevel = 32u; curLevel > 0u; curLevel /= 2u) {
+        uint regionX = ((posX & curLevel) > 0u) ? 1u : 0u;
+        uint regionY = ((posY & curLevel) > 0u) ? 1u : 0u;
+        index += curLevel * curLevel * ((3u * regionX) ^ regionY);
+        if (regionY == 0u) {
+            if (regionX == 1u) { posX = 63u - posX; posY = 63u - posY; }
+            uint tmp = posX; posX = posY; posY = tmp;
+        }
+    }
+    return index;
+}
+
+vec2 SpatioTemporalNoise(uvec2 px, uint temporalIndex) {
+    uint index = HilbertIndex(px.x % 64u, px.y % 64u);
+    index += 288u * (temporalIndex % 64u);
+    return fract(vec2(0.5) + float(index) * vec2(0.75487766624669276, 0.56984029099805327));
+}
+
+// ============================================================================
+// Fast math (XeGTAO_FastACos)
+// ============================================================================
+float FastACos(float inX) {
+    float x   = abs(inX);
+    float res = -0.156583 * x + PI_HALF;
+    res *= sqrt(max(1.0 - x, 0.0));
+    return (inX >= 0.0) ? res : PI - res;
+}
+
+// ============================================================================
+// MIP depth loading (point sampling — XeGTAO uses point_point_point sampler)
+// ============================================================================
+float loadMip(ivec2 px, int mip) {
+    ivec2 sz = max(ivec2(int(width) >> mip, int(height) >> mip), ivec2(1));
+    ivec2 c  = clamp(px >> mip, ivec2(0), sz - 1);
+    switch (mip) {
+        case 0:  return imageLoad(depthMip0, c).r;
+        case 1:  return imageLoad(depthMip1, c).r;
+        case 2:  return imageLoad(depthMip2, c).r;
+        case 3:  return imageLoad(depthMip3, c).r;
+        default: return imageLoad(depthMip4, c).r;
+    }
+}
+
+float loadMip0(ivec2 px) {
+    ivec2 c = clamp(px, ivec2(0), ivec2(int(width) - 1, int(height) - 1));
+    return imageLoad(depthMip0, c).r;
+}
+
+// ============================================================================
+// XeGTAO_ComputeViewspacePosition / CalculateEdges / PackEdges / CalculateNormal
+// ============================================================================
+vec3 viewspacePos(vec2 normalizedScreenPos, float viewspaceZ) {
+    // NDC->view linearised: matches XeGTAO_ComputeViewspacePosition
+    return vec3((2.0 * normalizedScreenPos.x - 1.0) * tanHalfFovX * viewspaceZ,
+                (2.0 * normalizedScreenPos.y - 1.0) * tanHalfFovY * viewspaceZ,
+                viewspaceZ);
+}
+
+vec4 CalculateEdges(float centerZ, float leftZ, float rightZ, float topZ, float bottomZ) {
+    vec4 edgesLRTB = vec4(leftZ, rightZ, topZ, bottomZ) - centerZ;
+    float slopeLR  = (edgesLRTB.y - edgesLRTB.x) * 0.5;
+    float slopeTB  = (edgesLRTB.w - edgesLRTB.z) * 0.5;
+    vec4 slopeAdj  = edgesLRTB + vec4(slopeLR, -slopeLR, slopeTB, -slopeTB);
+    edgesLRTB      = min(abs(edgesLRTB), abs(slopeAdj));
+    return clamp(vec4(1.25) - edgesLRTB / (centerZ * 0.011), 0.0, 1.0);
+}
+
+float PackEdges(vec4 edgesLRTB) {
+    edgesLRTB = round(clamp(edgesLRTB, 0.0, 1.0) * 2.9);
+    return dot(edgesLRTB, vec4(64.0/255.0, 16.0/255.0, 4.0/255.0, 1.0/255.0));
+}
+
+vec3 CalculateNormal(vec4 edgesLRTB, vec3 center, vec3 left, vec3 right, vec3 top, vec3 bottom) {
+    vec4 accepted = clamp(vec4(edgesLRTB.x * edgesLRTB.z,
+                               edgesLRTB.z * edgesLRTB.y,
+                               edgesLRTB.y * edgesLRTB.w,
+                               edgesLRTB.w * edgesLRTB.x) + 0.01, 0.0, 1.0);
+    left   = normalize(left   - center);
+    right  = normalize(right  - center);
+    top    = normalize(top    - center);
+    bottom = normalize(bottom - center);
+    return normalize(  accepted.x * cross(left,   top)
+                     + accepted.y * cross(top,    right)
+                     + accepted.z * cross(right,  bottom)
+                     + accepted.w * cross(bottom, left));
+}
+
+// ============================================================================
+// XeGTAO_RotFromToMatrix — rotates `from` to `to` (used to align bent normal
+// from the slice-local frame {0,0,-1} into viewspace)
+// ============================================================================
+vec3 RotFromTo_Mul(vec3 from, vec3 to, vec3 v) {
+    float e = dot(from, to);
+    float f = abs(e);
+    if (f > (1.0 - 0.0003)) return v;
+
+    vec3 r = cross(from, to);
+    float h    = 1.0 / (1.0 + e);
+    float hvx  = h * r.x;
+    float hvz  = h * r.z;
+    float hvxy = hvx * r.y;
+    float hvxz = hvx * r.z;
+    float hvyz = hvz * r.y;
+
+    // HLSL mtx[row][col] convention — compute output[i] = sum_j mtx[i][j] * v[j]
+    float a00 = e + hvx * r.x;
+    float a01 = hvxy - r.z;
+    float a02 = hvxz + r.y;
+    float a10 = hvxy + r.z;
+    float a11 = e + h * r.y * r.y;
+    float a12 = hvyz - r.x;
+    float a20 = hvxz - r.y;
+    float a21 = hvyz + r.x;
+    float a22 = e + hvz * r.z;
+
+    return vec3(a00 * v.x + a01 * v.y + a02 * v.z,
+                a10 * v.x + a11 * v.y + a12 * v.z,
+                a20 * v.x + a21 * v.y + a22 * v.z);
+}
+
+// ============================================================================
+// XeGTAO_EncodeVisibilityBentNormal — pack into rgba8 UNORM
+// ============================================================================
+vec4 EncodeVisibilityBentNormal(float visibility, vec3 bentNormal) {
+    return vec4(bentNormal * 0.5 + 0.5, visibility);
+}
+
+void OutputWorkingTerm(ivec2 pixCoord, float visibility, vec3 bentNormal) {
+    // XeGTAO_OutputWorkingTerm: pre-pack saturate(visibility / OCCLUSION_TERM_SCALE)
+    visibility = clamp(visibility / OCCLUSION_TERM_SCALE, 0.0, 1.0);
+    imageStore(workingAOTerm, pixCoord, EncodeVisibilityBentNormal(visibility, bentNormal));
+}
+
+// ============================================================================
+// XeGTAO_MainPass entry
+// ============================================================================
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(width) || px.y >= int(height)) return;
+
+    vec2 viewportPixelSize     = vec2(1.0 / float(width), 1.0 / float(height));
+    vec2 normalizedScreenPos   = (vec2(px) + 0.5) * viewportPixelSize;
+
+    float viewspaceZ = loadMip0(px);
+    if (viewspaceZ < 0.01) {
+        imageStore(workingAOTerm, px, vec4(0.5, 0.5, 0.5, 1.0 / OCCLUSION_TERM_SCALE));
+        imageStore(edgesImage,    px, vec4(0.0));
+        return;
+    }
+
+    // LRTB neighbour depths for edge / normal computation (from MIP0)
+    float pixLZ = loadMip0(px + ivec2(-1,  0));
+    float pixTZ = loadMip0(px + ivec2( 0, -1));
+    float pixRZ = loadMip0(px + ivec2( 1,  0));
+    float pixBZ = loadMip0(px + ivec2( 0,  1));
+
+    vec4 edgesLRTB = CalculateEdges(viewspaceZ, pixLZ, pixRZ, pixTZ, pixBZ);
+    imageStore(edgesImage, px, vec4(PackEdges(edgesLRTB)));
+
+    // Normal: prefer pre-computed analytic world-space normal; fall back to
+    // depth-derived (XeGTAO_CalculateNormal) when missing.
+    vec3 viewspaceNormal;
+    vec3 nWorld = imageLoad(normalAccum, px).xyz;
+    float nLen  = length(nWorld);
+    if (nLen > 0.01) {
+        viewspaceNormal = normalize(mat3(cam.view_mat) * (nWorld / nLen));
+    } else {
+        vec3 CENTER = viewspacePos(normalizedScreenPos, viewspaceZ);
+        vec3 LEFT   = viewspacePos(normalizedScreenPos + vec2(-1, 0) * viewportPixelSize,
+                                   (pixLZ > 0.01) ? pixLZ : viewspaceZ);
+        vec3 RIGHT  = viewspacePos(normalizedScreenPos + vec2( 1, 0) * viewportPixelSize,
+                                   (pixRZ > 0.01) ? pixRZ : viewspaceZ);
+        vec3 TOP    = viewspacePos(normalizedScreenPos + vec2( 0,-1) * viewportPixelSize,
+                                   (pixTZ > 0.01) ? pixTZ : viewspaceZ);
+        vec3 BOTTOM = viewspacePos(normalizedScreenPos + vec2( 0, 1) * viewportPixelSize,
+                                   (pixBZ > 0.01) ? pixBZ : viewspaceZ);
+        viewspaceNormal = CalculateNormal(edgesLRTB, CENTER, LEFT, RIGHT, TOP, BOTTOM);
+    }
+
+    // XeGTAO: push centre slightly toward camera (FP16 depth path)
+    viewspaceZ *= 0.99920;
+
+    vec3 pixCenterPos = viewspacePos(normalizedScreenPos, viewspaceZ);
+    vec3 viewVec      = normalize(-pixCenterPos);
+
+    // Flip normal if facing away — guards against splatting noise
+    if (dot(viewspaceNormal, viewVec) < 0.0) viewspaceNormal = -viewspaceNormal;
+
+    // ------------------------------------------------------------------------
+    // XeGTAO radius / falloff precompute
+    // ------------------------------------------------------------------------
+    float effRadius    = effectRadius * effectRadiusMul;
+    float falloffRange = effectFalloffRange * effRadius;
+    float falloffFrom  = effRadius * (1.0 - effectFalloffRange);
+    float falloffMul   = -1.0 / falloffRange;
+    float falloffAdd   = falloffFrom / falloffRange + 1.0;
+
+    // approx pixel-size at this depth (XeGTAO NDCToViewMul_x_PixelSize)
+    float pixelSizeAtZ      = viewspaceZ * tanHalfFovX * 2.0 / float(width);
+    float screenspaceRadius = effRadius / pixelSizeAtZ;
+
+    // XeGTAO small-screen fade
+    float visibility = clamp((10.0 - screenspaceRadius) / 100.0, 0.0, 1.0) * 0.5;
+    vec3  bentNormal = vec3(0.0);
+
+    const float pixelTooCloseThreshold = 1.3;
+    float minS = pixelTooCloseThreshold / max(screenspaceRadius, 1.0);
+
+    vec2  localNoise  = SpatioTemporalNoise(uvec2(px), noiseIndex);
+    float noiseSlice  = localNoise.x;
+    float noiseSample = localNoise.y;
+
+    // ------------------------------------------------------------------------
+    // Slice loop (Algorithm 1, Jimenez 2016 / XeGTAO)
+    // ------------------------------------------------------------------------
+    float projectedNormalVecLength = 0.0;
+    float cosNorm = 0.0;
+    float n       = 0.0;
+
+    for (uint slice = 0u; slice < sliceCount; slice++) {
+        float sliceK = (float(slice) + noiseSlice) / float(sliceCount);
+        float phi    = sliceK * PI;
+        float cosPhi = cos(phi);
+        float sinPhi = sin(phi);
+        vec2  omega  = vec2(cosPhi, -sinPhi);   // XeGTAO sign (matches reference)
+        omega       *= screenspaceRadius;
+
+        vec3 directionVec    = vec3(cosPhi, sinPhi, 0.0);
+        vec3 orthoDirVec     = directionVec - dot(directionVec, viewVec) * viewVec;
+        vec3 axisVec         = normalize(cross(orthoDirVec, viewVec));
+
+        vec3  projNormal     = viewspaceNormal - axisVec * dot(viewspaceNormal, axisVec);
+        float signNorm       = sign(dot(orthoDirVec, projNormal));
+
+        projectedNormalVecLength = length(projNormal);
+        cosNorm = clamp(dot(projNormal, viewVec) / max(projectedNormalVecLength, 1e-5), -1.0, 1.0);
+        n       = signNorm * FastACos(cosNorm);
+
+        float lowHorizonCos0 = cos(n + PI_HALF);
+        float lowHorizonCos1 = cos(n - PI_HALF);
+        float horizonCos0    = lowHorizonCos0;
+        float horizonCos1    = lowHorizonCos1;
+
+        // --- step loop ---
+        for (uint step = 0u; step < stepsPerSlice; step++) {
+            float stepBaseNoise = float(slice + step * stepsPerSlice) * 0.6180339887498948482;
+            float stepNoise     = fract(noiseSample + stepBaseNoise);
+
+            float s = pow((float(step) + stepNoise) / float(stepsPerSlice), sampleDistPower);
+            s      += minS;
+            vec2 sampleOff = s * omega;
+
+            float sampleOffLen = length(sampleOff);
+            int   mip = clamp(int(log2(sampleOffLen) - depthMIPSamplingOffset), 0, 4);
+
+            // XeGTAO snaps offset to a pixel-grid offset before sampling
+            sampleOff = round(sampleOff);
+
+            // ── side 0 (+omega) and side 1 (-omega) — unrolled in XeGTAO ──
+            ivec2 sPx0 = px + ivec2(sampleOff);
+            ivec2 sPx1 = px - ivec2(sampleOff);
+            float SZ0  = loadMip(sPx0, mip);
+            float SZ1  = loadMip(sPx1, mip);
+
+            // reject background and cross-boundary samples
+            const float DEPTH_BREAK = 0.15;
+            bool valid0 = SZ0 > 0.01 && abs(SZ0 - viewspaceZ) < DEPTH_BREAK * viewspaceZ;
+            bool valid1 = SZ1 > 0.01 && abs(SZ1 - viewspaceZ) < DEPTH_BREAK * viewspaceZ;
+
+            vec3 samplePos0 = viewspacePos(vec2(sPx0) * viewportPixelSize + viewportPixelSize * 0.5, SZ0);
+            vec3 samplePos1 = viewspacePos(vec2(sPx1) * viewportPixelSize + viewportPixelSize * 0.5, SZ1);
+            vec3 sampleDelta0 = samplePos0 - pixCenterPos;
+            vec3 sampleDelta1 = samplePos1 - pixCenterPos;
+            float sampleDist0 = length(sampleDelta0);
+            float sampleDist1 = length(sampleDelta1);
+            sampleDist0 = max(sampleDist0, 1e-5);
+            sampleDist1 = max(sampleDist1, 1e-5);
+
+            vec3 sampleHorizonVec0 = sampleDelta0 / sampleDist0;
+            vec3 sampleHorizonVec1 = sampleDelta1 / sampleDist1;
+
+            // XeGTAO thickness heuristic (XE_GTAO_DEFAULT_THIN_OBJECT_HEURISTIC path)
+            float falloffBase0 = length(vec3(sampleDelta0.x, sampleDelta0.y,
+                                              sampleDelta0.z * (1.0 + thinOccluderCompensation)));
+            float falloffBase1 = length(vec3(sampleDelta1.x, sampleDelta1.y,
+                                              sampleDelta1.z * (1.0 + thinOccluderCompensation)));
+            float weight0 = clamp(falloffBase0 * falloffMul + falloffAdd, 0.0, 1.0);
+            float weight1 = clamp(falloffBase1 * falloffMul + falloffAdd, 0.0, 1.0);
+            if (!valid0) weight0 = 0.0;
+            if (!valid1) weight1 = 0.0;
+
+            float shc0 = dot(sampleHorizonVec0, viewVec);
+            float shc1 = dot(sampleHorizonVec1, viewVec);
+            shc0 = mix(lowHorizonCos0, shc0, weight0);
+            shc1 = mix(lowHorizonCos1, shc1, weight1);
+
+            // thicknessHeuristic disabled path (matches XeGTAO default)
+            horizonCos0 = max(horizonCos0, shc0);
+            horizonCos1 = max(horizonCos1, shc1);
+        }
+
+        // XeGTAO fudge to combat over-darkening on high slopes
+        float pnvL = mix(projectedNormalVecLength, 1.0, 0.05);
+
+        float h0 = -FastACos(horizonCos1);
+        float h1 =  FastACos(horizonCos0);
+
+        float iarc0 = (cosNorm + 2.0 * h0 * sin(n) - cos(2.0 * h0 - n)) * 0.25;
+        float iarc1 = (cosNorm + 2.0 * h1 * sin(n) - cos(2.0 * h1 - n)) * 0.25;
+        visibility += pnvL * (iarc0 + iarc1);
+
+        // Bent normal contribution (Algorithm 2 of XeGTAO paper)
+        float t0 = (6.0*sin(h0 - n) - sin(3.0*h0 - n)
+                 +  6.0*sin(h1 - n) - sin(3.0*h1 - n)
+                 + 16.0*sin(n)
+                 -  3.0*(sin(h0 + n) + sin(h1 + n))) / 12.0;
+        float t1 = (-cos(3.0*h0 - n) - cos(3.0*h1 - n)
+                 +   8.0*cos(n)
+                 -   3.0*(cos(h0 + n) + cos(h1 + n))) / 12.0;
+        vec3 localBentNormal = vec3(directionVec.x * t0, directionVec.y * t0, -t1);
+        localBentNormal = RotFromTo_Mul(vec3(0.0, 0.0, -1.0), viewVec, localBentNormal) * pnvL;
+        bentNormal += localBentNormal;
+    }
+
+    visibility /= float(sliceCount);
+    visibility  = pow(visibility, finalValuePower);
+    visibility  = max(visibility, 0.03);    // XeGTAO: disallow total occlusion (helps bent-normal packing)
+
+    bentNormal = (length(bentNormal) > 1e-5) ? normalize(bentNormal) : viewspaceNormal;
+
+    OutputWorkingTerm(px, visibility, bentNormal);
+}

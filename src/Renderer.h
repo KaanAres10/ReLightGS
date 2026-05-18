@@ -124,10 +124,124 @@ public:
         float     ssaoRadius;
         float     ssaoBias;
         float     ssaoStrength;
-        float     _ssaoPad0, _ssaoPad1, _ssaoPad2;
+        float     gtaoAlbedo;         // Jimenez 2016 Eq. 12: surface albedo for GI recovery
+        float     _ssaoPad1;
+        float     _ssaoPad2;
         uint32_t  gaussianAOEnabled;
         float     gaussianAOStrength;
-        float     _gaussianAOPad0, _gaussianAOPad1;
+        // GTAO (replaces _gaussianAOPad0/_gaussianAOPad1 — keeps struct size identical)
+        uint32_t  gtaoEnabled;
+        float     gtaoStrength;
+    };
+
+    struct GTAOPrefilterPushConstants {
+        uint32_t width;
+        uint32_t height;
+        uint32_t isoDepthEnabled;
+        float    effectRadius;
+        float    effectRadiusMul;
+        float    effectFalloffRange; // 6 × 4 = 24 bytes
+    };
+
+    // Legacy push constants — still used by HBAO main pass (hbao_main.comp).
+    struct GTAOPushConstants {
+        float    effectRadius;
+        float    effectRadiusMul;
+        float    effectFalloffRange;
+        float    sampleDistPower;
+        float    finalValuePower;
+        uint32_t isoDepthEnabled;
+        uint32_t sliceCount;
+        uint32_t stepsPerSlice;
+        uint32_t noiseIndex;
+        uint32_t width;
+        uint32_t height;
+        float    tanHalfFovX;
+        float    tanHalfFovY;
+        float    depthMIPSamplingOffset;     // XE_GTAO_DEFAULT_DEPTH_MIP_SAMPLING_OFFSET (3.30)
+    };
+
+    // GTAO 1:1 main pass push constants (matches XeGTAO GTAOConstants subset).
+    struct GTAOMainPushConstants {
+        float    effectRadius;
+        float    effectRadiusMul;
+        float    effectFalloffRange;
+        float    sampleDistPower;
+        float    thinOccluderCompensation;   // XE_GTAO_DEFAULT_THIN_OCCLUDER_COMPENSATION (0.0)
+        float    finalValuePower;
+        uint32_t sliceCount;
+        uint32_t stepsPerSlice;
+        uint32_t noiseIndex;
+        uint32_t width;
+        uint32_t height;
+        float    tanHalfFovX;
+        float    tanHalfFovY;
+        float    depthMIPSamplingOffset;     // XE_GTAO_DEFAULT_DEPTH_MIP_SAMPLING_OFFSET (3.30)
+    };
+
+    // GTAO denoise (rgba8→rgba8 intermediate and rgba8→r16f final variant).
+    struct GTAODenoisePushConstants {
+        uint32_t width;
+        uint32_t height;
+        float    denoiseBlurBeta;            // 1.2 normally, 1e4 when DenoisePasses==0
+    };
+
+    // HBAO uses the legacy r16f→r16f denoise — no DenoiseBlurBeta knob.
+    struct HBAODenoisePushConstants {
+        uint32_t width;
+        uint32_t height;
+    };
+
+    struct HBAOpAOPushConstants {
+        float    radius;           // view-space AO radius
+        float    bias;             // surface angle bias
+        float    nearAO;           // weight for 8 nearest Vogel-disk samples
+        float    farAO;            // weight for remaining 24 samples
+        uint32_t isoDepthEnabled;
+        uint32_t noiseIndex;       // gtaoFrameCounter % 64
+        uint32_t width, height;    // full-res dimensions
+        float    tanHalfFovX;
+        float    tanHalfFovY;
+        float    powerExponent;    // visibility power curve (default 2.0)
+        float    _pad1;            // 12 × 4 = 48 bytes, 16-byte aligned
+    };
+
+    struct HBAOpBlurPushConstants {
+        float    blurSharpness;
+        uint32_t blurRadius;       // 2 or 4
+        uint32_t isoDepthEnabled;
+        uint32_t width, height;    // 5 × 4 = 20 bytes
+    };
+
+    struct MXAOPushConstants {
+        float    radius;           // MXAO_SAMPLE_RADIUS
+        float    bias;             // MXAO_SAMPLE_NORMAL_BIAS
+        float    aoAmount;         // power curve (vis = pow(1-ao, aoAmount*2))
+        uint32_t numSamples;       // 4, 8, 16, 24, 32, or 64
+        uint32_t isoDepthEnabled;
+        uint32_t width, height;
+        float    tanHalfFovX;
+        float    tanHalfFovY;      // 9 × 4 = 36 bytes
+    };
+
+    struct AODepthPrefilterPushConstants {
+        uint32_t isoDepthEnabled;
+        uint32_t width;
+        uint32_t height;
+    };
+
+    struct SSAOStandalonePushConstants {
+        float    radius;
+        float    bias;
+        float    powerExponent;
+        uint32_t numSamples;
+        uint32_t noiseIndex;
+        uint32_t isoDepthEnabled;
+        uint32_t width, height;
+        float    tanHalfFovX;
+        float    tanHalfFovY;
+        float    _pad0;
+        float    _pad1;            // 12 × 4 = 48 bytes
     };
 
     struct GaussianSSAOBakePushConstants {
@@ -334,6 +448,70 @@ private:
     std::shared_ptr<ComputePipeline> bakeVisibilityPipeline;
     std::shared_ptr<ComputePipeline> bakeGaussianSSAOPipeline;
     std::shared_ptr<ComputePipeline> finalizeGaussianSSAOPipeline;
+
+    // GTAO passes (MIP pyramid → main → denoise) — 1:1 XeGTAO port
+    static constexpr uint32_t        GTAO_MIP_COUNT = 5;
+    std::shared_ptr<Image>           gtaoDepthMip[GTAO_MIP_COUNT];
+    VmaAllocation                    gtaoDepthMipAlloc[GTAO_MIP_COUNT] = {};
+    std::shared_ptr<Image>           gtaoEdgesImage;
+    VmaAllocation                    gtaoEdgesAlloc = VK_NULL_HANDLE;
+    // rgba8 working AO term: rgb = bent normal*0.5+0.5, a = visibility/1.5
+    // Two ping-pong buffers for multi-pass denoise.
+    std::shared_ptr<Image>           gtaoWorkingAO[2];
+    VmaAllocation                    gtaoWorkingAOAlloc[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+    // r16f raw AO for HBAO mode (kept separate so HBAO path stays scalar).
+    std::shared_ptr<Image>           gtaoRawImage;
+    VmaAllocation                    gtaoRawAlloc   = VK_NULL_HANDLE;
+    std::shared_ptr<Image>           gtaoFinalImage;
+    VmaAllocation                    gtaoFinalAlloc = VK_NULL_HANDLE;
+    std::shared_ptr<ComputePipeline> gtaoPrefilterPipeline;
+    std::shared_ptr<ComputePipeline> gtaoMainPipeline;
+    std::shared_ptr<ComputePipeline> hbaoMainPipeline;
+    // GTAO denoise pipelines (XeGTAO 1:1: rgba8 ping-pong + final apply variants)
+    std::shared_ptr<ComputePipeline> gtaoDenoiseAtoBPipeline;     // rgba8 working[0] → working[1]
+    std::shared_ptr<ComputePipeline> gtaoDenoiseBtoAPipeline;     // rgba8 working[1] → working[0]
+    std::shared_ptr<ComputePipeline> gtaoDenoiseFinalFromAPipeline; // rgba8 working[0] → r16f final
+    std::shared_ptr<ComputePipeline> gtaoDenoiseFinalFromBPipeline; // rgba8 working[1] → r16f final
+    // HBAO denoise (legacy r16f → r16f scalar blur, used by HBAO mode only)
+    std::shared_ptr<ComputePipeline> hbaoDenoisePipeline;
+    uint32_t                         gtaoFrameCounter = 0;
+
+    void createGTAOImages();
+    void createGTAOPipelines();
+
+    // HBAO+ images (mode 4)
+    std::shared_ptr<Image>           hbaopDepthArray;     // r32f, W/4 × H/4, 16 array layers
+    VmaAllocation                    hbaopDepthArrayAlloc = VK_NULL_HANDLE;
+    std::shared_ptr<Image>           hbaopAOArray;        // r16f, W/4 × H/4, 16 array layers
+    VmaAllocation                    hbaopAOArrayAlloc    = VK_NULL_HANDLE;
+    std::shared_ptr<Image>           hbaopRawImage;       // r16f, W × H (reinterleaved, pre-blur)
+    VmaAllocation                    hbaopRawAlloc        = VK_NULL_HANDLE;
+    std::shared_ptr<Image>           hbaopBlurTemp;       // r16f, W × H (after X blur)
+    VmaAllocation                    hbaopBlurTempAlloc   = VK_NULL_HANDLE;
+
+    std::shared_ptr<ComputePipeline> hbaopDeinterleavePipeline;
+    std::shared_ptr<ComputePipeline> hbaopAOPipeline;
+    std::shared_ptr<ComputePipeline> hbaopReinterleavePipeline;
+    std::shared_ptr<ComputePipeline> hbaopBlurXPipeline;
+    std::shared_ptr<ComputePipeline> hbaopBlurYPipeline;
+
+    void createHBAOpImages();
+    void createHBAOpPipelines();
+
+    // MXAO (mode 5)
+    std::shared_ptr<ComputePipeline> mxaoAOPipeline;
+    void createMXAOPipeline();
+
+    // SSAO+ (mode 6) — view-space hemisphere SSAO, reuses hbao+ blur chain
+    std::shared_ptr<ComputePipeline> ssaoStandalonePipeline;
+    void createSSAOStandalonePipeline();
+
+    // Shared AO depth prefilter (r32f, full-res) — bilateral iso-depth smoothing
+    // done once per frame; all AO modes 3-6 read from this instead of depthAccum
+    std::shared_ptr<Image>           aoDepthPrefilterImage;
+    VmaAllocation                    aoDepthPrefilterAlloc = VK_NULL_HANDLE;
+    std::shared_ptr<ComputePipeline> aoDepthPrefilterPipeline;
+    void createAODepthPrefilterResources();
 
     std::shared_ptr<Buffer> uniformBuffer;
     std::shared_ptr<Buffer> vertexAttributeBuffer;

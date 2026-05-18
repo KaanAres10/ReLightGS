@@ -1,0 +1,72 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// NVIDIA HBAO+ blur X — Blur_Common.hlsl CrossBilateralWeight 1:1 port
+// Weight: exp2(-R²*BlurFalloff - (ΔZ*sharpness)²)  with depth-slope correction
+
+layout(r16f,    set = 0, binding = 0) uniform readonly  image2D srcAO;
+layout(r32f,    set = 1, binding = 0) uniform readonly  image2D filteredDepth;
+layout(r16f,    set = 2, binding = 0) uniform writeonly image2D dstAO;
+
+layout(push_constant) uniform PC {
+    float blurSharpness;    // g_fBlurSharpness
+    uint  blurRadius;       // KERNEL_RADIUS: 2 or 4
+    uint  isoDepthEnabled;
+    uint  width, height;
+};
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+float loadDepth(ivec2 px) {
+    ivec2 c = clamp(px, ivec2(0), ivec2(int(width)-1, int(height)-1));
+    return imageLoad(filteredDepth, c).r;
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(width) || px.y >= int(height)) return;
+
+    float centerAO    = imageLoad(srcAO, px).r;
+    float centerDepth = loadDepth(px);
+    if (centerDepth < 0.01) { imageStore(dstAO, px, vec4(centerAO)); return; }
+
+    // NVIDIA: BlurSigma = (KERNEL_RADIUS+1)*0.5, BlurFalloff = 1/(2*sigma²)
+    float sigma      = (float(blurRadius) + 1.0) * 0.5;
+    float blurFalloff = 1.0 / (2.0 * sigma * sigma);
+
+    float totalAO = centerAO;
+    float totalW  = 1.0;
+
+    int K = int(blurRadius);
+
+    // NVIDIA: estimate depth slope from first positive sample (ProcessRadius1)
+    float depthSlope = 0.0;
+    {
+        ivec2 spx = clamp(px + ivec2(1, 0), ivec2(0), ivec2(int(width)-1, int(height)-1));
+        float sd = loadDepth(spx);
+        depthSlope = sd - centerDepth;   // slope per pixel step
+    }
+
+    for (int R = 1; R <= K; R++) {
+        // Positive direction
+        ivec2 spxP = clamp(px + ivec2( R, 0), ivec2(0), ivec2(int(width)-1, int(height)-1));
+        float sdP  = loadDepth(spxP);
+        float adjP = sdP - depthSlope * float(R);
+        float dzP  = (adjP - centerDepth) * blurSharpness;
+        float wP   = exp2(-float(R)*float(R)*blurFalloff - dzP*dzP);
+        totalAO += wP * imageLoad(srcAO, spxP).r;
+        totalW  += wP;
+
+        // Negative direction (slope is negated — NVIDIA ProcessRadius1 for -DeltaUV)
+        ivec2 spxN = clamp(px + ivec2(-R, 0), ivec2(0), ivec2(int(width)-1, int(height)-1));
+        float sdN  = loadDepth(spxN);
+        float adjN = sdN + depthSlope * float(R);
+        float dzN  = (adjN - centerDepth) * blurSharpness;
+        float wN   = exp2(-float(R)*float(R)*blurFalloff - dzN*dzN);
+        totalAO += wN * imageLoad(srcAO, spxN).r;
+        totalW  += wN;
+    }
+
+    imageStore(dstAO, px, vec4(totalAO / totalW));
+}

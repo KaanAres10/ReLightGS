@@ -1768,7 +1768,7 @@ void GUIManager::buildGui()
         if (litVizEnabled)
         {
             ImGui::Spacing();
-            if (ImGui::CollapsingHeader("LIGHT", ImGuiTreeNodeFlags_DefaultOpen))
+            if (ImGui::CollapsingHeader("LIGHT"))
             {
                 ImGui::Spacing();
                 ImGui::Text("Type");
@@ -1847,7 +1847,7 @@ void GUIManager::buildGui()
                 ImGui::Spacing();
             }
 
-            if (ImGui::CollapsingHeader("AMBIENT", ImGuiTreeNodeFlags_DefaultOpen))
+            if (ImGui::CollapsingHeader("AMBIENT"))
             {
                 ImGui::Spacing();
                 ImGui::Text("Color");
@@ -1865,7 +1865,7 @@ void GUIManager::buildGui()
                 ImGui::Spacing();
             }
 
-            if (ImGui::CollapsingHeader("ENVIRONMENT MAP", ImGuiTreeNodeFlags_DefaultOpen))
+            if (ImGui::CollapsingHeader("ENVIRONMENT MAP"))
             {
                 ImGui::Spacing();
                 const float halfW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
@@ -1910,7 +1910,7 @@ void GUIManager::buildGui()
                 ImGui::Spacing();
             }
 
-            if (ImGui::CollapsingHeader("SHADOW", ImGuiTreeNodeFlags_DefaultOpen))
+            if (ImGui::CollapsingHeader("SHADOW"))
             {
                 ImGui::Spacing();
                 ImGui::PushStyleColor(ImGuiCol_Button,
@@ -2145,19 +2145,33 @@ void GUIManager::buildGui()
             }
         }
 
-        if (ImGui::CollapsingHeader("Screen-Space AO (SSAO)")) {
+        if (ImGui::CollapsingHeader("Screen-Space AO")) {
             ImGui::Spacing();
 
-            ImGui::Checkbox("Enable SSAO", &ssaoEnabled);
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Screen-space ambient occlusion using the depth buffer.\nNo bake required. Works at runtime.");
+            // Mode selector dropdown
+            ImGui::Text("Mode");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(-1.0f);
+            const char* aoModeItems[] = {"None", "SSAO", "GTAO", "HBAO", "HBAO+", "MXAO", "SSAO+"};
+            if (ImGui::Combo("##aoMode", &screenSpaceAOMode, aoModeItems, IM_ARRAYSIZE(aoModeItems))) {
+                ssaoDebugViz  = false;
+                gtaoDebugViz  = false;
+                hbaoDebugViz  = false;
+                hbaopDebugViz = false;
+                mxaoDebugViz  = false;
+                ssaopDebugViz = false;
+            }
 
+            ImGui::Spacing();
+
+            // ── SSAO settings ────────────────────────────────────────────────
+            if (screenSpaceAOMode == 1) {
             ImGui::Spacing();
             ImGui::Text("Samples");
             ImGui::SetNextItemWidth(-1.0f);
             ImGui::SliderInt("##ssaoSamples", &ssaoSamples, 4, 128);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("More samples = less noise, more GPU cost. 16-32 is a good balance; 64+ is mainly for high-quality bakes.");
+                ImGui::SetTooltip("More samples = less noise, more GPU cost. 16-32 is a good balance.");
 
             ImGui::Spacing();
             ImGui::Text("Radius");
@@ -2182,6 +2196,263 @@ void GUIManager::buildGui()
             ImGui::Checkbox("Debug: SSAO Grayscale", &ssaoDebugViz);
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("White=unoccluded, Black=fully occluded. Shows raw SSAO value.");
+            } // end SSAO
+
+            // ── GTAO settings (XeGTAO::GTAOSettings 1:1) ─────────────────────
+            if (screenSpaceAOMode == 2) {
+            ImGui::Spacing();
+            ImGui::Text("Quality Level");
+            ImGui::SetNextItemWidth(-1.0f);
+            const char* qualityItems[] = {"Low", "Medium", "High", "Ultra"};
+            ImGui::Combo("##gtaoQualityLevel", &gtaoQualityLevel, qualityItems, IM_ARRAYSIZE(qualityItems));
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Higher quality = more slices/steps per pixel = slower.\nLow=1s/2st, Medium=2s/2st, High=3s/3st, Ultra=9s/3st");
+            gtaoQualityLevel = std::clamp(gtaoQualityLevel, 0, 3);
+
+            ImGui::Spacing();
+            ImGui::Text("Denoising Level");
+            ImGui::SetNextItemWidth(-1.0f);
+            const char* denoiseItems[] = {"Disabled", "Sharp", "Medium", "Soft"};
+            ImGui::Combo("##gtaoDenoise", &gtaoDenoisePasses, denoiseItems, IM_ARRAYSIZE(denoiseItems));
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Number of edge-aware denoise passes (XeGTAO DenoisePasses).");
+            gtaoDenoisePasses = std::clamp(gtaoDenoisePasses, 0, 3);
+
+            ImGui::Spacing();
+            ImGui::Text("Effect Radius");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##gtaoRadius", &gtaoRadius, 0.05f, 1000.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("World (viewspace) effect radius.\nExpected range: depends on the scene, 0.01 to 1000+.");
+
+            ImGui::Spacing();
+            ImGui::Text("Strength");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##gtaoStrength", &gtaoStrength, 0.0f, 2.0f, "%.2f");
+
+            ImGui::Spacing();
+            ImGui::Text("GI Albedo (Eq. 12)");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##gtaoAlbedo", &gtaoAlbedo, 0.0f, 1.0f, "%.2f");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Surface albedo for inter-reflection recovery.\n0=pure AO, 0.5=mid-gray (default), 1=no darkening.");
+
+            if (ImGui::CollapsingHeader("Auto-tuned settings (heuristics)")) {
+                ImGui::Spacing();
+                ImGui::Text("Radius Multiplier");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##gtaoRadMul", &gtaoRadiusMul, 0.3f, 3.0f, "%.3f");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Multiplies the 'Effect Radius' — defaults to XE_GTAO_DEFAULT_RADIUS_MULTIPLIER = 1.457.");
+
+                ImGui::Text("Falloff Range");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##gtaoFalloff", &gtaoFalloffRange, 0.0f, 1.0f, "%.3f");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Default 0.615. Gentle sample fade as we approach 'Effect Radius'.");
+
+                ImGui::Text("Sample Distribution Power");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##gtaoSampDist", &gtaoSampleDistPower, 1.0f, 3.0f, "%.3f");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Default 2.0. Focus more samples toward the center (>1.0) or distribute equally (1.0).");
+
+                ImGui::Text("Thin Occluder Compensation");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##gtaoThinOcc", &gtaoThinOccCompensation, 0.0f, 0.7f, "%.3f");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Default 0.0. Reduces impact of samples further behind centre to counter depth-buffer thickness bias.");
+
+                ImGui::Text("Final Power");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##gtaoFinalPower", &gtaoFinalPower, 0.5f, 5.0f, "%.3f");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Default 2.2. Power applied to final visibility (occlusion = pow(occlusion, finalPower)).");
+
+                ImGui::Text("Depth MIP Sampling Offset");
+                ImGui::SetNextItemWidth(-1.0f);
+                ImGui::SliderFloat("##gtaoMipOff", &gtaoMIPSamplingOffset, 0.0f, 30.0f, "%.3f");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Default 3.3. Performance vs temporal stability tradeoff (higher = fewer texture bytes).");
+            }
+
+            ImGui::Spacing();
+            ImGui::Checkbox("Debug: GTAO Grayscale", &gtaoDebugViz);
+            } // end GTAO
+
+            // ── HBAO settings ─────────────────────────────────────────────────
+            if (screenSpaceAOMode == 3) {
+            ImGui::Spacing();
+            ImGui::Text("Radius");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##hbaoRadius", &gtaoRadius, 0.05f, 1000.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
+
+            ImGui::Spacing();
+            ImGui::Text("Strength");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##hbaoStrength", &gtaoStrength, 0.0f, 2.0f, "%.2f");
+
+            ImGui::Spacing();
+            ImGui::Text("Slices");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderInt("##hbaoSlices", &gtaoSliceCount, 1, 9);
+
+            ImGui::Spacing();
+            ImGui::Text("Steps per Slice");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderInt("##hbaoSteps", &gtaoStepsPerSlice, 1, 6);
+
+            ImGui::Spacing();
+            ImGui::Text("Final Power");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##hbaoFinalPower", &gtaoFinalPower, 0.5f, 5.0f, "%.2f");
+
+            ImGui::Spacing();
+            ImGui::Checkbox("Debug: HBAO Grayscale", &hbaoDebugViz);
+            } // end HBAO
+
+            // ── HBAO+ settings ────────────────────────────────────────────────
+            if (screenSpaceAOMode == 4) {
+            ImGui::Spacing();
+            ImGui::Text("Radius");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##hbaopRadius", &hbaopRadius, 0.1f, 5.0f, "%.2f");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("View-space AO radius. Larger = more area sampled.");
+
+            ImGui::Text("Bias");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##hbaopBias", &hbaopBias, 0.0f, 0.5f, "%.3f");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Angle bias to suppress self-occlusion acne (0.05-0.2 typical).");
+
+            ImGui::Text("Power Exponent");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##hbaopPowerExp", &hbaopPowerExponent, 0.5f, 5.0f, "%.2f");
+
+            ImGui::Text("Near AO Weight");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##hbaopNearAO", &hbaopNearAO, 0.0f, 4.0f, "%.2f");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Weight for the 8 nearest Vogel-disk samples (contact shadows).");
+
+            ImGui::Text("Far AO Weight");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##hbaopFarAO", &hbaopFarAO, 0.0f, 4.0f, "%.2f");
+
+            ImGui::Text("Strength");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##hbaopStrength", &hbaopStrength, 0.0f, 2.0f, "%.2f");
+
+            ImGui::Spacing();
+            ImGui::Checkbox("Debug: HBAO+ Grayscale", &hbaopDebugViz);
+            } // end HBAO+
+
+            // ── MXAO settings ─────────────────────────────────────────────────
+            if (screenSpaceAOMode == 5) {
+            ImGui::Spacing();
+            ImGui::Text("Radius");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##mxaoRadius", &mxaoRadius, 0.5f, 20.0f, "%.2f");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Spiral sampling radius in pixel-space (MXAO_SAMPLE_RADIUS).\nLarger = more area, softer AO.");
+
+            ImGui::Spacing();
+            ImGui::Text("Bias");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##mxaoBias", &mxaoBias, 0.0f, 0.8f, "%.3f");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Normal angle bias to suppress self-occlusion on flat surfaces.");
+
+            ImGui::Spacing();
+            ImGui::Text("AO Amount");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##mxaoAmount", &mxaoAmount, 0.0f, 4.0f, "%.2f");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Power curve: vis = pow(1 - ao, Amount * 2). Higher = darker.");
+
+            ImGui::Spacing();
+            ImGui::Text("Samples");
+            ImGui::SetNextItemWidth(-1.0f);
+            const char* sampleItems[] = {"4", "8", "16", "24", "32", "64"};
+            const int sampleVals[]    = { 4,   8,   16,   24,   32,   64};
+            int selIdx = 2; // default: 16
+            for (int i = 0; i < 6; i++) if (sampleVals[i] == mxaoSamples) { selIdx = i; break; }
+            if (ImGui::Combo("##mxaoSamples", &selIdx, sampleItems, IM_ARRAYSIZE(sampleItems)))
+                mxaoSamples = sampleVals[selIdx];
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Number of spiral samples. More = less noise, higher GPU cost.");
+
+            ImGui::Spacing();
+            ImGui::Text("Strength");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##mxaoStrength", &mxaoStrength, 0.0f, 2.0f, "%.2f");
+
+            ImGui::Spacing();
+            ImGui::Checkbox("Debug: MXAO Grayscale", &mxaoDebugViz);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("White=unoccluded, Black=fully occluded. Shows raw MXAO visibility.");
+            } // end MXAO
+
+            // ── SSAO+ settings ────────────────────────────────────────────────
+            if (screenSpaceAOMode == 6) {
+            ImGui::Spacing();
+            ImGui::Text("Radius");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##ssaopRadius", &ssaopRadius, 0.01f, 10.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("World-space hemisphere radius. Scale to match scene units.");
+
+            ImGui::Spacing();
+            ImGui::Text("Bias");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##ssaopBias", &ssaopBias, 0.0f, 0.5f, "%.4f");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Depth bias to prevent self-occlusion acne on flat surfaces.");
+
+            ImGui::Spacing();
+            ImGui::Text("Power Exponent");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##ssaopPower", &ssaopPowerExponent, 0.5f, 8.0f, "%.2f");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Visibility power curve: vis = pow(1 - occ, exponent). Higher = darker.");
+
+            ImGui::Spacing();
+            ImGui::Text("Samples");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderInt("##ssaopSamples", &ssaopSamples, 4, 128);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Per-frame hemisphere samples. Temporal accumulation via IGN noise.\n32–64 is a good balance; 128 gives near-reference quality.");
+            ssaopSamples = std::clamp(ssaopSamples, 4, 128);
+
+            ImGui::Spacing();
+            ImGui::Text("Strength");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##ssaopStrength", &ssaopStrength, 0.0f, 3.0f, "%.2f");
+
+            ImGui::Spacing();
+            ImGui::Text("Blur Sharpness");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##ssaopBlurSharpness", &ssaopBlurSharpness, 0.0f, 16.0f, "%.1f");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Edge-preserving blur sharpness. Higher = sharper edges, less smoothing.");
+
+            ImGui::Spacing();
+            ImGui::Text("Blur Radius");
+            ImGui::SetNextItemWidth(-1.0f);
+            const char* blurRadItems[] = {"None", "2", "4"};
+            const int blurRadVals[] = {0, 2, 4};
+            int blurSelIdx = (ssaopBlurRadius >= 4) ? 2 : (ssaopBlurRadius >= 2) ? 1 : 0;
+            if (ImGui::Combo("##ssaopBlurRadius", &blurSelIdx, blurRadItems, IM_ARRAYSIZE(blurRadItems)))
+                ssaopBlurRadius = blurRadVals[blurSelIdx];
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Separable bilateral blur kernel radius in pixels.");
+
+            ImGui::Spacing();
+            ImGui::Checkbox("Debug: SSAO+ Grayscale", &ssaopDebugViz);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("White=unoccluded, Black=fully occluded. Shows the final blurred AO visibility.");
+            } // end SSAO+
 
             ImGui::Separator();
             ImGui::Spacing();

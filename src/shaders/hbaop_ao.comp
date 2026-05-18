@@ -1,0 +1,159 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// NVIDIA HBAO+ 1:1 port from CoarseAO_PS.hlsl
+// NUM_DIRECTIONS=8, NUM_STEPS=4 → 32 samples/pixel (SmallScale=step0, LargeScale=steps1-3)
+
+layout(r32f,    set = 0, binding = 0) uniform readonly  image2D filteredDepth;
+layout(std140,  set = 1, binding = 0) uniform CameraBlock {
+    vec4  _cam_pos; mat4  _proj; mat4  view_mat;
+    uint  _cam_w;   uint  _cam_h; float _cam_tx; float _cam_ty;
+} cam;
+layout(r16f,    set = 2, binding = 0) uniform writeonly image2D aoOutput;
+
+layout(push_constant) uniform PC {
+    float    radius;          // world-space AO radius  (g_fR in NVIDIA)
+    float    bias;            // NdotV bias             (g_fNDotVBias)
+    float    nearAO;          // SmallScaleAOAmount     (first-step weight)
+    float    farAO;           // LargeScaleAOAmount     (remaining-step weight)
+    uint     isoDepthEnabled;
+    uint     noiseIndex;      // Hilbert temporal index (0 = stable)
+    uint     width, height;
+    float    tanHalfFovX;
+    float    tanHalfFovY;
+    float    powerExponent;   // g_fPowExponent (applied before blur)
+    float    _pad1;
+};
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// ── Interleaved Gradient Noise — no spatial coherence, eliminates banding ───
+// IGN has excellent spectral properties for screen-space directional sampling.
+// Golden-ratio temporal shift eliminates frame-to-frame repetition.
+vec2 sampleNoise(ivec2 px, uint frameIdx) {
+    float u = fract(52.9829189 * fract(0.06711056*float(px.x) + 0.00583715*float(px.y)));
+    float v = fract(0.34807540 * fract(0.11378125*float(px.x) + 0.00282178*float(px.y)));
+    u = fract(u + float(frameIdx) * 0.61803398875);
+    v = fract(v + float(frameIdx) * 0.38196601125);
+    return vec2(u, v);
+}
+
+// ── Depth / position helpers ─────────────────────────────────────────────────
+float loadDepth(ivec2 px) {
+    ivec2 c = clamp(px, ivec2(0), ivec2(int(width)-1, int(height)-1));
+    return imageLoad(filteredDepth, c).r;
+}
+
+// UVToView (matches NVIDIA: UV∈[0,1], returns view-space X,Y,Z)
+vec3 viewPos(ivec2 px, float depth) {
+    vec2 uv = (vec2(px) + 0.5) / vec2(float(width), float(height));
+    return vec3((2.0*uv.x - 1.0) * tanHalfFovX * depth,
+                (2.0*uv.y - 1.0) * tanHalfFovY * depth,
+                depth);
+}
+
+// Best-of-two finite-difference normal (same as NVIDIA ReconstructNormal_PS)
+vec3 reconstructNormal(ivec2 px, float d0) {
+    float dR = loadDepth(px + ivec2( 1, 0)); if (dR < 0.01) dR = d0;
+    float dL = loadDepth(px + ivec2(-1, 0)); if (dL < 0.01) dL = d0;
+    float dU = loadDepth(px + ivec2( 0, 1)); if (dU < 0.01) dU = d0;
+    float dD = loadDepth(px + ivec2( 0,-1)); if (dD < 0.01) dD = d0;
+    vec3 cp = viewPos(px, d0);
+    vec3 dx = (abs(dR-d0) < abs(dL-d0)) ? viewPos(px+ivec2(1,0),dR)-cp : cp-viewPos(px+ivec2(-1,0),dL);
+    vec3 dy = (abs(dU-d0) < abs(dD-d0)) ? viewPos(px+ivec2(0,1),dU)-cp : cp-viewPos(px+ivec2(0,-1),dD);
+    return normalize(cross(dy, dx));
+}
+
+// NVIDIA ComputeAO: saturate(NdotV - bias) * saturate(1 - dist²/R²)
+float computeAO(vec3 P, vec3 N, vec3 S, float fNegInvR2) {
+    vec3  V    = S - P;
+    float VdotV = dot(V, V);
+    if (VdotV < 1e-8) return 0.0;
+    float NdotV = dot(N, V) * inversesqrt(VdotV);
+    return clamp(NdotV - bias, 0.0, 1.0) * clamp(VdotV * fNegInvR2 + 1.0, 0.0, 1.0);
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(width) || px.y >= int(height)) return;
+
+    float centerDepth = loadDepth(px);
+    if (centerDepth < 0.01) { imageStore(aoOutput, px, vec4(1.0)); return; }
+
+    vec3 P = viewPos(px, centerDepth);
+    vec3 N = reconstructNormal(px, centerDepth);
+    // Ensure normal faces viewer
+    if (dot(N, normalize(-P)) < 0.0) N = -N;
+
+    // NVIDIA: g_fRadiusToScreen = R * 0.5 * screenH / tanHalfFovY
+    //         fRadiusPixels     = g_fRadiusToScreen / viewDepth
+    float fRadiusToScreen = radius * float(height) * 0.5 / tanHalfFovY;
+    float fRadiusPixels   = fRadiusToScreen / centerDepth;
+    float fNegInvR2       = -1.0 / (radius * radius);
+
+    // Early exit: projected radius < 1px → no occlusion (NVIDIA branch)
+    if (fRadiusPixels < 1.0) { imageStore(aoOutput, px, vec4(1.0)); return; }
+
+    // Cap so samples don't walk off screen
+    fRadiusPixels = min(fRadiusPixels, float(height) * 0.2);
+
+    const int   NUM_DIRECTIONS = 8;
+    const int   NUM_STEPS      = 4;
+    // Divide by NUM_STEPS+1 so farthest samples aren't fully attenuated (NVIDIA comment)
+    float StepSizePixels = fRadiusPixels / float(NUM_STEPS + 1);
+
+    // Per-pixel jitter: noise.x → rotation angle, noise.y → step start offset
+    vec2  noise     = sampleNoise(px, noiseIndex);
+    float rotAngle  = noise.x * 6.28318530718;
+    vec2  rotCS     = vec2(cos(rotAngle), sin(rotAngle));
+    float stepJitter = noise.y;
+
+    float SmallScaleAO = 0.0;
+    float LargeScaleAO = 0.0;
+
+    const float ALPHA = 6.28318530718 / float(NUM_DIRECTIONS);
+
+    for (int d = 0; d < NUM_DIRECTIONS; d++) {
+        float angle = ALPHA * float(d);
+        // Base direction + random rotation (NVIDIA RotateDirection)
+        vec2 dir = vec2(cos(angle), sin(angle));
+        dir = vec2(dir.x * rotCS.x - dir.y * rotCS.y,
+                   dir.x * rotCS.y + dir.y * rotCS.x);
+
+        // Jitter start within first step (NVIDIA: RayPixels = Rand.z * StepSizePixels + 1.0)
+        float RayPixels = stepJitter * StepSizePixels + 1.0;
+
+        // Same depth-break threshold as lit.comp crossNormal: skip samples from a
+        // different surface (Gaussian blended depth creates phantoms at boundaries).
+        const float DEPTH_BREAK = 0.15;
+
+        // Step 0 → SmallScaleAO (AccumulateAO then advance)
+        {
+            ivec2 spx = clamp(px + ivec2(round(dir * RayPixels)),
+                              ivec2(0), ivec2(int(width)-1, int(height)-1));
+            float sd = loadDepth(spx);
+            if (sd > 0.01 && abs(sd - centerDepth) < DEPTH_BREAK * centerDepth)
+                SmallScaleAO += computeAO(P, N, viewPos(spx, sd), fNegInvR2);
+            RayPixels += StepSizePixels;
+        }
+
+        // Steps 1..NUM_STEPS-1 → LargeScaleAO
+        for (int s = 1; s < NUM_STEPS; s++) {
+            ivec2 spx = clamp(px + ivec2(round(dir * RayPixels)),
+                              ivec2(0), ivec2(int(width)-1, int(height)-1));
+            float sd = loadDepth(spx);
+            if (sd > 0.01 && abs(sd - centerDepth) < DEPTH_BREAK * centerDepth)
+                LargeScaleAO += computeAO(P, N, viewPos(spx, sd), fNegInvR2);
+            RayPixels += StepSizePixels;
+        }
+    }
+
+    // NVIDIA final: AO = (small*nearAO + large*farAO) / (DIR*STEPS)
+    //              vis = saturate(1 - AO*2) then pow
+    float AO  = (SmallScaleAO * nearAO + LargeScaleAO * farAO)
+              / float(NUM_DIRECTIONS * NUM_STEPS);
+    float vis = pow(clamp(1.0 - AO * 2.0, 0.0, 1.0), powerExponent);
+
+    imageStore(aoOutput, px, vec4(vis));
+}

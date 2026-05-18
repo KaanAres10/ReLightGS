@@ -1,0 +1,30 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// set 0: quarter-res AO array (16 layers) — output of hbaop_ao.comp
+layout(r16f, set = 0, binding = 0) uniform readonly image2DArray hbaopAOArray;
+
+// set 1: full-res raw AO output (before blur)
+layout(r16f, set = 1, binding = 0) uniform writeonly image2D hbaopRawImage;
+
+layout(push_constant) uniform PC {
+    uint width;
+    uint height;
+};
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(width) || px.y >= int(height)) return;
+
+    // Each full-res pixel belongs to one slice based on its position in the 4×4 grid.
+    int  offX  = px.x % 4;
+    int  offY  = px.y % 4;
+    int  slice = offY * 4 + offX;
+    ivec2 qpx  = px / 4;
+
+    float ao = imageLoad(hbaopAOArray, ivec3(qpx, slice)).r;
+    imageStore(hbaopRawImage, px, vec4(ao));
+}

@@ -1,0 +1,146 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// MXAO-style ambient obscurance (port of Marty McFly's qUINT MXAO, standard mode).
+// Spiral Vogel sampling with linear-falloff AO formula, full resolution, no blur.
+
+// set 0: prefiltered full-res depth (r32f, 4 B/px)
+layout(r32f,    set = 0, binding = 0) uniform readonly image2D filteredDepth;
+
+// set 1: camera UBO
+layout(std140, set = 1, binding = 0) uniform CameraBlock {
+    vec4  _cam_pos;
+    mat4  _proj;
+    mat4  view_mat;
+    uint  _cam_w;
+    uint  _cam_h;
+    float _cam_tx;
+    float _cam_ty;
+} cam;
+
+// set 2: full-res AO output (gtaoFinalImage, consumed by lit.comp set 20)
+layout(r16f, set = 2, binding = 0) uniform writeonly image2D aoOutput;
+
+layout(push_constant) uniform PC {
+    float    radius;          // MXAO_SAMPLE_RADIUS equivalent
+    float    bias;            // MXAO_SAMPLE_NORMAL_BIAS
+    float    aoAmount;        // MXAO_SSAO_AMOUNT (controls power curve)
+    uint     numSamples;      // 4, 8, 16, 24, 32, 64
+    uint     isoDepthEnabled;
+    uint     width, height;
+    float    tanHalfFovX;
+    float    tanHalfFovY;
+};
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+float loadDepth(ivec2 px) {
+    ivec2 c = clamp(px, ivec2(0), ivec2(int(width) - 1, int(height) - 1));
+    return imageLoad(filteredDepth, c).r;
+}
+
+vec3 viewspacePos(ivec2 px, float depth) {
+    vec2 uv = (vec2(px) + 0.5) / vec2(float(width), float(height));
+    return vec3(
+        (2.0 * uv.x - 1.0) * tanHalfFovX * depth,
+        (2.0 * uv.y - 1.0) * tanHalfFovY * depth,
+        depth
+    );
+}
+
+// Best-of-two finite-difference normals (MXAO PS_InputBufferSetup style)
+vec3 reconstructNormal(ivec2 px, float centerDepth) {
+    float dR = loadDepth(px + ivec2( 1,  0));
+    float dL = loadDepth(px + ivec2(-1,  0));
+    float dU = loadDepth(px + ivec2( 0,  1));
+    float dD = loadDepth(px + ivec2( 0, -1));
+    if (dR < 0.01) dR = centerDepth;
+    if (dL < 0.01) dL = centerDepth;
+    if (dU < 0.01) dU = centerDepth;
+    if (dD < 0.01) dD = centerDepth;
+
+    vec3 pr = viewspacePos(px + ivec2( 1,  0), dR);
+    vec3 pl = viewspacePos(px + ivec2(-1,  0), dL);
+    vec3 pu = viewspacePos(px + ivec2( 0,  1), dU);
+    vec3 pd = viewspacePos(px + ivec2( 0, -1), dD);
+
+    // Pick the forward/backward difference with smaller depth discontinuity (MXAO technique)
+    vec3 dx = (abs(pr.z - centerDepth) < abs(pl.z - centerDepth)) ? (pr - viewspacePos(px, centerDepth))
+                                                                   : (viewspacePos(px, centerDepth) - pl);
+    vec3 dy = (abs(pu.z - centerDepth) < abs(pd.z - centerDepth)) ? (pu - viewspacePos(px, centerDepth))
+                                                                   : (viewspacePos(px, centerDepth) - pd);
+
+    return normalize(cross(dy, dx));
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(width) || px.y >= int(height)) return;
+
+    float centerDepth = loadDepth(px);
+    if (centerDepth < 0.01) {
+        imageStore(aoOutput, px, vec4(1.0));
+        return;
+    }
+
+    vec3 centerPos = viewspacePos(px, centerDepth);
+    vec3 normal    = reconstructNormal(px, centerDepth);
+    vec3 viewVec   = normalize(-centerPos);
+    if (dot(normal, viewVec) < 0.0) normal = -normal;
+
+    // Screen-space spiral radius (MXAO formula: 0.25*R / (N*(depth+2)))
+    // Scaled to pixels using screen width so the circle is aspect-correct.
+    float scaledR_px = 0.25 * radius / (float(numSamples) * (centerDepth + 2.0)) * float(width);
+    scaledR_px = min(scaledR_px, float(height) * 0.15);  // cap at 15% screen height
+
+    float falloff_factor = -1.0 / (radius * radius);
+
+    // 4×4 Bayer jitter — same stable pattern MXAO uses
+    vec2  pxMod  = mod(vec2(px), 4.0);
+    float jitter = dot(pxMod, vec2(0.0625, 0.25)) + 0.0625;
+
+    // Initial spiral direction (MXAO: sincos(2.3999632*16 * jitter))
+    float initAngle = 38.3993792 * jitter;  // 2.3999632 * 16
+    vec2  sampleDir = vec2(cos(initAngle), sin(initAngle)) * scaledR_px;
+
+    // MXAO rotation matrix: cos/sin(2.3999632*16) ≈ (0.76465, 0.64444)
+    const mat2 rot = mat2(0.76465, -0.64444, 0.64444, 0.76465);
+
+    float aoSum = 0.0;
+
+    for (uint i = 0u; i < numSamples; i++) {
+        // Offset grows linearly: step i uses i+jitter multiples of sampleDir
+        vec2  off = sampleDir * (float(i) + jitter);
+        ivec2 spx = clamp(px + ivec2(round(off)), ivec2(0), ivec2(int(width) - 1, int(height) - 1));
+
+        sampleDir = rot * sampleDir;  // rotate for next step
+
+        float sd = loadDepth(spx);
+        if (sd < 0.01) continue;
+        if (abs(sd - centerDepth) >= 0.15 * centerDepth) continue;
+
+        vec3  sPos   = viewspacePos(spx, sd);
+        vec3  delta  = sPos - centerPos;
+        float v2     = dot(delta, delta);
+        if (v2 < 1e-8) continue;
+
+        float vn = dot(delta, normal) / sqrt(v2);
+
+        // MXAO AO formula: falloff * occlusion-angle
+        float sampleAO = clamp(1.0 + falloff_factor * v2, 0.0, 1.0)
+                       * clamp(vn - bias, 0.0, 1.0);
+        aoSum += sampleAO;
+    }
+
+    // MXAO normalization + sqrt (matches PS_AmbientObscurance output)
+    float ao  = sqrt(clamp(aoSum / ((1.0 - bias) * float(numSamples)) * 2.0, 0.0, 1.0));
+
+    // Apply amount curve (matches PS_SpatialFilter2: 1 - pow(1-ao, amount*2))
+    // vis = lit fraction: 1=fully lit, 0=fully occluded
+    float vis = pow(clamp(1.0 - ao, 0.0, 1.0), aoAmount * 2.0);
+
+    imageStore(aoOutput, px, vec4(vis));
+}

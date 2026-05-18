@@ -1,0 +1,48 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// Runs once per frame before all AO modes (3-6).
+// Converts depthAccum (rgba32f, 16 B/px) into a clean r32f depth image (4 B/px).
+// For iso-depth: applies the 4-neighbor bilateral smooth once here so downstream
+// AO shaders avoid repeating it on every sample (was 80 B/sample → now 4 B/sample).
+
+layout(rgba32f, set = 0, binding = 0) uniform readonly  image2D depthAccum;
+layout(r32f,    set = 1, binding = 0) uniform writeonly image2D filteredDepth;
+
+layout(push_constant) uniform PC {
+    uint isoDepthEnabled;
+    uint width;
+    uint height;
+};
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(width) || px.y >= int(height)) return;
+
+    vec4 a = imageLoad(depthAccum, px);
+    if (a.g <= 0.01) { imageStore(filteredDepth, px, vec4(0.0)); return; }
+
+    float d;
+    if (isoDepthEnabled == 0u) {
+        d = a.r / a.g;
+    } else {
+        float center = a.r;
+        if (center < 0.01) { imageStore(filteredDepth, px, vec4(0.0)); return; }
+        float sum = center, wsum = 1.0;
+        const ivec2 nb[4] = ivec2[4](ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1));
+        for (int i = 0; i < 4; i++) {
+            ivec2 sc = clamp(px + nb[i], ivec2(0), ivec2(int(width)-1, int(height)-1));
+            vec4 sa = imageLoad(depthAccum, sc);
+            if (sa.g <= 0.01 || sa.r < 0.01) continue;
+            float dz = (sa.r - center) / max(center * 0.03, 1e-5);
+            float w  = exp(-dz * dz);
+            sum += w * sa.r; wsum += w;
+        }
+        d = sum / wsum;
+    }
+
+    imageStore(filteredDepth, px, vec4(d));
+}

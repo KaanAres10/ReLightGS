@@ -110,13 +110,63 @@ public:
     int   aoVoxelN          = 64;   // voxel grid resolution (16–128)
     int   aoVoxelSteps      = 64;   // ray march steps per direction
 
+    // Screen-Space AO mode: 0=none, 1=SSAO, 2=GTAO
+    int   screenSpaceAOMode = 6;
+
     // Screen-Space AO (SSAO)
-    bool  ssaoEnabled  = false;
+    bool  ssaoEnabled  = false; // derived: (screenSpaceAOMode == 1)
     bool  ssaoDebugViz = false;
     int   ssaoSamples  = 16;
     float ssaoRadius   = 1.0f;
     float ssaoBias     = 0.025f;
     float ssaoStrength = 1.0f;
+
+    // GTAO settings — 1:1 XeGTAO (XeGTAO::GTAOSettings)
+    int   gtaoQualityLevel    = 2;       // 0=Low, 1=Medium, 2=High, 3=Ultra
+    int   gtaoDenoisePasses   = 1;       // 0=Disabled, 1=Sharp, 2=Medium, 3=Soft
+    float gtaoRadius          = 0.5f;
+    float gtaoRadiusMul         = 1.457f;  // XE_GTAO_DEFAULT_RADIUS_MULTIPLIER
+    float gtaoFalloffRange      = 0.615f;  // XE_GTAO_DEFAULT_FALLOFF_RANGE
+    float gtaoSampleDistPower   = 2.0f;    // XE_GTAO_DEFAULT_SAMPLE_DISTRIBUTION_POWER
+    float gtaoThinOccCompensation = 0.0f;  // XE_GTAO_DEFAULT_THIN_OCCLUDER_COMPENSATION
+    float gtaoFinalPower        = 2.2f;    // XE_GTAO_DEFAULT_FINAL_VALUE_POWER
+    float gtaoMIPSamplingOffset = 3.30f;   // XE_GTAO_DEFAULT_DEPTH_MIP_SAMPLING_OFFSET
+    // Derived per-quality (XeGTAO presets); kept for the legacy HBAO path.
+    int   gtaoSliceCount      = 3;       // Q2 High preset (1/2/3/9 for Q0/1/2/3)
+    int   gtaoStepsPerSlice   = 3;       // Q2 High preset (2/2/3/3 for Q0/1/2/3)
+    float gtaoStrength        = 1.0f;
+    float gtaoAlbedo          = 0.5f;  // Jimenez 2016 Eq. 12 GI recovery: 0=AO only, ~0.5=mid-gray
+    bool  gtaoDebugViz        = false;
+    bool  hbaoDebugViz        = false;
+
+    // HBAO+ parameters (mode 4)
+    float hbaopRadius        = 0.5f;    // view-space AO radius
+    float hbaopBias          = 0.05f;   // surface angle bias [0.0, 0.5]
+    float hbaopPowerExponent = 1.0f;    // output power curve [1.0, 4.0]
+    float hbaopNearAO        = 1.0f;    // weight for 8 nearest Vogel-disk samples
+    float hbaopFarAO         = 1.0f;    // weight for remaining 24 samples
+    float hbaopBlurSharpness = 8.0f;    // edge-preserving blur strength [0, 16]
+    int   hbaopBlurRadius    = 2;       // separable blur kernel: 2 or 4
+    float hbaopStrength      = 1.0f;
+    bool  hbaopDebugViz      = false;
+
+    // MXAO parameters (mode 5)
+    float mxaoRadius   = 2.5f;   // MXAO_SAMPLE_RADIUS — pixel-space spiral size
+    float mxaoBias     = 0.2f;   // MXAO_SAMPLE_NORMAL_BIAS — acne suppression
+    float mxaoAmount   = 1.0f;   // MXAO_SSAO_AMOUNT — power curve strength
+    int   mxaoSamples  = 16;     // 4, 8, 16, 24, 32, or 64
+    float mxaoStrength = 1.0f;   // final AO multiplier in lit.comp
+    bool  mxaoDebugViz = false;
+
+    // SSAO+ parameters (mode 6 — view-space hemisphere SSAO with bilateral blur)
+    float ssaopRadius        = 1.0f;
+    float ssaopBias          = 0.025f;
+    float ssaopStrength      = 1.0f;
+    int   ssaopSamples       = 64;
+    float ssaopPowerExponent = 1.5f;
+    float ssaopBlurSharpness = 0.0f;
+    int   ssaopBlurRadius    = 0;
+    bool  ssaopDebugViz      = false;
 
     // Per-Gaussian baked SSAO
     bool  gaussianAOEnabled        = false;

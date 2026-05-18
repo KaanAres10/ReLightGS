@@ -1,0 +1,44 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// set 0: full-res G-buffer depth
+layout(rgba32f, set = 0, binding = 0) uniform readonly image2D depthAccum;
+
+// set 1: 16-layer quarter-res depth array (one slice per 4×4 grid cell)
+layout(r32f, set = 1, binding = 0) uniform writeonly image2DArray hbaopDepthArray;
+
+layout(push_constant) uniform PC {
+    uint width;
+    uint height;
+    uint isoDepthEnabled;
+};
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+void main() {
+    uint  slice = gl_GlobalInvocationID.z;   // [0, 15]
+    ivec2 qpx   = ivec2(gl_GlobalInvocationID.xy);
+
+    uint qW = (width  + 3u) / 4u;
+    uint qH = (height + 3u) / 4u;
+    if (qpx.x >= int(qW) || qpx.y >= int(qH)) return;
+
+    // Each slice corresponds to one cell of the 4×4 deinterleave grid.
+    // slice = offY*4 + offX  where offX,offY ∈ [0,3].
+    int offX = int(slice % 4u);
+    int offY = int(slice / 4u);
+
+    ivec2 origPx = qpx * 4 + ivec2(offX, offY);
+    origPx = clamp(origPx, ivec2(0), ivec2(int(width) - 1, int(height) - 1));
+
+    vec4  a     = imageLoad(depthAccum, origPx);
+    float depth;
+    if (a.g > 0.01) {
+        depth = (isoDepthEnabled != 0u) ? a.r : (a.r / a.g);
+    } else {
+        depth = 0.0;
+    }
+
+    imageStore(hbaopDepthArray, ivec3(qpx, int(slice)), vec4(depth));
+}

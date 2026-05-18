@@ -1,0 +1,100 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// ============================================================================
+// HBAO denoise — r16f scalar visibility → r16f scalar visibility.
+// Kept separate from GTAO denoise (which uses rgba8 packed bent normal+vis,
+// per XeGTAO_EncodeVisibilityBentNormal) so the HBAO path stays a simple
+// edge-aware single-pass blur on a scalar AO buffer.
+// ============================================================================
+
+layout(r16f, set = 0, binding = 0) uniform readonly  image2D rawAO;
+layout(r16f, set = 1, binding = 0) uniform readonly  image2D edgesImage;
+layout(r16f, set = 2, binding = 0) uniform writeonly image2D finalAO;
+
+layout(push_constant) uniform PF {
+    uint width;
+    uint height;
+};
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+vec4 UnpackEdges(float packedVal) {
+    uint v = uint(packedVal * 255.5);
+    return clamp(vec4(float((v >> 6) & 0x03u),
+                      float((v >> 4) & 0x03u),
+                      float((v >> 2) & 0x03u),
+                      float((v >> 0) & 0x03u)) / 3.0, 0.0, 1.0);
+}
+
+float loadEdge(ivec2 px) {
+    ivec2 c = clamp(px, ivec2(0), ivec2(int(width) - 1, int(height) - 1));
+    return imageLoad(edgesImage, c).r;
+}
+
+float loadAO(ivec2 px) {
+    ivec2 c = clamp(px, ivec2(0), ivec2(int(width) - 1, int(height) - 1));
+    return imageLoad(rawAO, c).r;
+}
+
+void addSample(float aoVal, float edgeWeight, inout float sum, inout float sumW) {
+    sum  += edgeWeight * aoVal;
+    sumW += edgeWeight;
+}
+
+void main() {
+    ivec2 base = ivec2(gl_GlobalInvocationID.xy) * ivec2(2, 1);
+
+    const float blurAmount = 1.2;
+    const float diagWeight = 0.85 * 0.5;
+
+    for (int side = 0; side < 2; side++) {
+        ivec2 px = base + ivec2(side, 0);
+        if (px.x >= int(width) || px.y >= int(height)) continue;
+
+        vec4 edgesC = UnpackEdges(loadEdge(px));
+        vec4 edgesL = UnpackEdges(loadEdge(px + ivec2(-1,  0)));
+        vec4 edgesR = UnpackEdges(loadEdge(px + ivec2( 1,  0)));
+        vec4 edgesT = UnpackEdges(loadEdge(px + ivec2( 0, -1)));
+        vec4 edgesB = UnpackEdges(loadEdge(px + ivec2( 0,  1)));
+
+        edgesC *= vec4(edgesL.y, edgesR.x, edgesT.w, edgesB.z);
+
+        const float leak_threshold = 2.5;
+        const float leak_strength  = 0.5;
+        float edginess = (clamp(4.0 - leak_threshold - dot(edgesC, vec4(1.0)), 0.0, 1.0)
+                         / (4.0 - leak_threshold)) * leak_strength;
+        edgesC = clamp(edgesC + edginess, 0.0, 1.0);
+
+        float weightTL = diagWeight * (edgesC.x * edgesL.z + edgesC.z * edgesT.x);
+        float weightTR = diagWeight * (edgesC.z * edgesT.y + edgesC.y * edgesR.z);
+        float weightBL = diagWeight * (edgesC.w * edgesB.x + edgesC.x * edgesL.w);
+        float weightBR = diagWeight * (edgesC.y * edgesR.w + edgesC.w * edgesB.y);
+
+        float aoC  = loadAO(px);
+        float aoL  = loadAO(px + ivec2(-1,  0));
+        float aoR  = loadAO(px + ivec2( 1,  0));
+        float aoT  = loadAO(px + ivec2( 0, -1));
+        float aoB  = loadAO(px + ivec2( 0,  1));
+        float aoTL = loadAO(px + ivec2(-1, -1));
+        float aoTR = loadAO(px + ivec2( 1, -1));
+        float aoBL = loadAO(px + ivec2(-1,  1));
+        float aoBR = loadAO(px + ivec2( 1,  1));
+
+        float sumW = blurAmount;
+        float sum  = aoC * sumW;
+
+        addSample(aoL,  edgesC.x, sum, sumW);
+        addSample(aoR,  edgesC.y, sum, sumW);
+        addSample(aoT,  edgesC.z, sum, sumW);
+        addSample(aoB,  edgesC.w, sum, sumW);
+        addSample(aoTL, weightTL, sum, sumW);
+        addSample(aoTR, weightTR, sum, sumW);
+        addSample(aoBL, weightBL, sum, sumW);
+        addSample(aoBR, weightBR, sum, sumW);
+
+        float ao = (sumW > 1e-5) ? sum / sumW : aoC;
+        imageStore(finalAO, px, vec4(ao));
+    }
+}

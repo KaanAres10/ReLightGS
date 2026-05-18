@@ -608,11 +608,16 @@ namespace
     {
         switch (mode)
         {
-        case 1: return "material-all";
-        case 2: return "material-roughness";
-        case 3: return "material-metallic";
-        case 4: return "material-single";
-        default: return "material";
+        case 1:
+            return "material-all";
+        case 2:
+            return "material-roughness";
+        case 3:
+            return "material-metallic";
+        case 4:
+            return "material-single";
+        default:
+            return "material";
         }
     }
 
@@ -646,10 +651,14 @@ namespace
     {
         switch (mode)
         {
-        case 0: return "filter-none";
-        case 1: return "filter-bilateral";
-        case 2: return "filter-guided";
-        default: return "filter-unknown";
+        case 0:
+            return "filter-none";
+        case 1:
+            return "filter-bilateral";
+        case 2:
+            return "filter-guided";
+        default:
+            return "filter-unknown";
         }
     }
 
@@ -662,11 +671,16 @@ namespace
     {
         switch (mode)
         {
-        case 0: return "normal-cross";
-        case 1: return "normal-plane";
-        case 2: return "normal-rade-grad";
-        case 3: return "normal-sigma-plane";
-        default: return "normal-unknown";
+        case 0:
+            return "normal-cross";
+        case 1:
+            return "normal-plane";
+        case 2:
+            return "normal-rade-grad";
+        case 3:
+            return "normal-sigma-plane";
+        default:
+            return "normal-unknown";
         }
     }
 
@@ -677,10 +691,14 @@ namespace
 
         switch (gui.shadowDepthMode)
         {
-        case 0: return "shadow-weighted";
-        case 1: return "shadow-rade";
-        case 2: return "shadow-iso";
-        default: return "shadow-unknown";
+        case 0:
+            return "shadow-weighted";
+        case 1:
+            return "shadow-rade";
+        case 2:
+            return "shadow-iso";
+        default:
+            return "shadow-unknown";
         }
     }
 
@@ -831,12 +849,24 @@ namespace
         {
             switch (c)
             {
-            case '\\': out += "\\\\"; break;
-            case '"':  out += "\\\""; break;
-            case '\n': out += "\\n";  break;
-            case '\r': out += "\\r";  break;
-            case '\t': out += "\\t";  break;
-            default:   out += c;      break;
+            case '\\':
+                out += "\\\\";
+                break;
+            case '"':
+                out += "\\\"";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
+            default:
+                out += c;
+                break;
             }
         }
         return out;
@@ -853,12 +883,24 @@ namespace
                 const char escaped = value[++i];
                 switch (escaped)
                 {
-                case '\\': out += '\\'; break;
-                case '"':  out += '"';  break;
-                case 'n':  out += '\n'; break;
-                case 'r':  out += '\r'; break;
-                case 't':  out += '\t'; break;
-                default:   out += escaped; break;
+                case '\\':
+                    out += '\\';
+                    break;
+                case '"':
+                    out += '"';
+                    break;
+                case 'n':
+                    out += '\n';
+                    break;
+                case 'r':
+                    out += '\r';
+                    break;
+                case 't':
+                    out += '\t';
+                    break;
+                default:
+                    out += escaped;
+                    break;
                 }
             }
             else
@@ -977,34 +1019,47 @@ namespace
 
     uint32_t gaussianSSAOBakeResolutionPreset(int requested)
     {
-        if (requested >= 4096) return 4096u;
-        if (requested >= 2048) return 2048u;
-        if (requested >= 1024) return 1024u;
+        if (requested >= 4096)
+            return 4096u;
+        if (requested >= 2048)
+            return 2048u;
+        if (requested >= 1024)
+            return 1024u;
         return 512u;
     }
 
     uint32_t gaussianSSAOBakeViewPreset(int requested)
     {
-        if (requested >= 320) return 320u;
-        if (requested >= 240) return 240u;
-        if (requested >= 160) return 160u;
-        if (requested >= 120) return 120u;
-        if (requested >= 80) return 80u;
-        if (requested >= 40) return 40u;
+        if (requested >= 320)
+            return 320u;
+        if (requested >= 240)
+            return 240u;
+        if (requested >= 160)
+            return 160u;
+        if (requested >= 120)
+            return 120u;
+        if (requested >= 80)
+            return 80u;
+        if (requested >= 40)
+            return 40u;
         return 24u;
     }
 
     uint32_t gaussianSSAOPitchCountForViews(uint32_t viewCount)
     {
-        if (viewCount <= 24u) return 3u;
-        if (viewCount >= 224u) return 7u;
+        if (viewCount <= 24u)
+            return 3u;
+        if (viewCount >= 224u)
+            return 7u;
         return 5u;
     }
 
     float gaussianSSAOBakeFixedPointScale(uint32_t bakeRes, uint32_t viewCount)
     {
-        if (bakeRes >= 4096u || viewCount >= 240u) return 1024.0f;
-        if (bakeRes >= 2048u || viewCount >= 120u) return 4096.0f;
+        if (bakeRes >= 4096u || viewCount >= 240u)
+            return 1024.0f;
+        if (bakeRes >= 2048u || viewCount >= 120u)
+            return 4096.0f;
         return 65535.0f;
     }
 }
@@ -1048,6 +1103,13 @@ void Renderer::initialize()
         createAOVolumesPipeline();
         createVoxelizePipeline();
         createGaussianSSAOPipelines();
+        createGTAOImages();
+        createAODepthPrefilterResources();
+        createGTAOPipelines();
+        createHBAOpImages();
+        createHBAOpPipelines();
+        createMXAOPipeline();
+        createSSAOStandalonePipeline();
         createLitPipeline();
         createBakeVisibilityPipeline();
         createMaterialLabPipeline();
@@ -1291,6 +1353,13 @@ void Renderer::recreateSwapchain()
     createDepthAccumImage();
     createColorAccumImage();
     createNormalAccumImage();
+    createGTAOImages();
+    createAODepthPrefilterResources();
+    createGTAOPipelines();
+    createHBAOpImages();
+    createHBAOpPipelines();
+    createMXAOPipeline();
+    createSSAOStandalonePipeline();
     recordPreprocessCommandBuffer();
     createRenderPipeline();
     createDepthVisualizePipeline();
@@ -1370,24 +1439,24 @@ void Renderer::closeScene()
     shadowRefreshPending = false;
     guiManager.shadowBakePending = false;
     guiManager.shadowBaked = false;
-    aoBaked                          = false;
-    lastBakedGridRes                 = 0;
-    guiManager.aoBaked               = false;
-    guiManager.aoEnabled             = false;
-    guiManager.aoDebugViz            = false;
-    guiManager.ssaoDebugViz          = false;
-    guiManager.ssaoEnabled           = false;
-    gaussianSSAOBaked                = false;
-    guiManager.gaussianAOBaked       = false;
-    guiManager.gaussianAOEnabled     = false;
-    guiManager.gaussianAODebugViz    = false;
+    aoBaked = false;
+    lastBakedGridRes = 0;
+    guiManager.aoBaked = false;
+    guiManager.aoEnabled = false;
+    guiManager.aoDebugViz = false;
+    guiManager.ssaoDebugViz = false;
+    guiManager.ssaoEnabled = false;
+    gaussianSSAOBaked = false;
+    guiManager.gaussianAOBaked = false;
+    guiManager.gaussianAOEnabled = false;
+    guiManager.gaussianAODebugViz = false;
     guiManager.gaussianAOBakePending = false;
-    guiManager.aoVoxelized           = false;
-    guiManager.aoVoxelizedN          = 0;
-    sceneVoxelized                   = false;
-    lastVoxelizedN                   = 0;
-    guiManager.aoProbeViz            = false;
-    guiManager.aoBakedGridResActual  = 0;
+    guiManager.aoVoxelized = false;
+    guiManager.aoVoxelizedN = 0;
+    sceneVoxelized = false;
+    lastVoxelizedN = 0;
+    guiManager.aoProbeViz = false;
+    guiManager.aoBakedGridResActual = 0;
     configuration.scene.clear();
     sceneShadowGeneration++;
 
@@ -1575,14 +1644,30 @@ void Renderer::loadScene(const std::string &path)
     bakeGaussianSSAOPipeline.reset();
     finalizeGaussianSSAOPipeline.reset();
     gaussianSSAOBakeRenderOutputSet.reset();
+    gtaoPrefilterPipeline.reset();
+    gtaoMainPipeline.reset();
+    hbaoMainPipeline.reset();
+    gtaoDenoiseAtoBPipeline.reset();
+    gtaoDenoiseBtoAPipeline.reset();
+    gtaoDenoiseFinalFromAPipeline.reset();
+    gtaoDenoiseFinalFromBPipeline.reset();
+    hbaoDenoisePipeline.reset();
+    hbaopAOPipeline.reset();
+    hbaopBlurXPipeline.reset();
+    hbaopBlurYPipeline.reset();
+    mxaoAOPipeline.reset();
+    ssaoStandalonePipeline.reset();
+    aoDepthPrefilterPipeline.reset();
     // IBL pipelines survive scene reloads (they're re-used), but their descriptor sets
     // must be freed before the pool reset, otherwise vkFreeDescriptorSets on stale handles
     // corrupts the pool and later causes crashes in unrelated pipelines.
-    if (prefilterEnvPipeline) {
+    if (prefilterEnvPipeline)
+    {
         prefilterEnvPipeline->addDescriptorSet(0, nullptr);
         prefilterEnvPipeline->addDescriptorSet(1, nullptr);
     }
-    if (irradianceConvPipeline) {
+    if (irradianceConvPipeline)
+    {
         irradianceConvPipeline->addDescriptorSet(0, nullptr);
         irradianceConvPipeline->addDescriptorSet(1, nullptr);
     }
@@ -1615,6 +1700,13 @@ void Renderer::loadScene(const std::string &path)
     createAOVolumesPipeline();
     createVoxelizePipeline();
     createGaussianSSAOPipelines();
+    createGTAOImages();
+    createAODepthPrefilterResources();
+    createGTAOPipelines();
+    createHBAOpImages();
+    createHBAOpPipelines();
+    createMXAOPipeline();
+    createSSAOStandalonePipeline();
     createLitPipeline();
     createBakeVisibilityPipeline();
     createMaterialLabPipeline();
@@ -2330,16 +2422,16 @@ void Renderer::uploadGaussianMaterials()
         gaussianMaterials.size() * sizeof(GaussianMaterial), 0);
 }
 
-void Renderer::copyLabelMaterialsToActive(const std::vector<AutoLabeler::GaussianMaterial>& labels)
+void Renderer::copyLabelMaterialsToActive(const std::vector<AutoLabeler::GaussianMaterial> &labels)
 {
     gaussianMaterials.resize(labels.size());
     for (size_t i = 0; i < labels.size(); i++)
     {
         gaussianMaterials[i].segmentId = labels[i].segmentId;
-        gaussianMaterials[i].diffuse   = labels[i].diffuse;
-        gaussianMaterials[i].specular  = labels[i].specular;
+        gaussianMaterials[i].diffuse = labels[i].diffuse;
+        gaussianMaterials[i].specular = labels[i].specular;
         gaussianMaterials[i].roughness = labels[i].roughness;
-        gaussianMaterials[i].metallic  = labels[i].metallic;
+        gaussianMaterials[i].metallic = labels[i].metallic;
     }
 }
 
@@ -2354,7 +2446,7 @@ bool Renderer::applyLabelMaterialSelection(bool forceApply, bool uploadToGpu)
     const bool rawReady = rawGaussianLabelMaterials.size() == n;
     const bool smoothedReady = smoothedGaussianLabelMaterials.size() == n;
 
-    const std::vector<AutoLabeler::GaussianMaterial>* selected = nullptr;
+    const std::vector<AutoLabeler::GaussianMaterial> *selected = nullptr;
     LabelMaterialSource selectedSource = LabelMaterialSource::Default;
 
     if (guiManager.autoLabelSmoothingEnabled)
@@ -2576,7 +2668,7 @@ void Renderer::createLitPipeline()
         auto img = envMapPrefilteredImage ? envMapPrefilteredImage : envMapDummyImage;
         auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         s->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
-            img, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
+                                           img, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
         s->build();
         litPipeline->addDescriptorSet(14, s);
     }
@@ -2585,7 +2677,7 @@ void Renderer::createLitPipeline()
     {
         auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         s->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
-            brdfLutImage, brdfLutSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
+                                           brdfLutImage, brdfLutSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
         s->build();
         litPipeline->addDescriptorSet(15, s);
     }
@@ -2593,10 +2685,11 @@ void Renderer::createLitPipeline()
     // set 16 – cubemap shadow face images (6 bindings)
     {
         auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 6; i++)
+        {
             auto face = shadowCubeFaceImages[i] ? shadowCubeFaceImages[i] : shadowDummyFaceImage;
             s->bindImageToDescriptorSet(i, vk::DescriptorType::eStorageImage,
-                vk::ShaderStageFlagBits::eCompute, face);
+                                        vk::ShaderStageFlagBits::eCompute, face);
         }
         s->build();
         litPipeline->addDescriptorSet(16, s);
@@ -2606,7 +2699,7 @@ void Renderer::createLitPipeline()
     {
         auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         s->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
-            vk::ShaderStageFlagBits::eCompute, cubeShadowMatricesBuffer);
+                                     vk::ShaderStageFlagBits::eCompute, cubeShadowMatricesBuffer);
         s->build();
         litPipeline->addDescriptorSet(17, s);
     }
@@ -2616,7 +2709,7 @@ void Renderer::createLitPipeline()
         auto img = envMapIrradianceImage ? envMapIrradianceImage : envMapDummyImage;
         auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         s->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
-            img, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
+                                           img, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
         s->build();
         litPipeline->addDescriptorSet(18, s);
     }
@@ -2625,9 +2718,18 @@ void Renderer::createLitPipeline()
         auto img = envMapRawImage ? envMapRawImage : envMapDummyImage;
         auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         s->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
-            img, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
+                                           img, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
         s->build();
         litPipeline->addDescriptorSet(19, s);
+    }
+
+    // set 20 – GTAO final visibility image (r16f: 1.0=lit, 0.0=occluded)
+    {
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, gtaoFinalImage);
+        s->build();
+        litPipeline->addDescriptorSet(20, s);
     }
 
     litPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(LitPushConstants));
@@ -2646,7 +2748,7 @@ void Renderer::createMaterialLabPipeline()
 
     auto camSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
     camSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
-                                       vk::ShaderStageFlagBits::eCompute, matLabCameraBuffer);
+                                      vk::ShaderStageFlagBits::eCompute, matLabCameraBuffer);
     camSet->build();
     materialLabPipeline->addDescriptorSet(0, camSet);
 
@@ -2654,14 +2756,14 @@ void Renderer::createMaterialLabPipeline()
     for (auto &image : swapchain->swapchainImages)
     {
         outSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
-                                          vk::ShaderStageFlagBits::eCompute, image);
+                                         vk::ShaderStageFlagBits::eCompute, image);
     }
     outSet->build();
     materialLabPipeline->addDescriptorSet(1, outSet);
 
     auto litSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
     litSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
-                                       vk::ShaderStageFlagBits::eCompute, matLabLitBuffer);
+                                      vk::ShaderStageFlagBits::eCompute, matLabLitBuffer);
     litSet->build();
     materialLabPipeline->addDescriptorSet(2, litSet);
 
@@ -2677,20 +2779,20 @@ static std::shared_ptr<Image> makeImage2D(
     uint32_t w, uint32_t h,
     VkFormat fmt,
     VkImageUsageFlags usage,
-    VmaAllocation& outAlloc,
+    VmaAllocation &outAlloc,
     vk::ImageLayout dstLayout)
 {
     VkImageCreateInfo info{};
-    info.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    info.imageType     = VK_IMAGE_TYPE_2D;
-    info.format        = fmt;
-    info.extent        = {w, h, 1};
-    info.mipLevels     = 1;
-    info.arrayLayers   = 1;
-    info.samples       = VK_SAMPLE_COUNT_1_BIT;
-    info.tiling        = VK_IMAGE_TILING_OPTIMAL;
-    info.usage         = usage;
-    info.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    info.imageType = VK_IMAGE_TYPE_2D;
+    info.format = fmt;
+    info.extent = {w, h, 1};
+    info.mipLevels = 1;
+    info.arrayLayers = 1;
+    info.samples = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    info.usage = usage;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VmaAllocationCreateInfo allocInfo{};
     allocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
@@ -2698,23 +2800,21 @@ static std::shared_ptr<Image> makeImage2D(
     if (vmaCreateImage(ctx->allocator, &info, &allocInfo, &vkImg, &outAlloc, nullptr) != VK_SUCCESS)
         throw std::runtime_error("Failed to create image");
     auto view = ctx->device->createImageViewUnique(vk::ImageViewCreateInfo{
-        {}, vk::Image(vkImg), vk::ImageViewType::e2D,
-        vk::Format(fmt), {},
-        {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}});
+        {}, vk::Image(vkImg), vk::ImageViewType::e2D, vk::Format(fmt), {}, {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}});
     auto img = std::make_shared<Image>(vk::Image(vkImg), std::move(view),
-        vk::Format(fmt), vk::Extent2D{w, h});
+                                       vk::Format(fmt), vk::Extent2D{w, h});
 
     vk::AccessFlags dstAccess = (dstLayout == vk::ImageLayout::eGeneral)
-        ? (vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite)
-        : vk::AccessFlagBits::eShaderRead;
+                                    ? (vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite)
+                                    : vk::AccessFlagBits::eShaderRead;
     auto cmd = ctx->beginOneTimeCommandBuffer();
     vk::ImageMemoryBarrier b{};
-    b.oldLayout           = vk::ImageLayout::eUndefined;
-    b.newLayout           = dstLayout;
-    b.image               = vk::Image(vkImg);
-    b.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-    b.srcAccessMask       = vk::AccessFlagBits::eNoneKHR;
-    b.dstAccessMask       = dstAccess;
+    b.oldLayout = vk::ImageLayout::eUndefined;
+    b.newLayout = dstLayout;
+    b.image = vk::Image(vkImg);
+    b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    b.srcAccessMask = vk::AccessFlagBits::eNoneKHR;
+    b.dstAccessMask = dstAccess;
     b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
@@ -2729,20 +2829,20 @@ static std::shared_ptr<Image> makeImage2DMip(
     std::shared_ptr<VulkanContext> ctx,
     uint32_t w, uint32_t h, uint32_t mipLevels,
     VkFormat fmt, VkImageUsageFlags usage,
-    VmaAllocation& outAlloc,
+    VmaAllocation &outAlloc,
     vk::ImageLayout dstLayout)
 {
     VkImageCreateInfo info{};
-    info.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    info.imageType     = VK_IMAGE_TYPE_2D;
-    info.format        = fmt;
-    info.extent        = {w, h, 1};
-    info.mipLevels     = mipLevels;
-    info.arrayLayers   = 1;
-    info.samples       = VK_SAMPLE_COUNT_1_BIT;
-    info.tiling        = VK_IMAGE_TILING_OPTIMAL;
-    info.usage         = usage;
-    info.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    info.imageType = VK_IMAGE_TYPE_2D;
+    info.format = fmt;
+    info.extent = {w, h, 1};
+    info.mipLevels = mipLevels;
+    info.arrayLayers = 1;
+    info.samples = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    info.usage = usage;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VmaAllocationCreateInfo allocInfo{};
     allocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
@@ -2751,23 +2851,21 @@ static std::shared_ptr<Image> makeImage2DMip(
         throw std::runtime_error("Failed to create mipmapped image");
     // Main image view covers all mip levels (for sampled access)
     auto view = ctx->device->createImageViewUnique(vk::ImageViewCreateInfo{
-        {}, vk::Image(vkImg), vk::ImageViewType::e2D,
-        vk::Format(fmt), {},
-        {vk::ImageAspectFlagBits::eColor, 0, mipLevels, 0, 1}});
+        {}, vk::Image(vkImg), vk::ImageViewType::e2D, vk::Format(fmt), {}, {vk::ImageAspectFlagBits::eColor, 0, mipLevels, 0, 1}});
     auto img = std::make_shared<Image>(vk::Image(vkImg), std::move(view),
-        vk::Format(fmt), vk::Extent2D{w, h});
+                                       vk::Format(fmt), vk::Extent2D{w, h});
 
     vk::AccessFlags dstAccess = (dstLayout == vk::ImageLayout::eGeneral)
-        ? (vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite)
-        : vk::AccessFlagBits::eShaderRead;
+                                    ? (vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite)
+                                    : vk::AccessFlagBits::eShaderRead;
     auto cmd = ctx->beginOneTimeCommandBuffer();
     vk::ImageMemoryBarrier b{};
-    b.oldLayout           = vk::ImageLayout::eUndefined;
-    b.newLayout           = dstLayout;
-    b.image               = vk::Image(vkImg);
-    b.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, mipLevels, 0, 1};
-    b.srcAccessMask       = vk::AccessFlagBits::eNoneKHR;
-    b.dstAccessMask       = dstAccess;
+    b.oldLayout = vk::ImageLayout::eUndefined;
+    b.newLayout = dstLayout;
+    b.image = vk::Image(vkImg);
+    b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, mipLevels, 0, 1};
+    b.srcAccessMask = vk::AccessFlagBits::eNoneKHR;
+    b.dstAccessMask = dstAccess;
     b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
@@ -2783,9 +2881,9 @@ void Renderer::createCubeShadowImages()
 {
     // Dummy 1×1 face image used when shadows are bound for directional/spot
     shadowDummyFaceImage = makeImage2D(context, 1, 1,
-        VK_FORMAT_R32G32B32A32_SFLOAT,
-        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-        shadowDummyFaceAllocation, vk::ImageLayout::eGeneral);
+                                       VK_FORMAT_R32G32B32A32_SFLOAT,
+                                       VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                       shadowDummyFaceAllocation, vk::ImageLayout::eGeneral);
 
     // Upload {1,1,1,1} so unsampled faces return lit
     {
@@ -2794,33 +2892,42 @@ void Renderer::createCubeShadowImages()
         stg->upload(white, sizeof(white));
         auto cmd = context->beginOneTimeCommandBuffer();
         vk::ImageMemoryBarrier b{};
-        b.oldLayout = vk::ImageLayout::eGeneral; b.newLayout = vk::ImageLayout::eTransferDstOptimal;
+        b.oldLayout = vk::ImageLayout::eGeneral;
+        b.newLayout = vk::ImageLayout::eTransferDstOptimal;
         b.image = shadowDummyFaceImage->image;
         b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-        b.srcAccessMask = vk::AccessFlagBits::eShaderWrite; b.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
+        b.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
+        b.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
         b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, b);
-        vk::BufferImageCopy r{}; r.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1}; r.imageExtent = vk::Extent3D{1, 1, 1};
+        vk::BufferImageCopy r{};
+        r.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
+        r.imageExtent = vk::Extent3D{1, 1, 1};
         cmd->copyBufferToImage(stg->buffer, shadowDummyFaceImage->image, vk::ImageLayout::eTransferDstOptimal, r);
-        b.oldLayout = vk::ImageLayout::eTransferDstOptimal; b.newLayout = vk::ImageLayout::eGeneral;
-        b.srcAccessMask = vk::AccessFlagBits::eTransferWrite; b.dstAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
+        b.oldLayout = vk::ImageLayout::eTransferDstOptimal;
+        b.newLayout = vk::ImageLayout::eGeneral;
+        b.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
+        b.dstAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
         cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
         context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
     }
 
     // Six SHADOW_MAP_SIZE face images
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 6; i++)
+    {
         shadowCubeFaceImages[i] = makeImage2D(context, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE,
-            VK_FORMAT_R32G32B32A32_SFLOAT,
-            VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-            shadowCubeFaceAllocations[i], vk::ImageLayout::eGeneral);
+                                              VK_FORMAT_R32G32B32A32_SFLOAT,
+                                              VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                              shadowCubeFaceAllocations[i], vk::ImageLayout::eGeneral);
     }
 
     // CubeShadowMatrices uniform buffer (identity matrices by default)
     cubeShadowMatricesBuffer = Buffer::uniform(context, sizeof(CubeShadowMatrices));
     CubeShadowMatrices identity{};
-    for (int i = 0; i < 6; i++) identity.faceViewProj[i] = glm::mat4(1.0f);
-    identity.lightNear = 0.1f; identity.lightFar = 100.0f;
+    for (int i = 0; i < 6; i++)
+        identity.faceViewProj[i] = glm::mat4(1.0f);
+    identity.lightNear = 0.1f;
+    identity.lightFar = 100.0f;
     cubeShadowMatricesBuffer->upload(&identity, sizeof(CubeShadowMatrices), 0);
 }
 
@@ -2844,32 +2951,26 @@ void Renderer::renderPointLightCubeShadow()
     const float sx = glm::length(glm::vec3(modelMat[0]));
     const float sy = glm::length(glm::vec3(modelMat[1]));
     const float sz = glm::length(glm::vec3(modelMat[2]));
-    const float avgScale   = std::max((sx + sy + sz) / 3.0f, 1e-6f);
-    const float shadowFar  = std::max(10.0f, guiManager.lightRange / avgScale + 4.0f);
+    const float avgScale = std::max((sx + sy + sz) / 3.0f, 1e-6f);
+    const float shadowFar = std::max(10.0f, guiManager.lightRange / avgScale + 4.0f);
 
     constexpr glm::vec3 faceDirs[6] = {
-        { 1, 0, 0}, {-1, 0, 0},
-        { 0, 1, 0}, { 0,-1, 0},
-        { 0, 0, 1}, { 0, 0,-1}
-    };
+        {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
     constexpr glm::vec3 faceUps[6] = {
-        {0,-1, 0}, {0,-1, 0},
-        {0, 0, 1}, {0, 0,-1},
-        {0,-1, 0}, {0,-1, 0}
-    };
+        {0, -1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, -1, 0}};
 
     const auto iters = static_cast<uint32_t>(
         std::ceil(std::log2(static_cast<float>(scene->getNumVertices()))));
 
     CubeShadowMatrices cubeMats{};
     cubeMats.lightNear = shadowNear;
-    cubeMats.lightFar  = shadowFar;
+    cubeMats.lightFar = shadowFar;
 
     for (int fi = 0; fi < 6; fi++)
     {
         // Pure model-space face camera — no modelMat multiplication
         glm::mat4 faceViewOrig = glm::lookAt(lightPosModel, lightPosModel + faceDirs[fi], faceUps[fi]);
-        glm::mat4 faceProj     = glm::perspective(glm::radians(90.0f), 1.0f, shadowNear, shadowFar);
+        glm::mat4 faceProj = glm::perspective(glm::radians(90.0f), 1.0f, shadowNear, shadowFar);
 
         // Match main camera convention: multiply BEFORE flip, then Y-flip combined only.
         glm::mat4 faceProjView = faceProj * faceViewOrig;
@@ -2878,7 +2979,8 @@ void Renderer::renderPointLightCubeShadow()
 
         // view_mat for preprocess: Y/Z flip so in-front objects get positive view-space Z
         glm::mat4 faceViewFlip = faceViewOrig;
-        for (int c = 0; c < 4; c++) {
+        for (int c = 0; c < 4; c++)
+        {
             faceViewFlip[c][1] *= -1.0f;
             faceViewFlip[c][2] *= -1.0f;
         }
@@ -2886,12 +2988,12 @@ void Renderer::renderPointLightCubeShadow()
         cubeMats.faceViewProj[fi] = faceProjView;
 
         UniformBuffer shadowData{};
-        shadowData.width    = SHADOW_MAP_SIZE;
-        shadowData.height   = SHADOW_MAP_SIZE;
+        shadowData.width = SHADOW_MAP_SIZE;
+        shadowData.height = SHADOW_MAP_SIZE;
         shadowData.camera_position = glm::vec4(lightPosModel, 1.0f);
         shadowData.view_mat = faceViewFlip;
         shadowData.proj_mat = faceProjView;
-        shadowData.tan_fovx = 1.0f;   // tan(45°)
+        shadowData.tan_fovx = 1.0f; // tan(45°)
         shadowData.tan_fovy = 1.0f;
         shadowUniformBuffer->upload(&shadowData, sizeof(UniformBuffer), 0);
 
@@ -2923,7 +3025,7 @@ void Renderer::dispatchShadowFaceRender(
     {
         auto faceOutSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         faceOutSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
-            vk::ShaderStageFlagBits::eCompute, shadowCubeFaceImages[faceIdx]);
+                                             vk::ShaderStageFlagBits::eCompute, shadowCubeFaceImages[faceIdx]);
         faceOutSet->build();
         shadowRenderPipeline->addDescriptorSet(1, faceOutSet);
     }
@@ -2933,22 +3035,22 @@ void Renderer::dispatchShadowFaceRender(
     // Clear face image: eGeneral → eTransferDstOptimal → eGeneral
     vk::ImageMemoryBarrier cb{};
     cb.srcQueueFamilyIndex = cb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    cb.image               = shadowCubeFaceImages[faceIdx]->image;
-    cb.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-    cb.srcAccessMask       = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
-    cb.dstAccessMask       = vk::AccessFlagBits::eTransferWrite;
-    cb.oldLayout           = vk::ImageLayout::eGeneral;
-    cb.newLayout           = vk::ImageLayout::eTransferDstOptimal;
+    cb.image = shadowCubeFaceImages[faceIdx]->image;
+    cb.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    cb.srcAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
+    cb.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
+    cb.oldLayout = vk::ImageLayout::eGeneral;
+    cb.newLayout = vk::ImageLayout::eTransferDstOptimal;
     cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
                          vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, cb);
     cmd->clearColorImage(shadowCubeFaceImages[faceIdx]->image,
-        vk::ImageLayout::eTransferDstOptimal,
-        vk::ClearColorValue(std::array<float, 4>{0.f, 0.f, 0.f, 0.f}),
-        vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1});
+                         vk::ImageLayout::eTransferDstOptimal,
+                         vk::ClearColorValue(std::array<float, 4>{0.f, 0.f, 0.f, 0.f}),
+                         vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1});
     cb.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
     cb.dstAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
-    cb.oldLayout     = vk::ImageLayout::eTransferDstOptimal;
-    cb.newLayout     = vk::ImageLayout::eGeneral;
+    cb.oldLayout = vk::ImageLayout::eTransferDstOptimal;
+    cb.newLayout = vk::ImageLayout::eGeneral;
     cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
                          vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, cb);
 
@@ -2969,13 +3071,14 @@ void Renderer::dispatchShadowFaceRender(
         sortHistPipeline->bind(cmd, 0, i % 2 == 0 ? 0 : 1);
         auto invSize = (shadowNumInstances + numRadixSortBlocksPerWorkgroup - 1) / numRadixSortBlocksPerWorkgroup;
         invSize = (invSize + 255) / 256;
-        if (invSize == 0) invSize = 1;
+        if (invSize == 0)
+            invSize = 1;
 
         RadixSortPushConstants spc{};
-        spc.g_num_elements              = shadowNumInstances;
-        spc.g_num_blocks_per_workgroup  = numRadixSortBlocksPerWorkgroup;
-        spc.g_shift                     = static_cast<uint32_t>(i) * 8;
-        spc.g_num_workgroups            = invSize;
+        spc.g_num_elements = shadowNumInstances;
+        spc.g_num_blocks_per_workgroup = numRadixSortBlocksPerWorkgroup;
+        spc.g_shift = static_cast<uint32_t>(i) * 8;
+        spc.g_num_workgroups = invSize;
 
         cmd->pushConstants(sortHistPipeline->pipelineLayout.get(),
                            vk::ShaderStageFlagBits::eCompute, 0, sizeof(RadixSortPushConstants), &spc);
@@ -2987,10 +3090,13 @@ void Renderer::dispatchShadowFaceRender(
                            vk::ShaderStageFlagBits::eCompute, 0, sizeof(RadixSortPushConstants), &spc);
         cmd->dispatch(invSize, 1, 1);
 
-        if (i % 2 == 0) {
+        if (i % 2 == 0)
+        {
             sortKBufferOdd->computeWriteReadBarrier(cmd.get());
             sortVBufferOdd->computeWriteReadBarrier(cmd.get());
-        } else {
+        }
+        else
+        {
             sortKBufferEven->computeWriteReadBarrier(cmd.get());
             sortVBufferEven->computeWriteReadBarrier(cmd.get());
         }
@@ -3020,14 +3126,14 @@ void Renderer::dispatchShadowFaceRender(
 
     // Barrier: face write → lit read
     vk::ImageMemoryBarrier shadowBarrier{};
-    shadowBarrier.oldLayout            = vk::ImageLayout::eGeneral;
-    shadowBarrier.newLayout            = vk::ImageLayout::eGeneral;
-    shadowBarrier.image                = shadowCubeFaceImages[faceIdx]->image;
-    shadowBarrier.subresourceRange     = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-    shadowBarrier.srcAccessMask        = vk::AccessFlagBits::eShaderWrite;
-    shadowBarrier.dstAccessMask        = vk::AccessFlagBits::eShaderRead;
-    shadowBarrier.srcQueueFamilyIndex  = VK_QUEUE_FAMILY_IGNORED;
-    shadowBarrier.dstQueueFamilyIndex  = VK_QUEUE_FAMILY_IGNORED;
+    shadowBarrier.oldLayout = vk::ImageLayout::eGeneral;
+    shadowBarrier.newLayout = vk::ImageLayout::eGeneral;
+    shadowBarrier.image = shadowCubeFaceImages[faceIdx]->image;
+    shadowBarrier.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    shadowBarrier.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
+    shadowBarrier.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+    shadowBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    shadowBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
                          vk::PipelineStageFlagBits::eComputeShader,
                          {}, nullptr, nullptr, shadowBarrier);
@@ -3042,67 +3148,73 @@ void Renderer::createIblResources()
     // Samplers
     {
         vk::SamplerCreateInfo si{};
-        si.magFilter        = vk::Filter::eLinear;
-        si.minFilter        = vk::Filter::eLinear;
-        si.mipmapMode       = vk::SamplerMipmapMode::eLinear;
-        si.addressModeU     = vk::SamplerAddressMode::eRepeat;
-        si.addressModeV     = vk::SamplerAddressMode::eClampToEdge;
-        si.addressModeW     = vk::SamplerAddressMode::eClampToEdge;
-        si.minLod           = 0.0f;
-        si.maxLod           = VK_LOD_CLAMP_NONE;
+        si.magFilter = vk::Filter::eLinear;
+        si.minFilter = vk::Filter::eLinear;
+        si.mipmapMode = vk::SamplerMipmapMode::eLinear;
+        si.addressModeU = vk::SamplerAddressMode::eRepeat;
+        si.addressModeV = vk::SamplerAddressMode::eClampToEdge;
+        si.addressModeW = vk::SamplerAddressMode::eClampToEdge;
+        si.minLod = 0.0f;
+        si.maxLod = VK_LOD_CLAMP_NONE;
         si.anisotropyEnable = VK_FALSE;
         envMapSampler = context->device->createSamplerUnique(si);
     }
     {
         vk::SamplerCreateInfo si{};
-        si.magFilter    = vk::Filter::eLinear;
-        si.minFilter    = vk::Filter::eLinear;
-        si.mipmapMode   = vk::SamplerMipmapMode::eLinear;
+        si.magFilter = vk::Filter::eLinear;
+        si.minFilter = vk::Filter::eLinear;
+        si.mipmapMode = vk::SamplerMipmapMode::eLinear;
         si.addressModeU = vk::SamplerAddressMode::eClampToEdge;
         si.addressModeV = vk::SamplerAddressMode::eClampToEdge;
         si.addressModeW = vk::SamplerAddressMode::eClampToEdge;
-        si.minLod       = 0.0f;
-        si.maxLod       = 0.0f;
+        si.minLod = 0.0f;
+        si.maxLod = 0.0f;
         brdfLutSampler = context->device->createSamplerUnique(si);
     }
 
     // Dummy 1×1 white image (fallback when no HDR is loaded)
     envMapDummyImage = makeImage2D(context, 1, 1,
-        VK_FORMAT_R32G32B32A32_SFLOAT,
-        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-        envMapDummyAllocation, vk::ImageLayout::eShaderReadOnlyOptimal);
+                                   VK_FORMAT_R32G32B32A32_SFLOAT,
+                                   VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                   envMapDummyAllocation, vk::ImageLayout::eShaderReadOnlyOptimal);
     {
         float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
         auto stg = Buffer::staging(context, sizeof(white));
         stg->upload(white, sizeof(white));
         auto cmd = context->beginOneTimeCommandBuffer();
         vk::ImageMemoryBarrier b{};
-        b.oldLayout = vk::ImageLayout::eShaderReadOnlyOptimal; b.newLayout = vk::ImageLayout::eTransferDstOptimal;
+        b.oldLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+        b.newLayout = vk::ImageLayout::eTransferDstOptimal;
         b.image = envMapDummyImage->image;
         b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-        b.srcAccessMask = vk::AccessFlagBits::eShaderRead; b.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
+        b.srcAccessMask = vk::AccessFlagBits::eShaderRead;
+        b.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
         b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, b);
-        vk::BufferImageCopy r{}; r.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1}; r.imageExtent = vk::Extent3D{1, 1, 1};
+        vk::BufferImageCopy r{};
+        r.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
+        r.imageExtent = vk::Extent3D{1, 1, 1};
         cmd->copyBufferToImage(stg->buffer, envMapDummyImage->image, vk::ImageLayout::eTransferDstOptimal, r);
-        b.oldLayout = vk::ImageLayout::eTransferDstOptimal; b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
-        b.srcAccessMask = vk::AccessFlagBits::eTransferWrite; b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+        b.oldLayout = vk::ImageLayout::eTransferDstOptimal;
+        b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+        b.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
+        b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
         cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
         context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
     }
 
     // BRDF LUT: 256×256 RG32F — compute once at startup
     brdfLutImage = makeImage2D(context, BRDF_LUT_SIZE, BRDF_LUT_SIZE,
-        VK_FORMAT_R32G32_SFLOAT,
-        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-        brdfLutAllocation, vk::ImageLayout::eGeneral);
+                               VK_FORMAT_R32G32_SFLOAT,
+                               VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                               brdfLutAllocation, vk::ImageLayout::eGeneral);
 
     {
         brdfLutPipeline = std::make_shared<ComputePipeline>(
             context, std::make_shared<Shader>(context, "brdf_lut", SPV_BRDF_LUT, SPV_BRDF_LUT_len));
         auto ds = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         ds->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
-            vk::ShaderStageFlagBits::eCompute, brdfLutImage);
+                                     vk::ShaderStageFlagBits::eCompute, brdfLutImage);
         ds->build();
         brdfLutPipeline->addDescriptorSet(0, ds);
         brdfLutPipeline->build();
@@ -3115,10 +3227,12 @@ void Renderer::createIblResources()
         // Transition to shader read
         auto cmd2 = context->beginOneTimeCommandBuffer();
         vk::ImageMemoryBarrier b{};
-        b.oldLayout = vk::ImageLayout::eGeneral; b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+        b.oldLayout = vk::ImageLayout::eGeneral;
+        b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
         b.image = brdfLutImage->image;
         b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-        b.srcAccessMask = vk::AccessFlagBits::eShaderWrite; b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+        b.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
+        b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
         b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         cmd2->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
                               vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
@@ -3133,12 +3247,12 @@ void Renderer::createIblResources()
     {
         auto dummySampled = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         dummySampled->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
-            envMapDummyImage, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
+                                                      envMapDummyImage, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
         dummySampled->build();
 
         auto dummyStorage = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         dummyStorage->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
-            vk::ShaderStageFlagBits::eCompute, envMapDummyImage);
+                                               vk::ShaderStageFlagBits::eCompute, envMapDummyImage);
         dummyStorage->build();
 
         prefilterEnvPipeline = std::make_shared<ComputePipeline>(
@@ -3154,12 +3268,12 @@ void Renderer::createIblResources()
 
         auto dummySampled2 = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         dummySampled2->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
-            envMapDummyImage, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
+                                                       envMapDummyImage, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
         dummySampled2->build();
 
         auto dummyStorage2 = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         dummyStorage2->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
-            vk::ShaderStageFlagBits::eCompute, envMapDummyImage);
+                                                vk::ShaderStageFlagBits::eCompute, envMapDummyImage);
         dummyStorage2->build();
 
         irradianceConvPipeline = std::make_shared<ComputePipeline>(
@@ -3175,14 +3289,14 @@ void Renderer::createIblResources()
 
     // Persistent IBL images (filled on first HDR load)
     envMapPrefilteredImage = makeImage2DMip(context, PREFILTER_W, PREFILTER_H, NUM_ENV_MIPS,
-        VK_FORMAT_R32G32B32A32_SFLOAT,
-        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-        envMapPrefilteredAlloc, vk::ImageLayout::eShaderReadOnlyOptimal);
+                                            VK_FORMAT_R32G32B32A32_SFLOAT,
+                                            VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                            envMapPrefilteredAlloc, vk::ImageLayout::eShaderReadOnlyOptimal);
 
     envMapIrradianceImage = makeImage2D(context, IRRADIANCE_W, IRRADIANCE_H,
-        VK_FORMAT_R32G32B32A32_SFLOAT,
-        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-        envMapIrradianceAlloc, vk::ImageLayout::eShaderReadOnlyOptimal);
+                                        VK_FORMAT_R32G32B32A32_SFLOAT,
+                                        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                        envMapIrradianceAlloc, vk::ImageLayout::eShaderReadOnlyOptimal);
 }
 
 // ── IBL cache helpers ─────────────────────────────────────────────────────────
@@ -3191,7 +3305,8 @@ void Renderer::createIblResources()
 // Files are placed alongside the HDR: <parent>/<stem>_ibl_*
 // e.g. for grasslands_sunset_2k/grasslands_sunset_2k.hdr →
 //      grasslands_sunset_2k/grasslands_sunset_2k_ibl_prefiltered.bin
-static std::filesystem::path iblCacheBase(const std::string& hdrPath) {
+static std::filesystem::path iblCacheBase(const std::string &hdrPath)
+{
     std::filesystem::path p(hdrPath);
     return p.parent_path() / (p.stem().string() + "_ibl");
 }
@@ -3235,7 +3350,7 @@ static std::vector<float> downloadImageMip(
 // Upload CPU float data to one mip level of a GPU image, leaving it in eShaderReadOnlyOptimal.
 static void uploadImageMip(
     std::shared_ptr<VulkanContext> ctx,
-    const float* data, size_t byteSize,
+    const float *data, size_t byteSize,
     vk::Image image, uint32_t mipW, uint32_t mipH, uint32_t mip)
 {
     auto stg = Buffer::staging(ctx, byteSize);
@@ -3265,21 +3380,22 @@ static void uploadImageMip(
     ctx->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
 }
 
-static constexpr uint32_t IBL_CACHE_MAGIC_PREF = 0xC4C4ED02u;  // v2: Reinhard tone-map
-static constexpr uint32_t IBL_CACHE_MAGIC_IRR  = 0xC4C4ED03u;  // v2: Reinhard tone-map
+static constexpr uint32_t IBL_CACHE_MAGIC_PREF = 0xC4C4ED02u; // v2: Reinhard tone-map
+static constexpr uint32_t IBL_CACHE_MAGIC_IRR = 0xC4C4ED03u;  // v2: Reinhard tone-map
 
-bool Renderer::loadIblCache(const std::string& hdrPath)
+bool Renderer::loadIblCache(const std::string &hdrPath)
 {
-    auto base     = iblCacheBase(hdrPath);
+    auto base = iblCacheBase(hdrPath);
     auto prefPath = std::filesystem::path(base.string() + "_prefiltered.bin");
-    auto irrPath  = std::filesystem::path(base.string() + "_irradiance.bin");
+    auto irrPath = std::filesystem::path(base.string() + "_irradiance.bin");
 
     if (!std::filesystem::exists(prefPath) || !std::filesystem::exists(irrPath))
         return false;
 
     // Validate file sizes and magic
     size_t expectedPref = 4;
-    for (uint32_t m = 0; m < NUM_ENV_MIPS; m++) {
+    for (uint32_t m = 0; m < NUM_ENV_MIPS; m++)
+    {
         uint32_t mw = std::max(1u, PREFILTER_W >> m);
         uint32_t mh = std::max(1u, PREFILTER_H >> m);
         expectedPref += (size_t)mw * mh * 4 * sizeof(float);
@@ -3289,20 +3405,31 @@ bool Renderer::loadIblCache(const std::string& hdrPath)
     {
         std::error_code ec;
         if (std::filesystem::file_size(prefPath, ec) != expectedPref ||
-            std::filesystem::file_size(irrPath,  ec) != expectedIrr  || ec) {
+            std::filesystem::file_size(irrPath, ec) != expectedIrr || ec)
+        {
             spdlog::warn("loadIblCache: cache size mismatch, will recompute");
             return false;
         }
     }
     {
         std::ifstream f(prefPath, std::ios::binary);
-        uint32_t magic = 0; f.read(reinterpret_cast<char*>(&magic), 4);
-        if (magic != IBL_CACHE_MAGIC_PREF) { spdlog::warn("loadIblCache: prefiltered magic mismatch"); return false; }
+        uint32_t magic = 0;
+        f.read(reinterpret_cast<char *>(&magic), 4);
+        if (magic != IBL_CACHE_MAGIC_PREF)
+        {
+            spdlog::warn("loadIblCache: prefiltered magic mismatch");
+            return false;
+        }
     }
     {
         std::ifstream f(irrPath, std::ios::binary);
-        uint32_t magic = 0; f.read(reinterpret_cast<char*>(&magic), 4);
-        if (magic != IBL_CACHE_MAGIC_IRR) { spdlog::warn("loadIblCache: irradiance magic mismatch"); return false; }
+        uint32_t magic = 0;
+        f.read(reinterpret_cast<char *>(&magic), 4);
+        if (magic != IBL_CACHE_MAGIC_IRR)
+        {
+            spdlog::warn("loadIblCache: irradiance magic mismatch");
+            return false;
+        }
     }
 
     spdlog::info("loadIblCache: loading from '{}'", prefPath.string());
@@ -3310,12 +3437,13 @@ bool Renderer::loadIblCache(const std::string& hdrPath)
     {
         std::ifstream f(prefPath, std::ios::binary);
         f.seekg(4);
-        for (uint32_t m = 0; m < NUM_ENV_MIPS; m++) {
+        for (uint32_t m = 0; m < NUM_ENV_MIPS; m++)
+        {
             uint32_t mw = std::max(1u, PREFILTER_W >> m);
             uint32_t mh = std::max(1u, PREFILTER_H >> m);
             size_t byteSize = (size_t)mw * mh * 4 * sizeof(float);
             std::vector<float> data(mw * mh * 4);
-            f.read(reinterpret_cast<char*>(data.data()), (std::streamsize)byteSize);
+            f.read(reinterpret_cast<char *>(data.data()), (std::streamsize)byteSize);
             uploadImageMip(context, data.data(), byteSize, envMapPrefilteredImage->image, mw, mh, m);
         }
     }
@@ -3324,7 +3452,7 @@ bool Renderer::loadIblCache(const std::string& hdrPath)
         f.seekg(4);
         size_t byteSize = (size_t)IRRADIANCE_W * IRRADIANCE_H * 4 * sizeof(float);
         std::vector<float> data(IRRADIANCE_W * IRRADIANCE_H * 4);
-        f.read(reinterpret_cast<char*>(data.data()), (std::streamsize)byteSize);
+        f.read(reinterpret_cast<char *>(data.data()), (std::streamsize)byteSize);
         uploadImageMip(context, data.data(), byteSize, envMapIrradianceImage->image, IRRADIANCE_W, IRRADIANCE_H, 0);
     }
 
@@ -3333,8 +3461,8 @@ bool Renderer::loadIblCache(const std::string& hdrPath)
 }
 
 // Converts float [0,1] data to RGBA8 and writes a PNG preview.
-static void savePng(const std::filesystem::path& path,
-                    const std::vector<float>& data, uint32_t w, uint32_t h)
+static void savePng(const std::filesystem::path &path,
+                    const std::vector<float> &data, uint32_t w, uint32_t h)
 {
     std::vector<uint8_t> px(w * h * 4);
     for (size_t i = 0; i < px.size(); i++)
@@ -3343,25 +3471,30 @@ static void savePng(const std::filesystem::path& path,
     spdlog::info("saveIblCache: wrote PNG '{}'", path.string());
 }
 
-void Renderer::saveIblCache(const std::string& hdrPath)
+void Renderer::saveIblCache(const std::string &hdrPath)
 {
-    auto base     = iblCacheBase(hdrPath);
-    auto prefBin  = std::filesystem::path(base.string() + "_prefiltered.bin");
-    auto irrBin   = std::filesystem::path(base.string() + "_irradiance.bin");
-    auto prefPng  = std::filesystem::path(base.string() + "_prefiltered.png");
-    auto irrPng   = std::filesystem::path(base.string() + "_irradiance.png");
+    auto base = iblCacheBase(hdrPath);
+    auto prefBin = std::filesystem::path(base.string() + "_prefiltered.bin");
+    auto irrBin = std::filesystem::path(base.string() + "_irradiance.bin");
+    auto prefPng = std::filesystem::path(base.string() + "_prefiltered.png");
+    auto irrPng = std::filesystem::path(base.string() + "_irradiance.png");
 
     // Save prefiltered env map (all mips in one binary, mip 0 as PNG preview)
     {
         std::ofstream f(prefBin, std::ios::binary);
-        if (!f) { spdlog::warn("saveIblCache: cannot write '{}'", prefBin.string()); return; }
+        if (!f)
+        {
+            spdlog::warn("saveIblCache: cannot write '{}'", prefBin.string());
+            return;
+        }
         uint32_t magic = IBL_CACHE_MAGIC_PREF;
-        f.write(reinterpret_cast<const char*>(&magic), 4);
-        for (uint32_t m = 0; m < NUM_ENV_MIPS; m++) {
+        f.write(reinterpret_cast<const char *>(&magic), 4);
+        for (uint32_t m = 0; m < NUM_ENV_MIPS; m++)
+        {
             uint32_t mw = std::max(1u, PREFILTER_W >> m);
             uint32_t mh = std::max(1u, PREFILTER_H >> m);
             auto data = downloadImageMip(context, envMapPrefilteredImage->image, mw, mh, m);
-            f.write(reinterpret_cast<const char*>(data.data()),
+            f.write(reinterpret_cast<const char *>(data.data()),
                     (std::streamsize)(data.size() * sizeof(float)));
             if (m == 0)
                 savePng(prefPng, data, mw, mh);
@@ -3372,11 +3505,15 @@ void Renderer::saveIblCache(const std::string& hdrPath)
     // Save irradiance map
     {
         std::ofstream f(irrBin, std::ios::binary);
-        if (!f) { spdlog::warn("saveIblCache: cannot write '{}'", irrBin.string()); return; }
+        if (!f)
+        {
+            spdlog::warn("saveIblCache: cannot write '{}'", irrBin.string());
+            return;
+        }
         uint32_t magic = IBL_CACHE_MAGIC_IRR;
-        f.write(reinterpret_cast<const char*>(&magic), 4);
+        f.write(reinterpret_cast<const char *>(&magic), 4);
         auto data = downloadImageMip(context, envMapIrradianceImage->image, IRRADIANCE_W, IRRADIANCE_H, 0);
-        f.write(reinterpret_cast<const char*>(data.data()),
+        f.write(reinterpret_cast<const char *>(data.data()),
                 (std::streamsize)(data.size() * sizeof(float)));
         savePng(irrPng, data, IRRADIANCE_W, IRRADIANCE_H);
         spdlog::info("saveIblCache: wrote '{}'", irrBin.string());
@@ -3385,15 +3522,16 @@ void Renderer::saveIblCache(const std::string& hdrPath)
 
 // ── loadEnvironmentMap ────────────────────────────────────────────────────────
 
-void Renderer::loadEnvironmentMap(const std::string& path)
+void Renderer::loadEnvironmentMap(const std::string &path)
 {
     spdlog::info("loadEnvironmentMap: loading '{}'", path);
 
     // Always decode the raw HDR — needed for the skybox background (set 19).
     // Cache check comes after upload so envMapRawImage is always valid.
     int w = 0, h = 0, channels = 0;
-    float* pixels = stbi_loadf(path.c_str(), &w, &h, &channels, 4);
-    if (!pixels) {
+    float *pixels = stbi_loadf(path.c_str(), &w, &h, &channels, 4);
+    if (!pixels)
+    {
         spdlog::warn("loadEnvironmentMap: failed to load '{}'", path);
         return;
     }
@@ -3401,7 +3539,8 @@ void Renderer::loadEnvironmentMap(const std::string& path)
                  (size_t)w * h * 4 * sizeof(float) / (1024 * 1024));
 
     // Upload HDR to raw image
-    if (envMapRawAllocation != VK_NULL_HANDLE) {
+    if (envMapRawAllocation != VK_NULL_HANDLE)
+    {
         spdlog::info("loadEnvironmentMap: destroying previous raw image");
         auto rawVk = static_cast<VkImage>(envMapRawImage->image);
         envMapRawImage.reset();
@@ -3412,9 +3551,9 @@ void Renderer::loadEnvironmentMap(const std::string& path)
     spdlog::info("loadEnvironmentMap: creating raw GPU image");
     size_t byteSize = (size_t)w * h * 4 * sizeof(float);
     envMapRawImage = makeImage2D(context, (uint32_t)w, (uint32_t)h,
-        VK_FORMAT_R32G32B32A32_SFLOAT,
-        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-        envMapRawAllocation, vk::ImageLayout::eShaderReadOnlyOptimal);
+                                 VK_FORMAT_R32G32B32A32_SFLOAT,
+                                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                 envMapRawAllocation, vk::ImageLayout::eShaderReadOnlyOptimal);
 
     spdlog::info("loadEnvironmentMap: uploading {} MB via staging buffer",
                  byteSize / (1024 * 1024));
@@ -3426,18 +3565,22 @@ void Renderer::loadEnvironmentMap(const std::string& path)
 
         auto cmd = context->beginOneTimeCommandBuffer();
         vk::ImageMemoryBarrier b{};
-        b.oldLayout = vk::ImageLayout::eShaderReadOnlyOptimal; b.newLayout = vk::ImageLayout::eTransferDstOptimal;
+        b.oldLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+        b.newLayout = vk::ImageLayout::eTransferDstOptimal;
         b.image = envMapRawImage->image;
         b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-        b.srcAccessMask = vk::AccessFlagBits::eShaderRead; b.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
+        b.srcAccessMask = vk::AccessFlagBits::eShaderRead;
+        b.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
         b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, b);
         vk::BufferImageCopy region{};
         region.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
         region.imageExtent = vk::Extent3D{(uint32_t)w, (uint32_t)h, 1};
         cmd->copyBufferToImage(stg->buffer, envMapRawImage->image, vk::ImageLayout::eTransferDstOptimal, region);
-        b.oldLayout = vk::ImageLayout::eTransferDstOptimal; b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
-        b.srcAccessMask = vk::AccessFlagBits::eTransferWrite; b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+        b.oldLayout = vk::ImageLayout::eTransferDstOptimal;
+        b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+        b.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
+        b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
         cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
         context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
         spdlog::info("loadEnvironmentMap: raw image upload complete");
@@ -3447,7 +3590,8 @@ void Renderer::loadEnvironmentMap(const std::string& path)
 
     // Try loading pre-computed IBL from disk cache — skip expensive GPU dispatches.
     // envMapRawImage is already uploaded above so the skybox background will work.
-    if (loadIblCache(path)) {
+    if (loadIblCache(path))
+    {
         spdlog::info("loadEnvironmentMap: cache hit, skipping compute dispatches");
         return;
     }
@@ -3458,10 +3602,12 @@ void Renderer::loadEnvironmentMap(const std::string& path)
     {
         auto cmd = context->beginOneTimeCommandBuffer();
         vk::ImageMemoryBarrier b{};
-        b.oldLayout = vk::ImageLayout::eUndefined; b.newLayout = vk::ImageLayout::eGeneral;
+        b.oldLayout = vk::ImageLayout::eUndefined;
+        b.newLayout = vk::ImageLayout::eGeneral;
         b.image = envMapPrefilteredImage->image;
         b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, NUM_ENV_MIPS, 0, 1};
-        b.srcAccessMask = {}; b.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
+        b.srcAccessMask = {};
+        b.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
         b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
                              vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
@@ -3470,16 +3616,15 @@ void Renderer::loadEnvironmentMap(const std::string& path)
 
     spdlog::info("loadEnvironmentMap: starting prefilter dispatches ({} mips)", NUM_ENV_MIPS);
     // Dispatch prefilterEnvPipeline for each mip
-    for (uint32_t mip = 0; mip < NUM_ENV_MIPS; mip++) {
+    for (uint32_t mip = 0; mip < NUM_ENV_MIPS; mip++)
+    {
         uint32_t mipW = std::max(1u, PREFILTER_W >> mip);
         uint32_t mipH = std::max(1u, PREFILTER_H >> mip);
         spdlog::info("loadEnvironmentMap: prefilter mip {} ({}x{})", mip, mipW, mipH);
 
         // Create per-mip single-level image view
         auto mipViewHandle = context->device->createImageViewUnique(vk::ImageViewCreateInfo{
-            {}, envMapPrefilteredImage->image, vk::ImageViewType::e2D,
-            vk::Format::eR32G32B32A32Sfloat, {},
-            {vk::ImageAspectFlagBits::eColor, mip, 1, 0, 1}});
+            {}, envMapPrefilteredImage->image, vk::ImageViewType::e2D, vk::Format::eR32G32B32A32Sfloat, {}, {vk::ImageAspectFlagBits::eColor, mip, 1, 0, 1}});
         auto mipImg = std::make_shared<Image>(
             envMapPrefilteredImage->image, std::move(mipViewHandle),
             vk::Format::eR32G32B32A32Sfloat, vk::Extent2D{mipW, mipH});
@@ -3487,13 +3632,13 @@ void Renderer::loadEnvironmentMap(const std::string& path)
         // Set 0: envMapRaw sampler2D
         auto rawSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         rawSet->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
-            envMapRawImage, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
+                                                envMapRawImage, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
         rawSet->build();
 
         // Set 1: mip-level output storage image
         auto outSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         outSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
-            vk::ShaderStageFlagBits::eCompute, mipImg);
+                                         vk::ShaderStageFlagBits::eCompute, mipImg);
         outSet->build();
 
         prefilterEnvPipeline->addDescriptorSet(0, rawSet);
@@ -3501,7 +3646,11 @@ void Renderer::loadEnvironmentMap(const std::string& path)
 
         float roughness = static_cast<float>(mip) / static_cast<float>(NUM_ENV_MIPS - 1);
         uint32_t numSamples = 512u;
-        struct { float r; uint32_t n, ow, oh; } pc{roughness, numSamples, mipW, mipH};
+        struct
+        {
+            float r;
+            uint32_t n, ow, oh;
+        } pc{roughness, numSamples, mipW, mipH};
 
         auto cmd = context->beginOneTimeCommandBuffer();
         prefilterEnvPipeline->bind(cmd, 0, 0);
@@ -3511,10 +3660,12 @@ void Renderer::loadEnvironmentMap(const std::string& path)
 
         // Barrier between mips
         vk::ImageMemoryBarrier b{};
-        b.oldLayout = vk::ImageLayout::eGeneral; b.newLayout = vk::ImageLayout::eGeneral;
+        b.oldLayout = vk::ImageLayout::eGeneral;
+        b.newLayout = vk::ImageLayout::eGeneral;
         b.image = envMapPrefilteredImage->image;
         b.subresourceRange = {vk::ImageAspectFlagBits::eColor, mip, 1, 0, 1};
-        b.srcAccessMask = vk::AccessFlagBits::eShaderWrite; b.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
+        b.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
+        b.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
         b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
                              vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
@@ -3527,10 +3678,12 @@ void Renderer::loadEnvironmentMap(const std::string& path)
     {
         auto cmd = context->beginOneTimeCommandBuffer();
         vk::ImageMemoryBarrier b{};
-        b.oldLayout = vk::ImageLayout::eGeneral; b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+        b.oldLayout = vk::ImageLayout::eGeneral;
+        b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
         b.image = envMapPrefilteredImage->image;
         b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, NUM_ENV_MIPS, 0, 1};
-        b.srcAccessMask = vk::AccessFlagBits::eShaderWrite; b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+        b.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
+        b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
         b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
                              vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
@@ -3542,10 +3695,12 @@ void Renderer::loadEnvironmentMap(const std::string& path)
     {
         auto cmd = context->beginOneTimeCommandBuffer();
         vk::ImageMemoryBarrier b{};
-        b.oldLayout = vk::ImageLayout::eUndefined; b.newLayout = vk::ImageLayout::eGeneral;
+        b.oldLayout = vk::ImageLayout::eUndefined;
+        b.newLayout = vk::ImageLayout::eGeneral;
         b.image = envMapIrradianceImage->image;
         b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-        b.srcAccessMask = {}; b.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
+        b.srcAccessMask = {};
+        b.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
         b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
                              vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
@@ -3557,18 +3712,21 @@ void Renderer::loadEnvironmentMap(const std::string& path)
     {
         auto rawSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         rawSet->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
-            envMapRawImage, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
+                                                envMapRawImage, envMapSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal);
         rawSet->build();
 
         auto outSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         outSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
-            vk::ShaderStageFlagBits::eCompute, envMapIrradianceImage);
+                                         vk::ShaderStageFlagBits::eCompute, envMapIrradianceImage);
         outSet->build();
 
         irradianceConvPipeline->addDescriptorSet(0, rawSet);
         irradianceConvPipeline->addDescriptorSet(1, outSet);
 
-        struct { uint32_t n, ow, oh; } pc{2048u, IRRADIANCE_W, IRRADIANCE_H};
+        struct
+        {
+            uint32_t n, ow, oh;
+        } pc{2048u, IRRADIANCE_W, IRRADIANCE_H};
         auto cmd = context->beginOneTimeCommandBuffer();
         irradianceConvPipeline->bind(cmd, 0, 0);
         cmd->pushConstants(irradianceConvPipeline->pipelineLayout.get(),
@@ -3583,10 +3741,12 @@ void Renderer::loadEnvironmentMap(const std::string& path)
     {
         auto cmd = context->beginOneTimeCommandBuffer();
         vk::ImageMemoryBarrier b{};
-        b.oldLayout = vk::ImageLayout::eGeneral; b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+        b.oldLayout = vk::ImageLayout::eGeneral;
+        b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
         b.image = envMapIrradianceImage->image;
         b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-        b.srcAccessMask = vk::AccessFlagBits::eShaderWrite; b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+        b.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
+        b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
         b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
                              vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
@@ -3601,19 +3761,19 @@ void Renderer::updateMatLabUniforms()
 {
     UniformBuffer camData{};
     const auto viewportExtent = getRenderExtent();
-    camData.width  = viewportExtent.width;
+    camData.width = viewportExtent.width;
     camData.height = viewportExtent.height;
 
     camData.camera_position = glm::vec4(camera.position, 1.0f);
 
-    auto rotation    = glm::mat4_cast(camera.rotation);
+    auto rotation = glm::mat4_cast(camera.rotation);
     auto translation = glm::translate(glm::mat4(1.0f), camera.position);
     glm::mat4 camView = (guiManager.cameraMode == 0)
-        ? glm::lookAt(camera.position, orbitTarget, glm::vec3(0.0f, 1.0f, 0.0f))
-        : glm::inverse(translation * rotation);
+                            ? glm::lookAt(camera.position, orbitTarget, glm::vec3(0.0f, 1.0f, 0.0f))
+                            : glm::inverse(translation * rotation);
 
     float tan_fovx = std::tan(glm::radians(camera.fov) / 2.0f);
-    float tan_fovy  = tan_fovx * static_cast<float>(viewportExtent.height) / static_cast<float>(viewportExtent.width);
+    float tan_fovy = tan_fovx * static_cast<float>(viewportExtent.height) / static_cast<float>(viewportExtent.width);
 
     auto proj = glm::perspective(std::atan(tan_fovy) * 2.0f,
                                  static_cast<float>(viewportExtent.width) / static_cast<float>(viewportExtent.height),
@@ -3651,17 +3811,17 @@ void Renderer::updateMatLabUniforms()
     {
         float outerRad = glm::radians(guiManager.spotOuterAngle);
         float innerRad = glm::radians(guiManager.spotInnerAngle);
-        litData.lightDirection    = glm::vec4(
+        litData.lightDirection = glm::vec4(
             guiManager.lightDirection[0], guiManager.lightDirection[1],
             guiManager.lightDirection[2], std::cos(outerRad));
-        litData.specularStrength  = guiManager.lightSpecularStrength;
-        litData.lightType         = static_cast<uint32_t>(guiManager.lightType);
-        litData.shadowBias        = 0.0f;
+        litData.specularStrength = guiManager.lightSpecularStrength;
+        litData.lightType = static_cast<uint32_t>(guiManager.lightType);
+        litData.shadowBias = 0.0f;
         litData.spotInnerAngleCos = std::cos(innerRad);
-        litData.envMapEnabled     = 0u;
-        litData.skyboxEnabled     = 0u;
-        litData.envMapIntensity   = 0.0f;
-        litData.shadowDebugMode   = 0u;
+        litData.envMapEnabled = 0u;
+        litData.skyboxEnabled = 0u;
+        litData.envMapIntensity = 0.0f;
+        litData.shadowDebugMode = 0u;
     }
 
     matLabLitBuffer->upload(&litData, sizeof(LitUniformBuffer), 0);
@@ -3849,7 +4009,11 @@ void Renderer::createBakeVisibilityPipeline()
     bakeSet->build();
 
     bakeVisibilityPipeline->addDescriptorSet(0, bakeSet);
-    struct BakePushConstants { uint32_t numGaussians; float shadowBias; };
+    struct BakePushConstants
+    {
+        uint32_t numGaussians;
+        float shadowBias;
+    };
     bakeVisibilityPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(BakePushConstants));
     bakeVisibilityPipeline->build();
 }
@@ -3870,7 +4034,7 @@ void Renderer::createAOVolumesPipeline()
         context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
     }
 
-    aoBakeParamsBuffer    = Buffer::uniform(context, sizeof(AOBakeParamsUBO));
+    aoBakeParamsBuffer = Buffer::uniform(context, sizeof(AOBakeParamsUBO));
     aoRuntimeParamsBuffer = Buffer::uniform(context, sizeof(AOUniformBuffer));
 
     bakeAOVolumesPipeline = std::make_shared<ComputePipeline>(
@@ -3880,21 +4044,21 @@ void Renderer::createAOVolumesPipeline()
     // set 0: Gaussian vertex data (position + scale_opacity) — binding 0 only
     auto bakeVertexSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
     bakeVertexSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
-                                              vk::ShaderStageFlagBits::eCompute, scene->vertexBuffer);
+                                             vk::ShaderStageFlagBits::eCompute, scene->vertexBuffer);
     bakeVertexSet->build();
     bakeAOVolumesPipeline->addDescriptorSet(0, bakeVertexSet);
 
     // set 1: bake parameters UBO
     auto bakePmsSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
     bakePmsSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
-                                           vk::ShaderStageFlagBits::eCompute, aoBakeParamsBuffer);
+                                          vk::ShaderStageFlagBits::eCompute, aoBakeParamsBuffer);
     bakePmsSet->build();
     bakeAOVolumesPipeline->addDescriptorSet(1, bakePmsSet);
 
     // set 2: output AO SH coefficients SSBO
     auto bakeOutSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
     bakeOutSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
-                                           vk::ShaderStageFlagBits::eCompute, aoVolumeBuffer);
+                                          vk::ShaderStageFlagBits::eCompute, aoVolumeBuffer);
     bakeOutSet->build();
     bakeAOVolumesPipeline->addDescriptorSet(2, bakeOutSet);
 
@@ -3912,9 +4076,9 @@ void Renderer::createVoxelizePipeline()
 {
     const size_t maxVoxels = (size_t)MAX_VOXEL_N * MAX_VOXEL_N * MAX_VOXEL_N;
 
-    voxelGridUintBuffer        = Buffer::storage(context, maxVoxels * sizeof(uint32_t), false);
-    voxelGridFloatBuffer       = Buffer::storage(context, maxVoxels * sizeof(float), false);
-    voxelizeParamsBuffer       = Buffer::uniform(context, sizeof(VoxelizeParamsUBO));
+    voxelGridUintBuffer = Buffer::storage(context, maxVoxels * sizeof(uint32_t), false);
+    voxelGridFloatBuffer = Buffer::storage(context, maxVoxels * sizeof(float), false);
+    voxelizeParamsBuffer = Buffer::uniform(context, sizeof(VoxelizeParamsUBO));
     bakeFromVoxelsParamsBuffer = Buffer::uniform(context, sizeof(BakeFromVoxelsParamsUBO));
 
     // ── voxelizePipeline: Gaussian → uint voxel grid ─────────────────────────
@@ -3930,13 +4094,13 @@ void Renderer::createVoxelizePipeline()
 
     auto voxParamsSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
     voxParamsSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
-                                             vk::ShaderStageFlagBits::eCompute, voxelizeParamsBuffer);
+                                            vk::ShaderStageFlagBits::eCompute, voxelizeParamsBuffer);
     voxParamsSet->build();
     voxelizePipeline->addDescriptorSet(1, voxParamsSet);
 
     auto voxGridSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
     voxGridSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
-                                           vk::ShaderStageFlagBits::eCompute, voxelGridUintBuffer);
+                                          vk::ShaderStageFlagBits::eCompute, voxelGridUintBuffer);
     voxGridSet->build();
     voxelizePipeline->addDescriptorSet(2, voxGridSet);
 
@@ -3949,25 +4113,25 @@ void Renderer::createVoxelizePipeline()
 
     auto bfvGridSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
     bfvGridSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
-                                           vk::ShaderStageFlagBits::eCompute, voxelGridFloatBuffer);
+                                          vk::ShaderStageFlagBits::eCompute, voxelGridFloatBuffer);
     bfvGridSet->build();
     bakeFromVoxelsPipeline->addDescriptorSet(0, bfvGridSet);
 
     auto bfvParamsSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
     bfvParamsSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
-                                             vk::ShaderStageFlagBits::eCompute, bakeFromVoxelsParamsBuffer);
+                                            vk::ShaderStageFlagBits::eCompute, bakeFromVoxelsParamsBuffer);
     bfvParamsSet->build();
     bakeFromVoxelsPipeline->addDescriptorSet(1, bfvParamsSet);
 
     auto bfvCoeffsSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
     bfvCoeffsSet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
-                                             vk::ShaderStageFlagBits::eCompute, aoVolumeBuffer);
+                                            vk::ShaderStageFlagBits::eCompute, aoVolumeBuffer);
     bfvCoeffsSet->build();
     bakeFromVoxelsPipeline->addDescriptorSet(2, bfvCoeffsSet);
 
     auto bfvValiditySet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
     bfvValiditySet->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
-                                               vk::ShaderStageFlagBits::eCompute, aoProbeValidityBuffer);
+                                              vk::ShaderStageFlagBits::eCompute, aoProbeValidityBuffer);
     bfvValiditySet->build();
     bakeFromVoxelsPipeline->addDescriptorSet(3, bfvValiditySet);
 
@@ -4131,6 +4295,560 @@ void Renderer::createGaussianSSAOPipelines()
     loadGaussianSSAOCache();
 }
 
+void Renderer::createGTAOImages()
+{
+    auto [W, H] = swapchain->swapchainExtent;
+
+    // Destroy existing images
+    for (uint32_t i = 0; i < GTAO_MIP_COUNT; i++)
+    {
+        if (gtaoDepthMipAlloc[i] != VK_NULL_HANDLE)
+        {
+            auto raw = static_cast<VkImage>(gtaoDepthMip[i]->image);
+            gtaoDepthMip[i].reset();
+            vmaDestroyImage(context->allocator, raw, gtaoDepthMipAlloc[i]);
+            gtaoDepthMipAlloc[i] = VK_NULL_HANDLE;
+        }
+    }
+    if (gtaoEdgesAlloc != VK_NULL_HANDLE)
+    {
+        auto raw = static_cast<VkImage>(gtaoEdgesImage->image);
+        gtaoEdgesImage.reset();
+        vmaDestroyImage(context->allocator, raw, gtaoEdgesAlloc);
+        gtaoEdgesAlloc = VK_NULL_HANDLE;
+    }
+    for (int i = 0; i < 2; i++)
+    {
+        if (gtaoWorkingAOAlloc[i] != VK_NULL_HANDLE)
+        {
+            auto raw = static_cast<VkImage>(gtaoWorkingAO[i]->image);
+            gtaoWorkingAO[i].reset();
+            vmaDestroyImage(context->allocator, raw, gtaoWorkingAOAlloc[i]);
+            gtaoWorkingAOAlloc[i] = VK_NULL_HANDLE;
+        }
+    }
+    if (gtaoRawAlloc != VK_NULL_HANDLE)
+    {
+        auto raw = static_cast<VkImage>(gtaoRawImage->image);
+        gtaoRawImage.reset();
+        vmaDestroyImage(context->allocator, raw, gtaoRawAlloc);
+        gtaoRawAlloc = VK_NULL_HANDLE;
+    }
+    if (gtaoFinalAlloc != VK_NULL_HANDLE)
+    {
+        auto raw = static_cast<VkImage>(gtaoFinalImage->image);
+        gtaoFinalImage.reset();
+        vmaDestroyImage(context->allocator, raw, gtaoFinalAlloc);
+        gtaoFinalAlloc = VK_NULL_HANDLE;
+    }
+
+    auto makeGTAOImage = [&](uint32_t w, uint32_t h, VkFormat fmt, VmaAllocation &alloc) -> std::shared_ptr<Image>
+    {
+        VkImageCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+        info.imageType = VK_IMAGE_TYPE_2D;
+        info.format = fmt;
+        info.extent = {w, h, 1};
+        info.mipLevels = 1;
+        info.arrayLayers = 1;
+        info.samples = VK_SAMPLE_COUNT_1_BIT;
+        info.tiling = VK_IMAGE_TILING_OPTIMAL;
+        info.usage = VK_IMAGE_USAGE_STORAGE_BIT;
+        info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+        VmaAllocationCreateInfo allocInfo{};
+        allocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+
+        VkImage vkImg = VK_NULL_HANDLE;
+        if (vmaCreateImage(context->allocator, &info, &allocInfo, &vkImg, &alloc, nullptr) != VK_SUCCESS)
+            throw std::runtime_error("Failed to create GTAO image");
+
+        vk::Format vkFmt;
+        switch (fmt) {
+            case VK_FORMAT_R32_SFLOAT:        vkFmt = vk::Format::eR32Sfloat;     break;
+            case VK_FORMAT_R16_SFLOAT:        vkFmt = vk::Format::eR16Sfloat;     break;
+            case VK_FORMAT_R8G8B8A8_UNORM:    vkFmt = vk::Format::eR8G8B8A8Unorm; break;
+            default:                           vkFmt = vk::Format::eR16Sfloat;     break;
+        }
+        auto view = context->device->createImageViewUnique(vk::ImageViewCreateInfo{
+            {}, vk::Image(vkImg), vk::ImageViewType::e2D, vkFmt, {}, {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}});
+
+        auto img = std::make_shared<Image>(vk::Image(vkImg), std::move(view), vkFmt, vk::Extent2D{w, h});
+
+        auto cmd = context->beginOneTimeCommandBuffer();
+        vk::ImageMemoryBarrier barrier{};
+        barrier.oldLayout = vk::ImageLayout::eUndefined;
+        barrier.newLayout = vk::ImageLayout::eGeneral;
+        barrier.image = vk::Image(vkImg);
+        barrier.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+        barrier.srcAccessMask = vk::AccessFlagBits::eNoneKHR;
+        barrier.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                             vk::PipelineStageFlagBits::eComputeShader,
+                             {}, nullptr, nullptr, barrier);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+
+        return img;
+    };
+
+    for (uint32_t i = 0; i < GTAO_MIP_COUNT; i++)
+    {
+        uint32_t mW = std::max(W >> i, 1u);
+        uint32_t mH = std::max(H >> i, 1u);
+        gtaoDepthMip[i] = makeGTAOImage(mW, mH, VK_FORMAT_R32_SFLOAT, gtaoDepthMipAlloc[i]);
+    }
+    gtaoEdgesImage = makeGTAOImage(W, H, VK_FORMAT_R16_SFLOAT, gtaoEdgesAlloc);
+    // rgba8 working AO ping-pong (XeGTAO packed bent normal + visibility/1.5)
+    gtaoWorkingAO[0] = makeGTAOImage(W, H, VK_FORMAT_R8G8B8A8_UNORM, gtaoWorkingAOAlloc[0]);
+    gtaoWorkingAO[1] = makeGTAOImage(W, H, VK_FORMAT_R8G8B8A8_UNORM, gtaoWorkingAOAlloc[1]);
+    // r16f scalar raw AO (used by HBAO mode only)
+    gtaoRawImage   = makeGTAOImage(W, H, VK_FORMAT_R16_SFLOAT, gtaoRawAlloc);
+    // r16f final visibility (consumed by lit.comp)
+    gtaoFinalImage = makeGTAOImage(W, H, VK_FORMAT_R16_SFLOAT, gtaoFinalAlloc);
+}
+
+void Renderer::createGTAOPipelines()
+{
+    // ── Main GTAO pipeline — reads G-buffer depthAccum directly (no MIP pyramid) ──
+    // ── Prefilter pipeline: depthAccum → 5 MIP depth images ──────────────────
+    gtaoPrefilterPipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "gtao_prefilter",
+                                          SPV_GTAO_PREFILTER, SPV_GTAO_PREFILTER_len));
+    { // set 0: depthAccum (rgba32f read)
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, depthAccumImage);
+        s->build();
+        gtaoPrefilterPipeline->addDescriptorSet(0, s);
+    }
+    for (uint32_t i = 0; i < GTAO_MIP_COUNT; i++) // sets 1–5: mip0–mip4 (r32f write)
+    {
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, gtaoDepthMip[i]);
+        s->build();
+        gtaoPrefilterPipeline->addDescriptorSet(1 + i, s);
+    }
+    gtaoPrefilterPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0,
+                                           sizeof(GTAOPrefilterPushConstants));
+    gtaoPrefilterPipeline->build();
+
+    // ── Main GTAO pipeline: normalAccum + camera + 5 MIPs → edges + workingAO[0]
+    gtaoMainPipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "gtao_main",
+                                          SPV_GTAO_MAIN, SPV_GTAO_MAIN_len));
+    { // set 0: normalAccum (rgba32f read)
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, normalAccumImage);
+        s->build();
+        gtaoMainPipeline->addDescriptorSet(0, s);
+    }
+    { // set 1: camera UBO
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
+                                     vk::ShaderStageFlagBits::eCompute, uniformBuffer);
+        s->build();
+        gtaoMainPipeline->addDescriptorSet(1, s);
+    }
+    for (uint32_t i = 0; i < GTAO_MIP_COUNT; i++) // sets 2–6: mip0–mip4 (r32f read)
+    {
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, gtaoDepthMip[i]);
+        s->build();
+        gtaoMainPipeline->addDescriptorSet(2 + i, s);
+    }
+    { // set 7: edges output (r16f write)
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, gtaoEdgesImage);
+        s->build();
+        gtaoMainPipeline->addDescriptorSet(7, s);
+    }
+    { // set 8: workingAO[0] (rgba8 write — XeGTAO packed bent normal + visibility/1.5)
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, gtaoWorkingAO[0]);
+        s->build();
+        gtaoMainPipeline->addDescriptorSet(8, s);
+    }
+    gtaoMainPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(GTAOMainPushConstants));
+    gtaoMainPipeline->build();
+
+    // ── HBAO main pipeline — reads prefiltered r32f depth (no MIP pyramid) ─────
+    hbaoMainPipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "hbao_main",
+                                          SPV_HBAO_MAIN, SPV_HBAO_MAIN_len));
+    {
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, aoDepthPrefilterImage);
+        s->build();
+        hbaoMainPipeline->addDescriptorSet(0, s);
+    }
+    {
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, normalAccumImage);
+        s->build();
+        hbaoMainPipeline->addDescriptorSet(1, s);
+    }
+    {
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
+                                     vk::ShaderStageFlagBits::eCompute, uniformBuffer);
+        s->build();
+        hbaoMainPipeline->addDescriptorSet(2, s);
+    }
+    {
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, gtaoRawImage);
+        s->build();
+        hbaoMainPipeline->addDescriptorSet(3, s);
+    }
+    hbaoMainPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(GTAOPushConstants));
+    hbaoMainPipeline->build();
+
+    // ── GTAO denoise pipelines (XeGTAO 1:1: 4 variants for rgba8 ping-pong + final apply) ──
+    auto buildGTAODenoise = [&](const char *shaderName, const uint8_t *spv, size_t spvLen,
+                                std::shared_ptr<Image> srcAO, std::shared_ptr<Image> dstAO,
+                                bool dstIsRGBA8) -> std::shared_ptr<ComputePipeline>
+    {
+        auto p = std::make_shared<ComputePipeline>(
+            context, std::make_shared<Shader>(context, shaderName, spv, spvLen));
+        { // set 0: source AO term (rgba8 read)
+            auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+            s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                        vk::ShaderStageFlagBits::eCompute, srcAO);
+            s->build();
+            p->addDescriptorSet(0, s);
+        }
+        { // set 1: packed edges (r16f read)
+            auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+            s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                        vk::ShaderStageFlagBits::eCompute, gtaoEdgesImage);
+            s->build();
+            p->addDescriptorSet(1, s);
+        }
+        { // set 2: destination (rgba8 working OR r16f final)
+            auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+            s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                        vk::ShaderStageFlagBits::eCompute, dstAO);
+            s->build();
+            p->addDescriptorSet(2, s);
+        }
+        (void)dstIsRGBA8;
+        p->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(GTAODenoisePushConstants));
+        p->build();
+        return p;
+    };
+
+    // Intermediate denoise pipelines: rgba8 → rgba8 (gtao_denoise.comp)
+    gtaoDenoiseAtoBPipeline = buildGTAODenoise("gtao_denoise", SPV_GTAO_DENOISE, SPV_GTAO_DENOISE_len,
+                                               gtaoWorkingAO[0], gtaoWorkingAO[1], true);
+    gtaoDenoiseBtoAPipeline = buildGTAODenoise("gtao_denoise", SPV_GTAO_DENOISE, SPV_GTAO_DENOISE_len,
+                                               gtaoWorkingAO[1], gtaoWorkingAO[0], true);
+    // Final apply denoise pipelines: rgba8 → r16f (gtao_denoise_final.comp)
+    gtaoDenoiseFinalFromAPipeline = buildGTAODenoise("gtao_denoise_final",
+                                                     SPV_GTAO_DENOISE_FINAL, SPV_GTAO_DENOISE_FINAL_len,
+                                                     gtaoWorkingAO[0], gtaoFinalImage, false);
+    gtaoDenoiseFinalFromBPipeline = buildGTAODenoise("gtao_denoise_final",
+                                                     SPV_GTAO_DENOISE_FINAL, SPV_GTAO_DENOISE_FINAL_len,
+                                                     gtaoWorkingAO[1], gtaoFinalImage, false);
+
+    // ── HBAO denoise (r16f → r16f scalar blur) ─────────────────────────────
+    hbaoDenoisePipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "hbao_denoise",
+                                          SPV_HBAO_DENOISE, SPV_HBAO_DENOISE_len));
+    {
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, gtaoRawImage);
+        s->build();
+        hbaoDenoisePipeline->addDescriptorSet(0, s);
+    }
+    {
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, gtaoEdgesImage);
+        s->build();
+        hbaoDenoisePipeline->addDescriptorSet(1, s);
+    }
+    {
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, gtaoFinalImage);
+        s->build();
+        hbaoDenoisePipeline->addDescriptorSet(2, s);
+    }
+    hbaoDenoisePipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(HBAODenoisePushConstants));
+    hbaoDenoisePipeline->build();
+}
+
+void Renderer::createHBAOpImages()
+{
+    auto [W, H] = swapchain->swapchainExtent;
+
+    auto destroyIfValid = [&](std::shared_ptr<Image> &img, VmaAllocation &alloc)
+    {
+        if (alloc != VK_NULL_HANDLE)
+        {
+            VkImage raw = static_cast<VkImage>(img->image);
+            img.reset();
+            vmaDestroyImage(context->allocator, raw, alloc);
+            alloc = VK_NULL_HANDLE;
+        }
+    };
+    destroyIfValid(hbaopDepthArray, hbaopDepthArrayAlloc);
+    destroyIfValid(hbaopAOArray, hbaopAOArrayAlloc);
+    destroyIfValid(hbaopRawImage, hbaopRawAlloc);
+    destroyIfValid(hbaopBlurTemp, hbaopBlurTempAlloc);
+
+    auto makeR16f = [&](VmaAllocation &alloc) -> std::shared_ptr<Image>
+    {
+        VkImageCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+        info.imageType = VK_IMAGE_TYPE_2D;
+        info.format = VK_FORMAT_R16_SFLOAT;
+        info.extent = {W, H, 1};
+        info.mipLevels = 1;
+        info.arrayLayers = 1;
+        info.samples = VK_SAMPLE_COUNT_1_BIT;
+        info.tiling = VK_IMAGE_TILING_OPTIMAL;
+        info.usage = VK_IMAGE_USAGE_STORAGE_BIT;
+        info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        VmaAllocationCreateInfo allocInfo{};
+        allocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+        VkImage vkImg = VK_NULL_HANDLE;
+        if (vmaCreateImage(context->allocator, &info, &allocInfo, &vkImg, &alloc, nullptr) != VK_SUCCESS)
+            throw std::runtime_error("Failed to create HBAO+ image");
+        auto view = context->device->createImageViewUnique(vk::ImageViewCreateInfo{
+            {}, vk::Image(vkImg), vk::ImageViewType::e2D, vk::Format::eR16Sfloat, {},
+            {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}});
+        auto img = std::make_shared<Image>(vk::Image(vkImg), std::move(view),
+                                           vk::Format::eR16Sfloat, vk::Extent2D{W, H});
+        auto cmd = context->beginOneTimeCommandBuffer();
+        vk::ImageMemoryBarrier barrier{};
+        barrier.oldLayout = vk::ImageLayout::eUndefined;
+        barrier.newLayout = vk::ImageLayout::eGeneral;
+        barrier.image = vk::Image(vkImg);
+        barrier.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+        barrier.srcAccessMask = vk::AccessFlagBits::eNoneKHR;
+        barrier.dstAccessMask = vk::AccessFlagBits::eShaderWrite;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                             vk::PipelineStageFlagBits::eComputeShader,
+                             {}, nullptr, nullptr, barrier);
+        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+        return img;
+    };
+
+    hbaopRawImage = makeR16f(hbaopRawAlloc);
+    hbaopBlurTemp = makeR16f(hbaopBlurTempAlloc);
+}
+
+void Renderer::createHBAOpPipelines()
+{
+    // Single full-res pass: reads depthAccum directly, reconstructs normals internally,
+    // writes visibility to gtaoFinalImage (consumed by lit.comp at set 20).
+    hbaopAOPipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "hbaop_ao",
+                                          SPV_HBAOP_AO, SPV_HBAOP_AO_len));
+    { // set 0: aoDepthPrefilterImage (r32f read)
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, aoDepthPrefilterImage);
+        s->build();
+        hbaopAOPipeline->addDescriptorSet(0, s);
+    }
+    { // set 1: camera UBO
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
+                                     vk::ShaderStageFlagBits::eCompute, uniformBuffer);
+        s->build();
+        hbaopAOPipeline->addDescriptorSet(1, s);
+    }
+    { // set 2: hbaopRawImage (r16f write — blur follows)
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, hbaopRawImage);
+        s->build();
+        hbaopAOPipeline->addDescriptorSet(2, s);
+    }
+    hbaopAOPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(HBAOpAOPushConstants));
+    hbaopAOPipeline->build();
+
+    auto buildBlur = [&](const char *name, const uint8_t *spv, size_t spvLen,
+                         std::shared_ptr<Image> src, std::shared_ptr<Image> dst)
+        -> std::shared_ptr<ComputePipeline>
+    {
+        auto p = std::make_shared<ComputePipeline>(
+            context, std::make_shared<Shader>(context, name, spv, spvLen));
+        { auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+          s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                      vk::ShaderStageFlagBits::eCompute, src);
+          s->build(); p->addDescriptorSet(0, s); }
+        { auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+          s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                      vk::ShaderStageFlagBits::eCompute, aoDepthPrefilterImage);
+          s->build(); p->addDescriptorSet(1, s); }
+        { auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+          s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                      vk::ShaderStageFlagBits::eCompute, dst);
+          s->build(); p->addDescriptorSet(2, s); }
+        p->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(HBAOpBlurPushConstants));
+        p->build();
+        return p;
+    };
+    hbaopBlurXPipeline = buildBlur("hbaop_blur_x", SPV_HBAOP_BLUR_X, SPV_HBAOP_BLUR_X_len,
+                                   hbaopRawImage, hbaopBlurTemp);
+    hbaopBlurYPipeline = buildBlur("hbaop_blur_y", SPV_HBAOP_BLUR_Y, SPV_HBAOP_BLUR_Y_len,
+                                   hbaopBlurTemp, gtaoFinalImage);
+}
+
+void Renderer::createMXAOPipeline()
+{
+    // Single full-res pass: MXAO-style spiral sampling.
+    // Same 3-set layout as hbaopAOPipeline.
+    mxaoAOPipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "mxao_ao",
+                                          SPV_MXAO_AO, SPV_MXAO_AO_len));
+    { // set 0: aoDepthPrefilterImage (r32f read)
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, aoDepthPrefilterImage);
+        s->build();
+        mxaoAOPipeline->addDescriptorSet(0, s);
+    }
+    { // set 1: camera UBO
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
+                                     vk::ShaderStageFlagBits::eCompute, uniformBuffer);
+        s->build();
+        mxaoAOPipeline->addDescriptorSet(1, s);
+    }
+    { // set 2: gtaoFinalImage (r16f write)
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, gtaoFinalImage);
+        s->build();
+        mxaoAOPipeline->addDescriptorSet(2, s);
+    }
+    mxaoAOPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(MXAOPushConstants));
+    mxaoAOPipeline->build();
+}
+
+void Renderer::createAODepthPrefilterResources()
+{
+    auto [W, H] = swapchain->swapchainExtent;
+
+    if (aoDepthPrefilterAlloc != VK_NULL_HANDLE)
+    {
+        VkImage raw = static_cast<VkImage>(aoDepthPrefilterImage->image);
+        aoDepthPrefilterImage.reset();
+        vmaDestroyImage(context->allocator, raw, aoDepthPrefilterAlloc);
+        aoDepthPrefilterAlloc = VK_NULL_HANDLE;
+    }
+
+    // r32f, W×H storage image
+    VkImageCreateInfo info{};
+    info.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    info.imageType     = VK_IMAGE_TYPE_2D;
+    info.format        = VK_FORMAT_R32_SFLOAT;
+    info.extent        = {W, H, 1};
+    info.mipLevels     = 1;
+    info.arrayLayers   = 1;
+    info.samples       = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling        = VK_IMAGE_TILING_OPTIMAL;
+    info.usage         = VK_IMAGE_USAGE_STORAGE_BIT;
+    info.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VmaAllocationCreateInfo allocInfo{};
+    allocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+    VkImage vkImg = VK_NULL_HANDLE;
+    if (vmaCreateImage(context->allocator, &info, &allocInfo, &vkImg, &aoDepthPrefilterAlloc, nullptr) != VK_SUCCESS)
+        throw std::runtime_error("Failed to create AO depth prefilter image");
+    auto view = context->device->createImageViewUnique(vk::ImageViewCreateInfo{
+        {}, vk::Image(vkImg), vk::ImageViewType::e2D, vk::Format::eR32Sfloat, {},
+        {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}});
+    aoDepthPrefilterImage = std::make_shared<Image>(vk::Image(vkImg), std::move(view),
+                                                    vk::Format::eR32Sfloat, vk::Extent2D{W, H});
+    auto cmd = context->beginOneTimeCommandBuffer();
+    vk::ImageMemoryBarrier barrier{};
+    barrier.oldLayout          = vk::ImageLayout::eUndefined;
+    barrier.newLayout          = vk::ImageLayout::eGeneral;
+    barrier.image              = vk::Image(vkImg);
+    barrier.subresourceRange   = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    barrier.srcAccessMask      = vk::AccessFlagBits::eNoneKHR;
+    barrier.dstAccessMask      = vk::AccessFlagBits::eShaderWrite;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                         vk::PipelineStageFlagBits::eComputeShader,
+                         {}, nullptr, nullptr, barrier);
+    context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+
+    // Pipeline: reads depthAccum (set 0), writes aoDepthPrefilterImage (set 1)
+    aoDepthPrefilterPipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "ao_depth_prefilter",
+                                          SPV_AO_DEPTH_PREFILTER, SPV_AO_DEPTH_PREFILTER_len));
+    { auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+      s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                   vk::ShaderStageFlagBits::eCompute, depthAccumImage);
+      s->build(); aoDepthPrefilterPipeline->addDescriptorSet(0, s); }
+    { auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+      s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                   vk::ShaderStageFlagBits::eCompute, aoDepthPrefilterImage);
+      s->build(); aoDepthPrefilterPipeline->addDescriptorSet(1, s); }
+    aoDepthPrefilterPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0,
+                                               sizeof(AODepthPrefilterPushConstants));
+    aoDepthPrefilterPipeline->build();
+}
+
+void Renderer::createSSAOStandalonePipeline()
+{
+    ssaoStandalonePipeline = std::make_shared<ComputePipeline>(
+        context, std::make_shared<Shader>(context, "ssao_main",
+                                          SPV_SSAO_MAIN, SPV_SSAO_MAIN_len));
+    { // set 0: aoDepthPrefilterImage (r32f read)
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, aoDepthPrefilterImage);
+        s->build();
+        ssaoStandalonePipeline->addDescriptorSet(0, s);
+    }
+    { // set 1: normalAccum (rgba32f read)
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, normalAccumImage);
+        s->build();
+        ssaoStandalonePipeline->addDescriptorSet(1, s);
+    }
+    { // set 2: camera UBO
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
+                                     vk::ShaderStageFlagBits::eCompute, uniformBuffer);
+        s->build();
+        ssaoStandalonePipeline->addDescriptorSet(2, s);
+    }
+    { // set 3: hbaopRawImage (r16f write — blur chain follows)
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
+                                    vk::ShaderStageFlagBits::eCompute, hbaopRawImage);
+        s->build();
+        ssaoStandalonePipeline->addDescriptorSet(3, s);
+    }
+    ssaoStandalonePipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(SSAOStandalonePushConstants));
+    ssaoStandalonePipeline->build();
+}
+
 bool Renderer::loadGaussianSSAOCache()
 {
     if (!scene || !gaussianAOBuffer)
@@ -4265,10 +4983,11 @@ void Renderer::runVoxelize()
     glm::vec3 bMin = scene->getBoundsMin();
     glm::vec3 bMax = scene->getBoundsMax();
     float pad = 0.05f * glm::length(bMax - bMin);
-    bMin -= pad;  bMax += pad;
+    bMin -= pad;
+    bMax += pad;
 
     uint32_t numGaussians = (uint32_t)scene->getNumVertices();
-    uint32_t totalVoxels  = voxelN * voxelN * voxelN;
+    uint32_t totalVoxels = voxelN * voxelN * voxelN;
 
     // Clear the uint accumulation buffer.
     {
@@ -4279,10 +4998,10 @@ void Renderer::runVoxelize()
 
     // Upload voxelization parameters.
     VoxelizeParamsUBO params{};
-    params.aabbMin      = glm::vec4(bMin, 0.0f);
-    params.aabbMax      = glm::vec4(bMax, 0.0f);
+    params.aabbMin = glm::vec4(bMin, 0.0f);
+    params.aabbMax = glm::vec4(bMax, 0.0f);
     params.numGaussians = numGaussians;
-    params.gridN        = voxelN;
+    params.gridN = voxelN;
     voxelizeParamsBuffer->upload(&params, sizeof(VoxelizeParamsUBO), 0);
 
     // Dispatch: one thread per Gaussian.
@@ -4297,7 +5016,7 @@ void Renderer::runVoxelize()
     {
         auto rbuf = Buffer::readback(context, totalVoxels * sizeof(uint32_t));
         voxelGridUintBuffer->downloadTo(rbuf, 0, 0);
-        const uint32_t* uptr = static_cast<const uint32_t*>(rbuf->allocation_info.pMappedData);
+        const uint32_t *uptr = static_cast<const uint32_t *>(rbuf->allocation_info.pMappedData);
 
         std::vector<float> fdata(totalVoxels);
         for (size_t i = 0; i < totalVoxels; i++)
@@ -4308,7 +5027,7 @@ void Renderer::runVoxelize()
 
     sceneVoxelized = true;
     lastVoxelizedN = voxelN;
-    guiManager.aoVoxelized  = true;
+    guiManager.aoVoxelized = true;
     guiManager.aoVoxelizedN = (int)voxelN;
 
     spdlog::info("Voxelized: {}^3 = {} voxels from {} Gaussians", voxelN, totalVoxels, numGaussians);
@@ -4319,16 +5038,16 @@ void Renderer::createProbeAtlas()
     constexpr uint32_t A = (uint32_t)PROBE_ATLAS_SZ;
 
     VkImageCreateInfo imgInfo{};
-    imgInfo.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    imgInfo.imageType     = VK_IMAGE_TYPE_2D;
-    imgInfo.format        = VK_FORMAT_R8G8B8A8_UNORM;
-    imgInfo.extent        = {A, A, 1};
-    imgInfo.mipLevels     = 1;
-    imgInfo.arrayLayers   = 1;
-    imgInfo.samples       = VK_SAMPLE_COUNT_1_BIT;
-    imgInfo.tiling        = VK_IMAGE_TILING_OPTIMAL;
-    imgInfo.usage         = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    imgInfo.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    imgInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imgInfo.imageType = VK_IMAGE_TYPE_2D;
+    imgInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
+    imgInfo.extent = {A, A, 1};
+    imgInfo.mipLevels = 1;
+    imgInfo.arrayLayers = 1;
+    imgInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imgInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imgInfo.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    imgInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     imgInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
     VmaAllocationCreateInfo allocInfo{};
@@ -4340,8 +5059,7 @@ void Renderer::createProbeAtlas()
         throw std::runtime_error("Failed to create probe atlas image");
 
     auto imgView = context->device->createImageViewUnique(vk::ImageViewCreateInfo{
-        {}, vk::Image(vkImg), vk::ImageViewType::e2D, vk::Format::eR8G8B8A8Unorm,
-        {}, {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}});
+        {}, vk::Image(vkImg), vk::ImageViewType::e2D, vk::Format::eR8G8B8A8Unorm, {}, {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}});
 
     probeAtlasImage = std::make_shared<Image>(
         vk::Image(vkImg), std::move(imgView),
@@ -4353,20 +5071,20 @@ void Renderer::createProbeAtlas()
     vk::ImageMemoryBarrier b{};
     b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    b.image               = probeAtlasImage->image;
-    b.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-    b.oldLayout           = vk::ImageLayout::eUndefined;
-    b.newLayout           = vk::ImageLayout::eShaderReadOnlyOptimal;
-    b.srcAccessMask       = {};
-    b.dstAccessMask       = vk::AccessFlagBits::eShaderRead;
+    b.image = probeAtlasImage->image;
+    b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    b.oldLayout = vk::ImageLayout::eUndefined;
+    b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+    b.srcAccessMask = {};
+    b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
     cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
                          vk::PipelineStageFlagBits::eFragmentShader, {}, nullptr, nullptr, b);
     context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::GRAPHICS);
 
     vk::SamplerCreateInfo sampInfo{};
-    sampInfo.magFilter    = vk::Filter::eLinear;
-    sampInfo.minFilter    = vk::Filter::eLinear;
-    sampInfo.mipmapMode   = vk::SamplerMipmapMode::eLinear;
+    sampInfo.magFilter = vk::Filter::eLinear;
+    sampInfo.minFilter = vk::Filter::eLinear;
+    sampInfo.mipmapMode = vk::SamplerMipmapMode::eLinear;
     sampInfo.addressModeU = vk::SamplerAddressMode::eClampToEdge;
     sampInfo.addressModeV = vk::SamplerAddressMode::eClampToEdge;
     sampInfo.addressModeW = vk::SamplerAddressMode::eClampToEdge;
@@ -4380,22 +5098,22 @@ void Renderer::createProbeAtlas()
     guiManager.probeAtlasTexId = probeAtlasTexId;
 }
 
-void Renderer::updateProbeAtlas(const float* coeffs, uint32_t numProbes)
+void Renderer::updateProbeAtlas(const float *coeffs, uint32_t numProbes)
 {
     // SH constants matching common.glsl
-    constexpr float C0  = 0.28209479177387814f;
-    constexpr float C1  = 0.4886025119029199f;
-    constexpr float C2a =  1.0925484305920792f;
+    constexpr float C0 = 0.28209479177387814f;
+    constexpr float C1 = 0.4886025119029199f;
+    constexpr float C2a = 1.0925484305920792f;
     constexpr float C2b = -1.0925484305920792f;
-    constexpr float C2c =  0.31539156525252005f;
+    constexpr float C2c = 0.31539156525252005f;
     constexpr float C2d = -1.0925484305920792f;
-    constexpr float C2e =  0.5462742152960396f;
+    constexpr float C2e = 0.5462742152960396f;
     constexpr float C3a = -0.5900435899266435f;
-    constexpr float C3b =  2.890611442640554f;
+    constexpr float C3b = 2.890611442640554f;
     constexpr float C3c = -0.4570457994644658f;
-    constexpr float C3d =  0.3731763325901154f;
+    constexpr float C3d = 0.3731763325901154f;
     constexpr float C3e = -0.4570457994644658f;
-    constexpr float C3f =  1.445305721320277f;
+    constexpr float C3f = 1.445305721320277f;
     constexpr float C3g = -0.5900435899266435f;
 
     constexpr int T = PROBE_TILE_SZ;
@@ -4404,46 +5122,35 @@ void Renderer::updateProbeAtlas(const float* coeffs, uint32_t numProbes)
 
     std::vector<uint8_t> pixels((size_t)A * A * 4, 0);
 
-    for (uint32_t p = 0; p < numProbes; p++) {
-        const float* c = &coeffs[p * 16u];
+    for (uint32_t p = 0; p < numProbes; p++)
+    {
+        const float *c = &coeffs[p * 16u];
         int tileCol = (int)(p % (uint32_t)W);
         int tileRow = (int)(p / (uint32_t)W);
 
-        for (int ty = 0; ty < T; ty++) {
-            for (int tx = 0; tx < T; tx++) {
-                float u  = 2.0f * tx / (T - 1.0f) - 1.0f;
-                float v  = 2.0f * ty / (T - 1.0f) - 1.0f;
+        for (int ty = 0; ty < T; ty++)
+        {
+            for (int tx = 0; tx < T; tx++)
+            {
+                float u = 2.0f * tx / (T - 1.0f) - 1.0f;
+                float v = 2.0f * ty / (T - 1.0f) - 1.0f;
                 float r2 = u * u + v * v;
-                if (r2 > 1.0f) continue;
+                if (r2 > 1.0f)
+                    continue;
 
-                float z  = std::sqrt(1.0f - r2);
-                float x2 = u*u, y2 = v*v, z2 = z*z;
+                float z = std::sqrt(1.0f - r2);
+                float x2 = u * u, y2 = v * v, z2 = z * z;
 
                 // Evaluate SH16 at sphere-surface direction (u, v, z).
                 // dir.x=u, dir.y=v, dir.z=z (screen-space sphere normal).
-                float ao = c[ 0]*C0
-                         + c[ 1]*C1*v
-                         + c[ 2]*C1*z
-                         + c[ 3]*C1*u
-                         + c[ 4]*C2a*u*v
-                         + c[ 5]*C2b*v*z
-                         + c[ 6]*C2c*(2.0f*z2 - x2 - y2)
-                         + c[ 7]*C2d*u*z
-                         + c[ 8]*C2e*(x2 - y2)
-                         + c[ 9]*C3a*v*(3.0f*x2 - y2)
-                         + c[10]*C3b*u*v*z
-                         + c[11]*C3c*v*(4.0f*z2 - x2 - y2)
-                         + c[12]*C3d*z*(2.0f*z2 - 3.0f*x2 - 3.0f*y2)
-                         + c[13]*C3e*u*(4.0f*z2 - x2 - y2)
-                         + c[14]*C3f*(x2 - y2)*z
-                         + c[15]*C3g*u*(x2 - 3.0f*y2);
+                float ao = c[0] * C0 + c[1] * C1 * v + c[2] * C1 * z + c[3] * C1 * u + c[4] * C2a * u * v + c[5] * C2b * v * z + c[6] * C2c * (2.0f * z2 - x2 - y2) + c[7] * C2d * u * z + c[8] * C2e * (x2 - y2) + c[9] * C3a * v * (3.0f * x2 - y2) + c[10] * C3b * u * v * z + c[11] * C3c * v * (4.0f * z2 - x2 - y2) + c[12] * C3d * z * (2.0f * z2 - 3.0f * x2 - 3.0f * y2) + c[13] * C3e * u * (4.0f * z2 - x2 - y2) + c[14] * C3f * (x2 - y2) * z + c[15] * C3g * u * (x2 - 3.0f * y2);
 
                 // ao ∈ [0,1]: 0=open sky (bright), 1=fully occluded (dark).
                 // Sphere shading: ambient keeps silhouette visible, diffuse gives 3D roundness.
                 // The SH value drives OVERALL brightness; shading is purely a shape cue.
                 float brightness = std::clamp(1.0f - ao, 0.0f, 1.0f);
                 float shading = 0.30f + 0.70f * z; // 30% ambient + 70% viewer-facing diffuse
-                float bri   = brightness * shading;
+                float bri = brightness * shading;
 
                 // Small specular pop at sphere centre for 3D depth cue.
                 float spec = std::pow(z, 12.0f) * 0.25f;
@@ -4454,7 +5161,7 @@ void Renderer::updateProbeAtlas(const float* coeffs, uint32_t numProbes)
 
                 int px = tileCol * T + tx;
                 int py = tileRow * T + ty;
-                uint8_t* pix = &pixels[((size_t)py * A + px) * 4];
+                uint8_t *pix = &pixels[((size_t)py * A + px) * 4];
                 pix[0] = pix[1] = pix[2] = uint8_t(bri * 255.0f + 0.5f);
                 pix[3] = uint8_t(alpha * 255.0f + 0.5f);
             }
@@ -4468,23 +5175,23 @@ void Renderer::updateProbeAtlas(const float* coeffs, uint32_t numProbes)
     vk::ImageMemoryBarrier b{};
     b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    b.image               = probeAtlasImage->image;
-    b.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-    b.oldLayout           = vk::ImageLayout::eShaderReadOnlyOptimal;
-    b.newLayout           = vk::ImageLayout::eTransferDstOptimal;
-    b.srcAccessMask       = vk::AccessFlagBits::eShaderRead;
-    b.dstAccessMask       = vk::AccessFlagBits::eTransferWrite;
+    b.image = probeAtlasImage->image;
+    b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    b.oldLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+    b.newLayout = vk::ImageLayout::eTransferDstOptimal;
+    b.srcAccessMask = vk::AccessFlagBits::eShaderRead;
+    b.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
     cmd->pipelineBarrier(vk::PipelineStageFlagBits::eFragmentShader,
                          vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, b);
 
     vk::BufferImageCopy region{};
     region.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
-    region.imageExtent      = vk::Extent3D{(uint32_t)A, (uint32_t)A, 1u};
+    region.imageExtent = vk::Extent3D{(uint32_t)A, (uint32_t)A, 1u};
     cmd->copyBufferToImage(staging->buffer, probeAtlasImage->image,
                            vk::ImageLayout::eTransferDstOptimal, region);
 
-    b.oldLayout     = vk::ImageLayout::eTransferDstOptimal;
-    b.newLayout     = vk::ImageLayout::eShaderReadOnlyOptimal;
+    b.oldLayout = vk::ImageLayout::eTransferDstOptimal;
+    b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
     b.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
     b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
     cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
@@ -4492,47 +5199,57 @@ void Renderer::updateProbeAtlas(const float* coeffs, uint32_t numProbes)
     context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::GRAPHICS);
 }
 
-void Renderer::dilateAOProbes(std::vector<float>& coeffs, const std::vector<float>& validity, uint32_t gRes)
+void Renderer::dilateAOProbes(std::vector<float> &coeffs, const std::vector<float> &validity, uint32_t gRes)
 {
     // validity[p] == 1.0 → probe is in open space; 0.0 → probe is inside solid geometry.
     // Written by the bake shader using an isotropic density sum (no t>0 condition),
     // so it reliably catches probes exactly at a Gaussian centre.
-    const int N         = static_cast<int>(gRes);
+    const int N = static_cast<int>(gRes);
     const int numProbes = N * N * N;
 
     std::vector<bool> valid(numProbes);
     int invalidCount = 0;
-    for (int p = 0; p < numProbes; p++) {
+    for (int p = 0; p < numProbes; p++)
+    {
         valid[p] = (validity[p] > 0.5f);
-        if (!valid[p]) invalidCount++;
+        if (!valid[p])
+            invalidCount++;
     }
-    if (invalidCount == 0) return;
+    if (invalidCount == 0)
+        return;
 
     spdlog::info("AO dilation: {}/{} probes inside geometry — dilating from neighbors",
                  invalidCount, numProbes);
 
     // Iterative 6-connected dilation. Each pass expands the valid frontier by one cell.
     // At most N iterations needed to reach a probe N steps from the nearest valid probe.
-    static const int D[6][3] = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
-    for (int iter = 0; iter < N; iter++) {
+    static const int D[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    for (int iter = 0; iter < N; iter++)
+    {
         bool anyFixed = false;
         for (int iz = 0; iz < N; iz++)
-        for (int iy = 0; iy < N; iy++)
-        for (int ix = 0; ix < N; ix++) {
-            int p = iz * N * N + iy * N + ix;
-            if (valid[p]) continue;
-            for (const auto& d : D) {
-                int nx = ix + d[0], ny = iy + d[1], nz = iz + d[2];
-                if (nx < 0 || nx >= N || ny < 0 || ny >= N || nz < 0 || nz >= N) continue;
-                int np = nz * N * N + ny * N + nx;
-                if (!valid[np]) continue;
-                std::copy_n(&coeffs[np * 16], 16, &coeffs[p * 16]);
-                valid[p] = true;
-                anyFixed = true;
-                break;
-            }
-        }
-        if (!anyFixed) break;
+            for (int iy = 0; iy < N; iy++)
+                for (int ix = 0; ix < N; ix++)
+                {
+                    int p = iz * N * N + iy * N + ix;
+                    if (valid[p])
+                        continue;
+                    for (const auto &d : D)
+                    {
+                        int nx = ix + d[0], ny = iy + d[1], nz = iz + d[2];
+                        if (nx < 0 || nx >= N || ny < 0 || ny >= N || nz < 0 || nz >= N)
+                            continue;
+                        int np = nz * N * N + ny * N + nx;
+                        if (!valid[np])
+                            continue;
+                        std::copy_n(&coeffs[np * 16], 16, &coeffs[p * 16]);
+                        valid[p] = true;
+                        anyFixed = true;
+                        break;
+                    }
+                }
+        if (!anyFixed)
+            break;
     }
 }
 
@@ -4555,7 +5272,7 @@ void Renderer::runAOBake()
     // Clamp camera to AABB so asymmetric extents are always non-negative.
     camPos_model = glm::clamp(camPos_model, bMin, bMax);
 
-    float probeConc   = guiManager.aoProbeConcentration;
+    float probeConc = guiManager.aoProbeConcentration;
     uint32_t numGaussians = static_cast<uint32_t>(scene->getNumVertices());
     // Scale stride so total GPU work (probes × dirs × gaussians/stride) stays constant
     // regardless of gridRes. Baseline: gRes=8 (512 probes) with 50K Gaussians/thread.
@@ -4565,38 +5282,41 @@ void Renderer::runAOBake()
         (std::max)(1ULL, static_cast<uint64_t>(numGaussians) * numProbes / (50000ULL * 512ULL)));
 
     AOBakeParamsUBO bakeData{};
-    bakeData.aabbMin            = glm::vec4(bMin, 0.0f);
-    bakeData.aabbMax            = glm::vec4(bMax, 0.0f);
-    bakeData.cameraPos          = glm::vec4(camPos_model, 0.0f);
-    bakeData.numGaussians       = numGaussians;
-    bakeData.gridRes            = gRes;
-    bakeData.distThreshold      = guiManager.aoDistThreshold;
+    bakeData.aabbMin = glm::vec4(bMin, 0.0f);
+    bakeData.aabbMax = glm::vec4(bMax, 0.0f);
+    bakeData.cameraPos = glm::vec4(camPos_model, 0.0f);
+    bakeData.numGaussians = numGaussians;
+    bakeData.gridRes = gRes;
+    bakeData.distThreshold = guiManager.aoDistThreshold;
     bakeData.probeConcentration = probeConc;
-    bakeData.gaussianStride     = stride;
-    bakeData.sharpness          = guiManager.aoSharpness;
-    bakeData.densityThreshold   = 0.5f;  // isotropic opacity sum; >0.5 → inside solid geometry
-    bakeData._pad               = 0.0f;
-    if (sceneVoxelized) {
+    bakeData.gaussianStride = stride;
+    bakeData.sharpness = guiManager.aoSharpness;
+    bakeData.densityThreshold = 0.5f; // isotropic opacity sum; >0.5 → inside solid geometry
+    bakeData._pad = 0.0f;
+    if (sceneVoxelized)
+    {
         // Fast voxel ray-march bake (camera-independent, ~100x faster than Gaussian iteration).
         BakeFromVoxelsParamsUBO vd{};
-        vd.aabbMin           = glm::vec4(bMin, 0.0f);
-        vd.aabbMax           = glm::vec4(bMax, 0.0f);
-        vd.cameraPos         = glm::vec4(camPos_model, 0.0f);
-        vd.gridRes           = gRes;
-        vd.voxelN            = lastVoxelizedN;
-        vd.distThreshold     = guiManager.aoDistThreshold;
+        vd.aabbMin = glm::vec4(bMin, 0.0f);
+        vd.aabbMax = glm::vec4(bMax, 0.0f);
+        vd.cameraPos = glm::vec4(camPos_model, 0.0f);
+        vd.gridRes = gRes;
+        vd.voxelN = lastVoxelizedN;
+        vd.distThreshold = guiManager.aoDistThreshold;
         vd.probeConcentration = probeConc;
-        vd.numSteps          = (uint32_t)std::max(guiManager.aoVoxelSteps, 4);
-        vd.sharpness         = guiManager.aoSharpness;
-        vd.densityThreshold  = 0.5f;
-        vd._pad              = 0.0f;
+        vd.numSteps = (uint32_t)std::max(guiManager.aoVoxelSteps, 4);
+        vd.sharpness = guiManager.aoSharpness;
+        vd.densityThreshold = 0.5f;
+        vd._pad = 0.0f;
         bakeFromVoxelsParamsBuffer->upload(&vd, sizeof(BakeFromVoxelsParamsUBO), 0);
 
         auto cmd = context->beginOneTimeCommandBuffer();
         bakeFromVoxelsPipeline->bind(cmd, 0, 0);
         cmd->dispatch(numProbes, 1, 1);
         context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
-    } else {
+    }
+    else
+    {
         // Fallback: Gaussian iteration bake.
         aoBakeParamsBuffer->upload(&bakeData, sizeof(AOBakeParamsUBO), 0);
         auto cmd = context->beginOneTimeCommandBuffer();
@@ -4606,28 +5326,28 @@ void Renderer::runAOBake()
     }
 
     lastBakedGridRes = gRes;
-    aoBaked          = true;
+    aoBaked = true;
     guiManager.aoBaked = true;
 
     // Cache baked params for visualization and runtime lookup.
-    guiManager.aoBakedCameraPos[0]   = camPos_model.x;
-    guiManager.aoBakedCameraPos[1]   = camPos_model.y;
-    guiManager.aoBakedCameraPos[2]   = camPos_model.z;
-    guiManager.aoBakedAabbMin[0]     = bMin.x;
-    guiManager.aoBakedAabbMin[1]     = bMin.y;
-    guiManager.aoBakedAabbMin[2]     = bMin.z;
-    guiManager.aoBakedAabbMax[0]     = bMax.x;
-    guiManager.aoBakedAabbMax[1]     = bMax.y;
-    guiManager.aoBakedAabbMax[2]     = bMax.z;
-    guiManager.aoBakedConcentration  = probeConc;
-    guiManager.aoBakedGridResActual  = static_cast<int>(gRes);
+    guiManager.aoBakedCameraPos[0] = camPos_model.x;
+    guiManager.aoBakedCameraPos[1] = camPos_model.y;
+    guiManager.aoBakedCameraPos[2] = camPos_model.z;
+    guiManager.aoBakedAabbMin[0] = bMin.x;
+    guiManager.aoBakedAabbMin[1] = bMin.y;
+    guiManager.aoBakedAabbMin[2] = bMin.z;
+    guiManager.aoBakedAabbMax[0] = bMax.x;
+    guiManager.aoBakedAabbMax[1] = bMax.y;
+    guiManager.aoBakedAabbMax[2] = bMax.z;
+    guiManager.aoBakedConcentration = probeConc;
+    guiManager.aoBakedGridResActual = static_cast<int>(gRes);
 
     // Read back validity flags (from isotropic density check in bake shader).
     std::vector<float> validity(numProbes);
     {
         auto vbuf = Buffer::readback(context, numProbes * sizeof(float));
         aoProbeValidityBuffer->downloadTo(vbuf, 0, 0);
-        const float* vptr = static_cast<const float*>(vbuf->allocation_info.pMappedData);
+        const float *vptr = static_cast<const float *>(vbuf->allocation_info.pMappedData);
         std::copy(vptr, vptr + numProbes, validity.begin());
     }
 
@@ -4636,7 +5356,7 @@ void Renderer::runAOBake()
         const size_t totalBytes = (size_t)numProbes * 16u * sizeof(float);
         auto rbuf = Buffer::readback(context, (unsigned long)totalBytes);
         aoVolumeBuffer->downloadTo(rbuf, 0, 0);
-        const float* raw = static_cast<const float*>(rbuf->allocation_info.pMappedData);
+        const float *raw = static_cast<const float *>(rbuf->allocation_info.pMappedData);
 
         std::vector<float> coeffs(raw, raw + numProbes * 16u);
         dilateAOProbes(coeffs, validity, gRes);
@@ -4807,19 +5527,12 @@ void Renderer::runGaussianSSAOBake()
 
         const float overviewTan = std::tan(glm::radians(overviewFov) * 0.5f);
         const float overviewDistance = sceneRadius / std::max(overviewTan, 1e-3f) + sceneRadius * 1.35f;
-        const std::array<glm::vec3, 14> cardinalDirs = {{
-            { 1.0f,  0.0f,  0.0f}, {-1.0f,  0.0f,  0.0f},
-            { 0.0f,  0.0f,  1.0f}, { 0.0f,  0.0f, -1.0f},
-            { 0.0f,  1.0f,  0.0f}, { 0.0f, -1.0f,  0.0f},
-            { 1.0f,  1.0f,  1.0f}, {-1.0f,  1.0f,  1.0f},
-            { 1.0f,  1.0f, -1.0f}, {-1.0f,  1.0f, -1.0f},
-            { 1.0f, -1.0f,  1.0f}, {-1.0f, -1.0f,  1.0f},
-            { 1.0f, -1.0f, -1.0f}, {-1.0f, -1.0f, -1.0f}
-        }};
+        const std::array<glm::vec3, 14> cardinalDirs = {{{1.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {-1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, -1.0f}, {-1.0f, 1.0f, -1.0f}, {1.0f, -1.0f, 1.0f}, {-1.0f, -1.0f, 1.0f}, {1.0f, -1.0f, -1.0f}, {-1.0f, -1.0f, -1.0f}}};
 
         for (glm::vec3 dir : cardinalDirs)
         {
-            if (cameras.size() >= viewCount) break;
+            if (cameras.size() >= viewCount)
+                break;
             dir = glm::normalize(dir);
             cameras.push_back(makeOrbitLabelCamera(sceneFocus + dir * overviewDistance,
                                                    sceneFocus, overviewFov,
@@ -5137,37 +5850,46 @@ void Renderer::runGaussianSSAOBake()
 
 void Renderer::updateAOUniforms()
 {
-    if (!sceneLoaded) return;
+    if (!sceneLoaded)
+        return;
 
     // Invalidate stale bake if grid resolution changed.
     if (aoBaked && lastBakedGridRes != static_cast<uint32_t>(guiManager.aoGridRes))
     {
-        aoBaked            = false;
+        aoBaked = false;
         guiManager.aoBaked = false;
     }
 
     // Always use baked params — not the current UI values — so runtime lookup matches bake.
     AOUniformBuffer aoData{};
-    aoData.aoAabbMin      = glm::vec4(guiManager.aoBakedAabbMin[0],
-                                      guiManager.aoBakedAabbMin[1],
-                                      guiManager.aoBakedAabbMin[2], 0.0f);
-    aoData.aoAabbMax      = glm::vec4(guiManager.aoBakedAabbMax[0],
-                                      guiManager.aoBakedAabbMax[1],
-                                      guiManager.aoBakedAabbMax[2], 0.0f);
-    aoData.aoCameraPos    = glm::vec4(guiManager.aoBakedCameraPos[0],
-                                      guiManager.aoBakedCameraPos[1],
-                                      guiManager.aoBakedCameraPos[2], 0.0f);
-    aoData.gridRes        = lastBakedGridRes;
-    aoData.aoStrength     = guiManager.aoStrength;
-    aoData.aoEnabled      = (guiManager.aoEnabled && aoBaked) ? 1u : 0u;
+    aoData.aoAabbMin = glm::vec4(guiManager.aoBakedAabbMin[0],
+                                 guiManager.aoBakedAabbMin[1],
+                                 guiManager.aoBakedAabbMin[2], 0.0f);
+    aoData.aoAabbMax = glm::vec4(guiManager.aoBakedAabbMax[0],
+                                 guiManager.aoBakedAabbMax[1],
+                                 guiManager.aoBakedAabbMax[2], 0.0f);
+    aoData.aoCameraPos = glm::vec4(guiManager.aoBakedCameraPos[0],
+                                   guiManager.aoBakedCameraPos[1],
+                                   guiManager.aoBakedCameraPos[2], 0.0f);
+    aoData.gridRes = lastBakedGridRes;
+    aoData.aoStrength = guiManager.aoStrength;
+    aoData.aoEnabled = (guiManager.aoEnabled && aoBaked) ? 1u : 0u;
     aoData.aoConcentration = guiManager.aoBakedConcentration;
-    aoData.ssaoEnabled    = guiManager.ssaoEnabled ? 1u : 0u;
-    aoData.ssaoSamples    = static_cast<uint32_t>(std::clamp(guiManager.ssaoSamples, 4, 128));
-    aoData.ssaoRadius     = guiManager.ssaoRadius;
-    aoData.ssaoBias       = guiManager.ssaoBias;
-    aoData.ssaoStrength   = guiManager.ssaoStrength;
+    // Sync ssaoEnabled from screenSpaceAOMode
+    guiManager.ssaoEnabled = (guiManager.screenSpaceAOMode == 1);
+    aoData.ssaoEnabled = (guiManager.screenSpaceAOMode == 1) ? 1u : 0u;
+    aoData.ssaoSamples = static_cast<uint32_t>(std::clamp(guiManager.ssaoSamples, 4, 128));
+    aoData.ssaoRadius = guiManager.ssaoRadius;
+    aoData.ssaoBias = guiManager.ssaoBias;
+    aoData.ssaoStrength = guiManager.ssaoStrength;
     aoData.gaussianAOEnabled = (guiManager.gaussianAOEnabled && gaussianSSAOBaked) ? 1u : 0u;
     aoData.gaussianAOStrength = guiManager.gaussianAOStrength;
+    aoData.gtaoEnabled = (guiManager.screenSpaceAOMode >= 2) ? 1u : 0u;
+    aoData.gtaoStrength = (guiManager.screenSpaceAOMode == 4) ? guiManager.hbaopStrength
+                        : (guiManager.screenSpaceAOMode == 5) ? guiManager.mxaoStrength
+                        : (guiManager.screenSpaceAOMode == 6) ? guiManager.ssaopStrength
+                        : guiManager.gtaoStrength;
+    aoData.gtaoAlbedo = guiManager.gtaoAlbedo;
     aoRuntimeParamsBuffer->upload(&aoData, sizeof(AOUniformBuffer), 0);
 }
 
@@ -5214,21 +5936,21 @@ void Renderer::updateLitUniforms()
             guiManager.lightPositionWorld[1],
             guiManager.lightPositionWorld[2]);
         shadowFovDeg = glm::clamp(guiManager.spotOuterAngle * 2.0f, 1.0f, 170.0f);
-        shadowFar    = std::max(10.0f, guiManager.lightRange + 4.0f);
+        shadowFar = std::max(10.0f, guiManager.lightRange + 4.0f);
     }
     else
     {
         // Directional: orthographic shadow anchored behind scene center
         lightPosWorld = targetWorld - lightDirWorld * 20.0f;
-        shadowFovDeg = 0.0f;  // unused; orthographic path selected below
+        shadowFovDeg = 0.0f; // unused; orthographic path selected below
         shadowFar = 70.0f;
     }
 
     glm::vec3 up = glm::vec3(0.0f, 1.0f, 0.0f);
     // Spot aims along its cone axis; point/directional aim at scene center
     glm::vec3 lookTarget = (guiManager.lightType == 2)
-        ? lightPosWorld + lightDirWorld
-        : targetWorld;
+                               ? lightPosWorld + lightDirWorld
+                               : targetWorld;
     glm::vec3 toTarget = glm::normalize(lookTarget - lightPosWorld);
     if (std::abs(glm::dot(toTarget, up)) > 0.99f)
         up = glm::vec3(0.0f, 0.0f, 1.0f);
@@ -5241,13 +5963,13 @@ void Renderer::updateLitUniforms()
     {
         // Directional light: orthographic projection covering the scene focus volume
         constexpr float r = shadowFocusRadius;
-        lightProj    = glm::ortho(-r, r, -r, r, shadowNear, shadowFar);
-        shadowTanFov = r;  // ortho half-width; focal = width/(2r) gives correct px/world-unit
+        lightProj = glm::ortho(-r, r, -r, r, shadowNear, shadowFar);
+        shadowTanFov = r; // ortho half-width; focal = width/(2r) gives correct px/world-unit
     }
     else
     {
         shadowTanFov = std::tan(glm::radians(shadowFovDeg) * 0.5f);
-        lightProj    = glm::perspective(glm::radians(shadowFovDeg), 1.0f, shadowNear, shadowFar);
+        lightProj = glm::perspective(glm::radians(shadowFovDeg), 1.0f, shadowNear, shadowFar);
     }
 
     // Vulkan Y/Z flip (same convention as main camera)
@@ -5265,8 +5987,8 @@ void Renderer::updateLitUniforms()
     shadowData.camera_position = modelInv * glm::vec4(lightPosWorld, 1.0f);
     shadowData.view_mat = lightViewWorld;
     shadowData.proj_mat = lightProj * lightViewWorld;
-    shadowData.tan_fovx       = shadowTanFov;
-    shadowData.tan_fovy       = shadowTanFov;
+    shadowData.tan_fovx = shadowTanFov;
+    shadowData.tan_fovy = shadowTanFov;
     shadowData.isOrthographic = (guiManager.lightType == 1) ? 1u : 0u;
     shadowUniformBuffer->upload(&shadowData, sizeof(UniformBuffer), 0);
 
@@ -5293,15 +6015,15 @@ void Renderer::updateLitUniforms()
     {
         float outerRad = glm::radians(guiManager.spotOuterAngle);
         float innerRad = glm::radians(guiManager.spotInnerAngle);
-        litData.lightDirection    = glm::vec4(lightDirModel, std::cos(outerRad));
-        litData.specularStrength  = guiManager.lightSpecularStrength;
-        litData.lightType         = static_cast<uint32_t>(guiManager.lightType);
-        litData.shadowBias        = guiManager.shadowBias;
+        litData.lightDirection = glm::vec4(lightDirModel, std::cos(outerRad));
+        litData.specularStrength = guiManager.lightSpecularStrength;
+        litData.lightType = static_cast<uint32_t>(guiManager.lightType);
+        litData.shadowBias = guiManager.shadowBias;
         litData.spotInnerAngleCos = std::cos(innerRad);
-        litData.envMapEnabled     = (guiManager.envMapEnabled && !envMapLoadedPath.empty()) ? 1u : 0u;
-        litData.skyboxEnabled     = (!envMapLoadedPath.empty() && guiManager.envMapSkyboxEnabled) ? 1u : 0u;
-        litData.envMapIntensity   = guiManager.envMapIntensity;
-        litData.shadowDebugMode   = static_cast<uint32_t>(guiManager.shadowDebugMode);
+        litData.envMapEnabled = (guiManager.envMapEnabled && !envMapLoadedPath.empty()) ? 1u : 0u;
+        litData.skyboxEnabled = (!envMapLoadedPath.empty() && guiManager.envMapSkyboxEnabled) ? 1u : 0u;
+        litData.envMapIntensity = guiManager.envMapIntensity;
+        litData.shadowDebugMode = static_cast<uint32_t>(guiManager.shadowDebugMode);
     }
     litUniformBuffer->upload(&litData, sizeof(LitUniformBuffer), 0);
 
@@ -5423,16 +6145,22 @@ void Renderer::draw()
     }
     if (!guiManager.pendingEnvMapPath.empty())
     {
-        try {
+        try
+        {
             loadEnvironmentMap(guiManager.pendingEnvMapPath);
             guiManager.pendingEnvMapPath.clear();
-            if (sceneLoaded) {
+            if (sceneLoaded)
+            {
                 createLitPipeline();
             }
-        } catch (const std::exception& e) {
+        }
+        catch (const std::exception &e)
+        {
             spdlog::error("loadEnvironmentMap EXCEPTION: {}", e.what());
             guiManager.pendingEnvMapPath.clear();
-        } catch (...) {
+        }
+        catch (...)
+        {
             spdlog::error("loadEnvironmentMap UNKNOWN EXCEPTION");
             guiManager.pendingEnvMapPath.clear();
         }
@@ -5476,19 +6204,19 @@ startOfRenderLoop:
 
             // Build cache key from light + scene state
             ShadowCacheKey key{};
-            key.sceneGeneration      = sceneShadowGeneration;
-            key.numGaussians         = scene ? scene->getNumVertices() : 0u;
-            std::memcpy(key.lightPos,    guiManager.lightPositionWorld, sizeof(key.lightPos));
-            std::memcpy(key.lightDir,    guiManager.lightDirection,     sizeof(key.lightDir));
-            key.lightType            = guiManager.lightType;
-            std::memcpy(key.sceneMatrix, guiManager.sceneMatrix,        sizeof(key.sceneMatrix));
-            key.shadowDepthMode      = guiManager.shadowDepthMode;
-            key.shadowIsoThreshold   = guiManager.shadowIsoThreshold;
-            key.lightRange           = guiManager.lightRange;
-            key.spotOuterAngle       = guiManager.spotOuterAngle;
+            key.sceneGeneration = sceneShadowGeneration;
+            key.numGaussians = scene ? scene->getNumVertices() : 0u;
+            std::memcpy(key.lightPos, guiManager.lightPositionWorld, sizeof(key.lightPos));
+            std::memcpy(key.lightDir, guiManager.lightDirection, sizeof(key.lightDir));
+            key.lightType = guiManager.lightType;
+            std::memcpy(key.sceneMatrix, guiManager.sceneMatrix, sizeof(key.sceneMatrix));
+            key.shadowDepthMode = guiManager.shadowDepthMode;
+            key.shadowIsoThreshold = guiManager.shadowIsoThreshold;
+            key.lightRange = guiManager.lightRange;
+            key.spotOuterAngle = guiManager.spotOuterAngle;
 
             bool lightChanged = !shadowCacheValid || !(key == lastShadowKey);
-            int  mode = guiManager.shadowUpdateMode;
+            int mode = guiManager.shadowUpdateMode;
 
             shadowRenderThisFrame_ =
                 guiManager.shadowsEnabled &&
@@ -5499,10 +6227,13 @@ startOfRenderLoop:
 
             if (shadowRenderThisFrame_)
             {
-                if (guiManager.lightType == 0) {
+                if (guiManager.lightType == 0)
+                {
                     // Point light: render 6 cube faces before the main render command buffer
                     renderPointLightCubeShadow();
-                } else {
+                }
+                else
+                {
                     auto shadowSubmitInfo = vk::SubmitInfo{}.setCommandBuffers(shadowPreprocessCommandBuffer.get());
                     context->queues[VulkanContext::Queue::COMPUTE].queue.submit(shadowSubmitInfo, inflightFences[0].get());
 
@@ -5512,7 +6243,7 @@ startOfRenderLoop:
                     context->device->resetFences(inflightFences[0].get());
                 }
 
-                lastShadowKey    = key;
+                lastShadowKey = key;
                 shadowCacheValid = true;
             }
         }
@@ -5844,33 +6575,34 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
     vertexAttributeBuffer->computeWriteReadBarrier(renderCommandBuffer.get());
 
     // Delete bake: clear the frozen shadow map and reset state
-    if (guiManager.shadowDeletePending) {
+    if (guiManager.shadowDeletePending)
+    {
         guiManager.shadowDeletePending = false;
-        guiManager.shadowBaked         = false;
-        shadowCacheValid               = false;
+        guiManager.shadowBaked = false;
+        shadowCacheValid = false;
 
         vk::ImageMemoryBarrier cb{};
-        cb.srcAccessMask       = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
-        cb.dstAccessMask       = vk::AccessFlagBits::eTransferWrite;
-        cb.oldLayout           = vk::ImageLayout::eGeneral;
-        cb.newLayout           = vk::ImageLayout::eTransferDstOptimal;
+        cb.srcAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
+        cb.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
+        cb.oldLayout = vk::ImageLayout::eGeneral;
+        cb.newLayout = vk::ImageLayout::eTransferDstOptimal;
         cb.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         cb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        cb.image               = shadowDepthAccumImage->image;
-        cb.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+        cb.image = shadowDepthAccumImage->image;
+        cb.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
         renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
                                              vk::PipelineStageFlagBits::eTransfer,
                                              {}, nullptr, nullptr, cb);
 
         renderCommandBuffer->clearColorImage(shadowDepthAccumImage->image,
-            vk::ImageLayout::eTransferDstOptimal,
-            vk::ClearColorValue(std::array<float, 4>{0.f, 0.f, 0.f, 0.f}),
-            vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1});
+                                             vk::ImageLayout::eTransferDstOptimal,
+                                             vk::ClearColorValue(std::array<float, 4>{0.f, 0.f, 0.f, 0.f}),
+                                             vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1});
 
         cb.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
         cb.dstAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
-        cb.oldLayout     = vk::ImageLayout::eTransferDstOptimal;
-        cb.newLayout     = vk::ImageLayout::eGeneral;
+        cb.oldLayout = vk::ImageLayout::eTransferDstOptimal;
+        cb.newLayout = vk::ImageLayout::eGeneral;
         renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
                                              vk::PipelineStageFlagBits::eComputeShader,
                                              {}, nullptr, nullptr, cb);
@@ -5961,8 +6693,7 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
             shadowRenderPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0});
             ShadowRenderPushConstants srpc{
                 static_cast<uint32_t>(guiManager.shadowDepthMode),
-                guiManager.shadowIsoThreshold
-            };
+                guiManager.shadowIsoThreshold};
             renderCommandBuffer->pushConstants(shadowRenderPipeline->pipelineLayout.get(),
                                                vk::ShaderStageFlagBits::eCompute, 0,
                                                sizeof(ShadowRenderPushConstants), &srpc);
@@ -5985,9 +6716,10 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         }
 
         // Shadow map is now populated; mark bake complete so the GUI status updates.
-        if (guiManager.shadowUpdateMode == 2 && (guiManager.shadowBakePending || shadowRefreshPending)) {
+        if (guiManager.shadowUpdateMode == 2 && (guiManager.shadowBakePending || shadowRefreshPending))
+        {
             guiManager.shadowBakePending = false;
-            guiManager.shadowBaked       = true;
+            guiManager.shadowBaked = true;
         }
         shadowRefreshPending = false;
     }
@@ -6136,7 +6868,7 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
     renderConstants.radeDepthMode = guiManager.radeDepthEnabled ? 1u : 0u;
     renderConstants.isoDepthEnabled = guiManager.isoDepthEnabled ? 1u : 0u;
     renderConstants.isoDepthThreshold = guiManager.isoDepthThreshold;
-    renderConstants.accumulateNormals = (guiManager.normalEstMode == 3) ? 1u : 0u;
+    renderConstants.accumulateNormals = (guiManager.normalEstMode == 3 || guiManager.screenSpaceAOMode == 2 || guiManager.screenSpaceAOMode == 3 || guiManager.screenSpaceAOMode == 6) ? 1u : 0u;
     renderCommandBuffer->pushConstants(renderPipeline->pipelineLayout.get(),
                                        vk::ShaderStageFlagBits::eCompute, 0,
                                        sizeof(RenderPushConstants), &renderConstants);
@@ -6158,9 +6890,9 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         depthBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         depthBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 
-        const bool runDepthViz   = guiManager.depthVizEnabled;
-        const bool runLitViz     = !runDepthViz && guiManager.litVizEnabled;
-        const bool runNormalViz  = !runDepthViz && !runLitViz && guiManager.normalVizEnabled;
+        const bool runDepthViz = guiManager.depthVizEnabled;
+        const bool runLitViz = !runDepthViz && guiManager.litVizEnabled;
+        const bool runNormalViz = !runDepthViz && !runLitViz && guiManager.normalVizEnabled;
 
         // color_accum: write → read (needed for lit pass)
         vk::ImageMemoryBarrier colorBarrier{};
@@ -6231,20 +6963,481 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
         }
         else if (runLitViz)
         {
+            // ── GTAO passes (mode 2): prefilter → main → N denoise ────────────
+            // 1:1 XeGTAO: QualityLevel → (slice,step), DenoisePasses → blur passes.
+            if (guiManager.screenSpaceAOMode == 2)
+            {
+                float tanHalfFovX = std::tan(glm::radians(camera.fov) / 2.0f);
+                float tanHalfFovY = tanHalfFovX * static_cast<float>(height) / static_cast<float>(width);
+
+                // XeGTAO QualityLevel → slice/step preset
+                int qLevel = std::clamp(guiManager.gtaoQualityLevel, 0, 3);
+                uint32_t qSlices = (qLevel == 0) ? 1u : (qLevel == 1) ? 2u : (qLevel == 2) ? 3u : 9u;
+                uint32_t qSteps  = (qLevel == 0) ? 2u : (qLevel == 1) ? 2u : (qLevel == 2) ? 3u : 3u;
+
+                int denoisePasses = std::clamp(guiManager.gtaoDenoisePasses, 0, 3);
+                // XeGTAO blur beta: 1.2 when denoising, 1e4 to effectively disable it.
+                float blurBeta = (denoisePasses == 0) ? 1.0e4f : 1.2f;
+
+                // Pass 1: depth MIP pyramid (prefilter)
+                {
+                    GTAOPrefilterPushConstants pfPC{
+                        width, height,
+                        guiManager.isoDepthEnabled ? 1u : 0u,
+                        guiManager.gtaoRadius,
+                        guiManager.gtaoRadiusMul,
+                        guiManager.gtaoFalloffRange};
+                    gtaoPrefilterPipeline->bind(renderCommandBuffer, 0,
+                                                std::vector<uint32_t>{0, 0, 0, 0, 0, 0});
+                    renderCommandBuffer->pushConstants(gtaoPrefilterPipeline->pipelineLayout.get(),
+                                                       vk::ShaderStageFlagBits::eCompute, 0,
+                                                       sizeof(pfPC), &pfPC);
+                    renderCommandBuffer->dispatch((width + 15) / 16, (height + 15) / 16, 1);
+                }
+
+                // Barrier: all MIP images write → read
+                {
+                    std::vector<vk::ImageMemoryBarrier> mipBarriers;
+                    for (uint32_t i = 0; i < GTAO_MIP_COUNT; i++)
+                    {
+                        vk::ImageMemoryBarrier b{};
+                        b.oldLayout           = vk::ImageLayout::eGeneral;
+                        b.newLayout           = vk::ImageLayout::eGeneral;
+                        b.image               = gtaoDepthMip[i]->image;
+                        b.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+                        b.srcAccessMask       = vk::AccessFlagBits::eShaderWrite;
+                        b.dstAccessMask       = vk::AccessFlagBits::eShaderRead;
+                        b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                        b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                        mipBarriers.push_back(b);
+                    }
+                    renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                                                         vk::PipelineStageFlagBits::eComputeShader,
+                                                         vk::DependencyFlagBits::eByRegion,
+                                                         nullptr, nullptr, mipBarriers);
+                }
+
+                // Pass 2: XeGTAO main — writes packed AO term (bent normal + visibility/1.5) to workingAO[0]
+                {
+                    GTAOMainPushConstants pc{
+                        guiManager.gtaoRadius,
+                        guiManager.gtaoRadiusMul,
+                        guiManager.gtaoFalloffRange,
+                        guiManager.gtaoSampleDistPower,
+                        guiManager.gtaoThinOccCompensation,
+                        guiManager.gtaoFinalPower,
+                        qSlices,
+                        qSteps,
+                        (denoisePasses > 0) ? (gtaoFrameCounter % 64u) : 0u,
+                        width, height,
+                        tanHalfFovX, tanHalfFovY,
+                        guiManager.gtaoMIPSamplingOffset};
+                    gtaoMainPipeline->bind(renderCommandBuffer, 0,
+                                           std::vector<uint32_t>{0, 0, 0, 0, 0, 0, 0, 0, 0});
+                    renderCommandBuffer->pushConstants(gtaoMainPipeline->pipelineLayout.get(),
+                                                       vk::ShaderStageFlagBits::eCompute, 0,
+                                                       sizeof(GTAOMainPushConstants), &pc);
+                    renderCommandBuffer->dispatch((width + 7) / 8, (height + 7) / 8, 1);
+                }
+
+                // Barrier: workingAO[0] + edges write → read
+                auto computeShaderBarrier = [&](vk::Image img) {
+                    vk::ImageMemoryBarrier b{};
+                    b.oldLayout = vk::ImageLayout::eGeneral;
+                    b.newLayout = vk::ImageLayout::eGeneral;
+                    b.image = img;
+                    b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+                    b.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
+                    b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+                    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    return b;
+                };
+
+                {
+                    std::vector<vk::ImageMemoryBarrier> barriers = {
+                        computeShaderBarrier(gtaoWorkingAO[0]->image),
+                        computeShaderBarrier(gtaoEdgesImage->image),
+                    };
+                    renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                                                         vk::PipelineStageFlagBits::eComputeShader,
+                                                         vk::DependencyFlagBits::eByRegion,
+                                                         nullptr, nullptr, barriers);
+                }
+
+                // Pass 3+: XeGTAO denoise — N total passes; last has finalApply=true.
+                // Total passes = max(DenoisePasses, 1). All but last are intermediate
+                // (rgba8 → rgba8); last is final (rgba8 → r16f, multiplies by 1.5).
+                int totalPasses = std::max(denoisePasses, 1);
+                GTAODenoisePushConstants dnPC{width, height, blurBeta};
+                int currentSrc = 0; // which side of ping-pong currently holds the data
+
+                for (int pass = 0; pass < totalPasses; pass++)
+                {
+                    bool isFinal = (pass == totalPasses - 1);
+                    std::shared_ptr<ComputePipeline> pipeline;
+                    if (!isFinal) {
+                        // Intermediate: A→B or B→A (rgba8 → rgba8)
+                        pipeline = (currentSrc == 0) ? gtaoDenoiseAtoBPipeline
+                                                     : gtaoDenoiseBtoAPipeline;
+                    } else {
+                        // Final apply: A→final or B→final (rgba8 → r16f, *1.5)
+                        pipeline = (currentSrc == 0) ? gtaoDenoiseFinalFromAPipeline
+                                                     : gtaoDenoiseFinalFromBPipeline;
+                    }
+                    pipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0, 0});
+                    renderCommandBuffer->pushConstants(pipeline->pipelineLayout.get(),
+                                                       vk::ShaderStageFlagBits::eCompute, 0,
+                                                       sizeof(GTAODenoisePushConstants), &dnPC);
+                    renderCommandBuffer->dispatch(((width + 1) / 2 + 7) / 8, (height + 7) / 8, 1);
+
+                    // Barrier between passes — write becomes read for next pass.
+                    vk::Image dstImg = isFinal
+                        ? gtaoFinalImage->image
+                        : gtaoWorkingAO[1 - currentSrc]->image;
+                    auto b = computeShaderBarrier(dstImg);
+                    renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                                                         vk::PipelineStageFlagBits::eComputeShader,
+                                                         vk::DependencyFlagBits::eByRegion,
+                                                         nullptr, nullptr, b);
+
+                    if (!isFinal) currentSrc = 1 - currentSrc;
+                }
+
+                gtaoFrameCounter++;
+            }
+
+            // ── AO depth prefilter (modes 3-6): bilateral iso-depth → r32f ─────
+            if (guiManager.screenSpaceAOMode >= 3 && aoDepthPrefilterPipeline)
+            {
+                AODepthPrefilterPushConstants pc{
+                    guiManager.isoDepthEnabled ? 1u : 0u,
+                    width, height};
+                aoDepthPrefilterPipeline->bind(renderCommandBuffer, 0,
+                                               std::vector<uint32_t>{0, 0});
+                renderCommandBuffer->pushConstants(
+                    aoDepthPrefilterPipeline->pipelineLayout.get(),
+                    vk::ShaderStageFlagBits::eCompute, 0,
+                    sizeof(AODepthPrefilterPushConstants), &pc);
+                renderCommandBuffer->dispatch((width + 7u) / 8u, (height + 7u) / 8u, 1);
+
+                vk::ImageMemoryBarrier b{};
+                b.oldLayout           = vk::ImageLayout::eGeneral;
+                b.newLayout           = vk::ImageLayout::eGeneral;
+                b.image               = aoDepthPrefilterImage->image;
+                b.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+                b.srcAccessMask       = vk::AccessFlagBits::eShaderWrite;
+                b.dstAccessMask       = vk::AccessFlagBits::eShaderRead;
+                b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                renderCommandBuffer->pipelineBarrier(
+                    vk::PipelineStageFlagBits::eComputeShader,
+                    vk::PipelineStageFlagBits::eComputeShader,
+                    vk::DependencyFlagBits::eByRegion,
+                    nullptr, nullptr, b);
+            }
+
+            // ── HBAO pass (mode 3): reads filteredDepth ───────────────────────
+            if (guiManager.screenSpaceAOMode == 3)
+            {
+                float tanHalfFovX = std::tan(glm::radians(camera.fov) / 2.0f);
+                float tanHalfFovY = tanHalfFovX * static_cast<float>(height) / static_cast<float>(width);
+                GTAOPushConstants pc{
+                    guiManager.gtaoRadius,
+                    guiManager.gtaoRadiusMul,
+                    guiManager.gtaoFalloffRange,
+                    guiManager.gtaoSampleDistPower,
+                    guiManager.gtaoFinalPower,
+                    guiManager.isoDepthEnabled ? 1u : 0u,
+                    static_cast<uint32_t>(std::clamp(guiManager.gtaoSliceCount, 1, 9)),
+                    static_cast<uint32_t>(std::clamp(guiManager.gtaoStepsPerSlice, 1, 6)),
+                    gtaoFrameCounter % 64u,
+                    width, height,
+                    tanHalfFovX, tanHalfFovY,
+                    guiManager.gtaoMIPSamplingOffset};
+                hbaoMainPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0, 0, 0});
+                renderCommandBuffer->pushConstants(hbaoMainPipeline->pipelineLayout.get(),
+                                                   vk::ShaderStageFlagBits::eCompute, 0,
+                                                   sizeof(GTAOPushConstants), &pc);
+                renderCommandBuffer->dispatch((width + 7) / 8, (height + 7) / 8, 1);
+
+                // Barrier: rawAO write → read
+                {
+                    vk::ImageMemoryBarrier b{};
+                    b.oldLayout           = vk::ImageLayout::eGeneral;
+                    b.newLayout           = vk::ImageLayout::eGeneral;
+                    b.image               = gtaoRawImage->image;
+                    b.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+                    b.srcAccessMask       = vk::AccessFlagBits::eShaderWrite;
+                    b.dstAccessMask       = vk::AccessFlagBits::eShaderRead;
+                    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                                                         vk::PipelineStageFlagBits::eComputeShader,
+                                                         vk::DependencyFlagBits::eByRegion,
+                                                         nullptr, nullptr, b);
+                }
+
+                // HBAO denoise — scalar r16f bilateral edge-aware blur.
+                {
+                    HBAODenoisePushConstants dnPC{width, height};
+                    hbaoDenoisePipeline->bind(renderCommandBuffer, 0,
+                                              std::vector<uint32_t>{0, 0, 0});
+                    renderCommandBuffer->pushConstants(hbaoDenoisePipeline->pipelineLayout.get(),
+                                                       vk::ShaderStageFlagBits::eCompute, 0,
+                                                       sizeof(HBAODenoisePushConstants), &dnPC);
+                    renderCommandBuffer->dispatch(((width + 1) / 2 + 7) / 8, (height + 7) / 8, 1);
+                }
+
+                // Barrier: finalAO write → read
+                {
+                    vk::ImageMemoryBarrier b{};
+                    b.oldLayout           = vk::ImageLayout::eGeneral;
+                    b.newLayout           = vk::ImageLayout::eGeneral;
+                    b.image               = gtaoFinalImage->image;
+                    b.subresourceRange    = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+                    b.srcAccessMask       = vk::AccessFlagBits::eShaderWrite;
+                    b.dstAccessMask       = vk::AccessFlagBits::eShaderRead;
+                    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                                                         vk::PipelineStageFlagBits::eComputeShader,
+                                                         vk::DependencyFlagBits::eByRegion,
+                                                         nullptr, nullptr, b);
+                }
+
+                gtaoFrameCounter++;
+            }
+
+            // ── HBAO+ pass (mode == 4, full-res single pass) ─────────────────
+            if (guiManager.screenSpaceAOMode == 4)
+            {
+                const uint32_t isoEnabled = guiManager.isoDepthEnabled ? 1u : 0u;
+                float tanHalfFovX = std::tan(glm::radians(camera.fov) / 2.0f);
+                float tanHalfFovY = tanHalfFovX * static_cast<float>(height) / static_cast<float>(width);
+
+                HBAOpAOPushConstants pc{
+                    guiManager.hbaopRadius,
+                    guiManager.hbaopBias,
+                    guiManager.hbaopNearAO,
+                    guiManager.hbaopFarAO,
+                    isoEnabled,
+                    gtaoFrameCounter % 64u,
+                    width, height,
+                    tanHalfFovX, tanHalfFovY,
+                    guiManager.hbaopPowerExponent,
+                    0.0f};
+                hbaopAOPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0, 0});
+                renderCommandBuffer->pushConstants(hbaopAOPipeline->pipelineLayout.get(),
+                                                   vk::ShaderStageFlagBits::eCompute, 0,
+                                                   sizeof(pc), &pc);
+                renderCommandBuffer->dispatch((width + 7u) / 8u, (height + 7u) / 8u, 1);
+
+                auto imgBarrier = [&](vk::Image img) {
+                    vk::ImageMemoryBarrier b{};
+                    b.oldLayout = vk::ImageLayout::eGeneral;
+                    b.newLayout = vk::ImageLayout::eGeneral;
+                    b.image = img;
+                    b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+                    b.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
+                    b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+                    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                                                         vk::PipelineStageFlagBits::eComputeShader,
+                                                         vk::DependencyFlagBits::eByRegion,
+                                                         nullptr, nullptr, b);
+                };
+
+                // Blur X: hbaopRawImage → hbaopBlurTemp
+                imgBarrier(hbaopRawImage->image);
+                HBAOpBlurPushConstants blurPC{
+                    guiManager.hbaopBlurSharpness,
+                    static_cast<uint32_t>(std::clamp(guiManager.hbaopBlurRadius, 2, 4)),
+                    isoEnabled, width, height};
+                hbaopBlurXPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0, 0});
+                renderCommandBuffer->pushConstants(hbaopBlurXPipeline->pipelineLayout.get(),
+                                                   vk::ShaderStageFlagBits::eCompute, 0,
+                                                   sizeof(blurPC), &blurPC);
+                renderCommandBuffer->dispatch((width + 7u) / 8u, (height + 7u) / 8u, 1);
+
+                // Blur Y: hbaopBlurTemp → gtaoFinalImage
+                imgBarrier(hbaopBlurTemp->image);
+                hbaopBlurYPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0, 0});
+                renderCommandBuffer->pushConstants(hbaopBlurYPipeline->pipelineLayout.get(),
+                                                   vk::ShaderStageFlagBits::eCompute, 0,
+                                                   sizeof(blurPC), &blurPC);
+                renderCommandBuffer->dispatch((width + 7u) / 8u, (height + 7u) / 8u, 1);
+
+                // Final barrier: gtaoFinalImage write → read (for lit.comp)
+                imgBarrier(gtaoFinalImage->image);
+            }
+
+            // ── MXAO pass (mode == 5, full-res single pass) ───────────────────
+            if (guiManager.screenSpaceAOMode == 5)
+            {
+                const uint32_t isoEnabled = guiManager.isoDepthEnabled ? 1u : 0u;
+                float tanHalfFovX = std::tan(glm::radians(camera.fov) / 2.0f);
+                float tanHalfFovY = tanHalfFovX * static_cast<float>(height) / static_cast<float>(width);
+
+                MXAOPushConstants pc{
+                    guiManager.mxaoRadius,
+                    guiManager.mxaoBias,
+                    guiManager.mxaoAmount,
+                    static_cast<uint32_t>(std::clamp(guiManager.mxaoSamples, 4, 64)),
+                    isoEnabled,
+                    width, height,
+                    tanHalfFovX, tanHalfFovY};
+                mxaoAOPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0, 0});
+                renderCommandBuffer->pushConstants(mxaoAOPipeline->pipelineLayout.get(),
+                                                   vk::ShaderStageFlagBits::eCompute, 0,
+                                                   sizeof(pc), &pc);
+                renderCommandBuffer->dispatch((width + 7u) / 8u, (height + 7u) / 8u, 1);
+
+                // Barrier: gtaoFinalImage write → read (for lit.comp)
+                {
+                    vk::ImageMemoryBarrier b{};
+                    b.oldLayout = vk::ImageLayout::eGeneral;
+                    b.newLayout = vk::ImageLayout::eGeneral;
+                    b.image = gtaoFinalImage->image;
+                    b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+                    b.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
+                    b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+                    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                                                         vk::PipelineStageFlagBits::eComputeShader,
+                                                         vk::DependencyFlagBits::eByRegion,
+                                                         nullptr, nullptr, b);
+                }
+            }
+
+            // ── SSAO+ pass (mode == 6, view-space SSAO + bilateral blur) ─────
+            if (guiManager.screenSpaceAOMode == 6)
+            {
+                const uint32_t isoEnabled = guiManager.isoDepthEnabled ? 1u : 0u;
+                float tanHalfFovX = std::tan(glm::radians(camera.fov) / 2.0f);
+                float tanHalfFovY = tanHalfFovX * static_cast<float>(height) / static_cast<float>(width);
+
+                SSAOStandalonePushConstants pc{
+                    guiManager.ssaopRadius,
+                    guiManager.ssaopBias,
+                    guiManager.ssaopPowerExponent,
+                    static_cast<uint32_t>(std::clamp(guiManager.ssaopSamples, 4, 128)),
+                    gtaoFrameCounter % 64u,
+                    isoEnabled,
+                    width, height,
+                    tanHalfFovX, tanHalfFovY,
+                    0.0f, 0.0f};
+                ssaoStandalonePipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0, 0, 0});
+                renderCommandBuffer->pushConstants(ssaoStandalonePipeline->pipelineLayout.get(),
+                                                   vk::ShaderStageFlagBits::eCompute, 0,
+                                                   sizeof(pc), &pc);
+                renderCommandBuffer->dispatch((width + 7u) / 8u, (height + 7u) / 8u, 1);
+
+                auto imgBarrier = [&](vk::Image img) {
+                    vk::ImageMemoryBarrier b{};
+                    b.oldLayout = vk::ImageLayout::eGeneral;
+                    b.newLayout = vk::ImageLayout::eGeneral;
+                    b.image = img;
+                    b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+                    b.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
+                    b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+                    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    renderCommandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                                                         vk::PipelineStageFlagBits::eComputeShader,
+                                                         vk::DependencyFlagBits::eByRegion,
+                                                         nullptr, nullptr, b);
+                };
+
+                if (guiManager.ssaopBlurRadius > 0)
+                {
+                    // Blur X: hbaopRawImage → hbaopBlurTemp
+                    imgBarrier(hbaopRawImage->image);
+                    HBAOpBlurPushConstants blurPC{
+                        guiManager.ssaopBlurSharpness,
+                        static_cast<uint32_t>(std::clamp(guiManager.ssaopBlurRadius, 2, 4)),
+                        isoEnabled, width, height};
+                    hbaopBlurXPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0, 0});
+                    renderCommandBuffer->pushConstants(hbaopBlurXPipeline->pipelineLayout.get(),
+                                                       vk::ShaderStageFlagBits::eCompute, 0,
+                                                       sizeof(blurPC), &blurPC);
+                    renderCommandBuffer->dispatch((width + 7u) / 8u, (height + 7u) / 8u, 1);
+
+                    // Blur Y: hbaopBlurTemp → gtaoFinalImage
+                    imgBarrier(hbaopBlurTemp->image);
+                    hbaopBlurYPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0, 0});
+                    renderCommandBuffer->pushConstants(hbaopBlurYPipeline->pipelineLayout.get(),
+                                                       vk::ShaderStageFlagBits::eCompute, 0,
+                                                       sizeof(blurPC), &blurPC);
+                    renderCommandBuffer->dispatch((width + 7u) / 8u, (height + 7u) / 8u, 1);
+
+                    imgBarrier(gtaoFinalImage->image);
+                }
+                else
+                {
+                    // No blur: copy hbaopRawImage → gtaoFinalImage directly
+                    auto fillB = [](vk::ImageMemoryBarrier& b, vk::Image img,
+                                    vk::AccessFlags src, vk::AccessFlags dst) {
+                        b.oldLayout = vk::ImageLayout::eGeneral;
+                        b.newLayout = vk::ImageLayout::eGeneral;
+                        b.image = img;
+                        b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+                        b.srcAccessMask = src;
+                        b.dstAccessMask = dst;
+                        b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                        b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    };
+                    std::array<vk::ImageMemoryBarrier, 2> pre{};
+                    fillB(pre[0], hbaopRawImage->image,
+                          vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eTransferRead);
+                    fillB(pre[1], gtaoFinalImage->image,
+                          vk::AccessFlagBits::eShaderWrite | vk::AccessFlagBits::eShaderRead,
+                          vk::AccessFlagBits::eTransferWrite);
+                    renderCommandBuffer->pipelineBarrier(
+                        vk::PipelineStageFlagBits::eComputeShader,
+                        vk::PipelineStageFlagBits::eTransfer,
+                        vk::DependencyFlagBits::eByRegion,
+                        nullptr, nullptr, pre);
+
+                    vk::ImageCopy cp{};
+                    cp.srcSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
+                    cp.dstSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
+                    cp.extent         = vk::Extent3D{width, height, 1};
+                    renderCommandBuffer->copyImage(
+                        hbaopRawImage->image, vk::ImageLayout::eGeneral,
+                        gtaoFinalImage->image, vk::ImageLayout::eGeneral, cp);
+
+                    vk::ImageMemoryBarrier post{};
+                    fillB(post, gtaoFinalImage->image,
+                          vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eShaderRead);
+                    renderCommandBuffer->pipelineBarrier(
+                        vk::PipelineStageFlagBits::eTransfer,
+                        vk::PipelineStageFlagBits::eComputeShader,
+                        vk::DependencyFlagBits::eByRegion,
+                        nullptr, nullptr, post);
+                }
+
+                gtaoFrameCounter++;
+            }
+
+            // ── lit.comp dispatch ─────────────────────────────────────────────
             litPipeline->bind(renderCommandBuffer, 0,
-                              std::vector<uint32_t>{0, 0, 0, 0, 0, currentImageIndex, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+                              std::vector<uint32_t>{0, 0, 0, 0, 0, currentImageIndex, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
             LitPushConstants npc{
                 static_cast<uint32_t>(guiManager.normalEstMode),
                 static_cast<uint32_t>(guiManager.depthFilterMode),
                 guiManager.depthFilterSharpness,
                 guiManager.depthFilterEpsilon,
                 guiManager.isoDepthEnabled ? 1u : 0u,
-                guiManager.showLabels      ? 1u : 0u,
-                guiManager.shadowsEnabled  ? 1u : 0u,
+                guiManager.showLabels ? 1u : 0u,
+                guiManager.shadowsEnabled ? 1u : 0u,
                 static_cast<uint32_t>(guiManager.shadowUpdateMode),
-                guiManager.gaussianAODebugViz ? 4u :
-                guiManager.ssaoDebugViz    ? 2u :
-                guiManager.aoDebugViz      ? 1u : 0u};
+                (guiManager.gtaoDebugViz || guiManager.hbaoDebugViz || guiManager.hbaopDebugViz || guiManager.mxaoDebugViz || guiManager.ssaopDebugViz) ? 5u : guiManager.gaussianAODebugViz ? 4u
+                                                                                                    : guiManager.ssaoDebugViz         ? 2u
+                                                                                                    : guiManager.aoDebugViz           ? 1u
+                                                                                                                                      : 0u};
             renderCommandBuffer->pushConstants(litPipeline->pipelineLayout.get(),
                                                vk::ShaderStageFlagBits::eCompute, 0,
                                                sizeof(LitPushConstants), &npc);
@@ -6655,13 +7848,13 @@ void Renderer::saveCapturedFrame()
     guiManager.captureFrameInProgress = false;
 }
 
-std::string Renderer::buildCapturePresetJson(const std::string& imagePath)
+std::string Renderer::buildCapturePresetJson(const std::string &imagePath)
 {
     const std::filesystem::path imageFilePath = imagePath;
 
     std::filesystem::path scenePath = configuration.scene.empty()
-        ? std::filesystem::path{}
-        : std::filesystem::absolute(configuration.scene);
+                                          ? std::filesystem::path{}
+                                          : std::filesystem::absolute(configuration.scene);
     std::filesystem::path scenePathRelative;
     if (!scenePath.empty())
     {
@@ -6680,17 +7873,21 @@ std::string Renderer::buildCapturePresetJson(const std::string& imagePath)
     f << "  \"scene_path\": \"" << jsonEscape(scenePath.string()) << "\",\n";
     f << "  \"scene_path_relative\": \"" << jsonEscape(scenePathRelative.string()) << "\",\n";
     f << "  \"camera\": {\n";
-    writeJsonVec3(f, "camera_position", captureCameraPosition, 4); f << ",\n";
-    writeJsonVec3(f, "camera_rotation_degrees", captureCameraRotationDeg, 4); f << ",\n";
+    writeJsonVec3(f, "camera_position", captureCameraPosition, 4);
+    f << ",\n";
+    writeJsonVec3(f, "camera_rotation_degrees", captureCameraRotationDeg, 4);
+    f << ",\n";
     f << "    \"camera_fov_degrees\": " << captureCameraFov << ",\n";
     f << "    \"camera_near_plane\": " << captureCameraNearPlane << ",\n";
     f << "    \"camera_far_plane\": " << captureCameraFarPlane << ",\n";
     f << "    \"camera_mode\": " << guiManager.cameraMode << ",\n";
-    writeJsonVec3(f, "orbit_target", orbitTarget, 4); f << ",\n";
+    writeJsonVec3(f, "orbit_target", orbitTarget, 4);
+    f << ",\n";
     f << "    \"orbit_distance\": " << orbitDistance << "\n";
     f << "  },\n";
     f << "  \"scene\": {\n";
-    writeJsonArray(f, "scene_matrix", guiManager.sceneMatrix, 16, 4); f << ",\n";
+    writeJsonArray(f, "scene_matrix", guiManager.sceneMatrix, 16, 4);
+    f << ",\n";
     f << "    \"gizmo_op\": " << guiManager.gizmoOp << ",\n";
     f << "    \"scene_gizmo_enabled\": " << (guiManager.sceneGizmoEnabled ? "true" : "false") << ",\n";
     f << "    \"grid_enabled\": " << (guiManager.gridEnabled ? "true" : "false") << ",\n";
@@ -6717,13 +7914,18 @@ std::string Renderer::buildCapturePresetJson(const std::string& imagePath)
     f << "  \"lighting\": {\n";
     f << "    \"light_type\": " << guiManager.lightType << ",\n";
     f << "    \"light_gizmo_enabled\": " << (guiManager.lightGizmoEnabled ? "true" : "false") << ",\n";
-    writeJsonArray(f, "light_matrix", guiManager.lightMatrix, 16, 4); f << ",\n";
-    writeJsonArray(f, "light_position_world", guiManager.lightPositionWorld, 3, 4); f << ",\n";
-    writeJsonArray(f, "light_direction", guiManager.lightDirection, 3, 4); f << ",\n";
+    writeJsonArray(f, "light_matrix", guiManager.lightMatrix, 16, 4);
+    f << ",\n";
+    writeJsonArray(f, "light_position_world", guiManager.lightPositionWorld, 3, 4);
+    f << ",\n";
+    writeJsonArray(f, "light_direction", guiManager.lightDirection, 3, 4);
+    f << ",\n";
     f << "    \"light_range\": " << guiManager.lightRange << ",\n";
-    writeJsonArray(f, "light_color", guiManager.lightColor, 3, 4); f << ",\n";
+    writeJsonArray(f, "light_color", guiManager.lightColor, 3, 4);
+    f << ",\n";
     f << "    \"light_intensity\": " << guiManager.lightIntensity << ",\n";
-    writeJsonArray(f, "light_ambient_color", guiManager.lightAmbientColor, 3, 4); f << ",\n";
+    writeJsonArray(f, "light_ambient_color", guiManager.lightAmbientColor, 3, 4);
+    f << ",\n";
     f << "    \"light_ambient_strength\": " << guiManager.lightAmbientStrength << ",\n";
     f << "    \"light_specular_strength\": " << guiManager.lightSpecularStrength << ",\n";
     f << "    \"shadows_enabled\": " << (guiManager.shadowsEnabled ? "true" : "false") << ",\n";
@@ -7059,6 +8261,49 @@ Renderer::~Renderer()
         vmaDestroyImage(context->allocator, rawImage, gaussianSSAOBakeAOAllocation);
         gaussianSSAOBakeAOAllocation = VK_NULL_HANDLE;
     }
+    // GTAO images
+    for (uint32_t i = 0; i < GTAO_MIP_COUNT; i++)
+    {
+        if (gtaoDepthMipAlloc[i] != VK_NULL_HANDLE)
+        {
+            auto raw = static_cast<VkImage>(gtaoDepthMip[i]->image);
+            gtaoDepthMip[i].reset();
+            vmaDestroyImage(context->allocator, raw, gtaoDepthMipAlloc[i]);
+            gtaoDepthMipAlloc[i] = VK_NULL_HANDLE;
+        }
+    }
+    if (gtaoEdgesAlloc != VK_NULL_HANDLE)
+    {
+        auto raw = static_cast<VkImage>(gtaoEdgesImage->image);
+        gtaoEdgesImage.reset();
+        vmaDestroyImage(context->allocator, raw, gtaoEdgesAlloc);
+        gtaoEdgesAlloc = VK_NULL_HANDLE;
+    }
+    for (int i = 0; i < 2; i++)
+    {
+        if (gtaoWorkingAOAlloc[i] != VK_NULL_HANDLE)
+        {
+            auto raw = static_cast<VkImage>(gtaoWorkingAO[i]->image);
+            gtaoWorkingAO[i].reset();
+            vmaDestroyImage(context->allocator, raw, gtaoWorkingAOAlloc[i]);
+            gtaoWorkingAOAlloc[i] = VK_NULL_HANDLE;
+        }
+    }
+    if (gtaoRawAlloc != VK_NULL_HANDLE)
+    {
+        auto raw = static_cast<VkImage>(gtaoRawImage->image);
+        gtaoRawImage.reset();
+        vmaDestroyImage(context->allocator, raw, gtaoRawAlloc);
+        gtaoRawAlloc = VK_NULL_HANDLE;
+    }
+    if (gtaoFinalAlloc != VK_NULL_HANDLE)
+    {
+        auto raw = static_cast<VkImage>(gtaoFinalImage->image);
+        gtaoFinalImage.reset();
+        vmaDestroyImage(context->allocator, raw, gtaoFinalAlloc);
+        gtaoFinalAlloc = VK_NULL_HANDLE;
+    }
+
     if (probeAtlasTexId)
     {
         context->device->waitIdle();

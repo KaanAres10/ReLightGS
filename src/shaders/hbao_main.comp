@@ -1,0 +1,207 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// Descriptor sets — identical to gtao_main.comp
+layout(r32f,    set = 0, binding = 0) uniform readonly image2D filteredDepth;
+layout(rgba32f, set = 1, binding = 0) uniform readonly image2D normalAccum;
+layout(std140, set = 2, binding = 0) uniform CameraBlock {
+    vec4  _cam_pos;
+    mat4  _proj;
+    mat4  view_mat;
+    uint  _cam_w;
+    uint  _cam_h;
+    float _cam_tx;
+    float _cam_ty;
+} cam;
+layout(r16f, set = 3, binding = 0) uniform writeonly image2D rawAO;
+
+// Push constants — identical to GTAOPushConstants
+layout(push_constant) uniform PushConsts {
+    float    effectRadius;
+    float    effectRadiusMul;
+    float    effectFalloffRange;
+    float    sampleDistPower;
+    float    finalValuePower;
+    uint     isoDepthEnabled;
+    uint     sliceCount;
+    uint     stepsPerSlice;
+    uint     noiseIndex;
+    uint     width;
+    uint     height;
+    float    tanHalfFovX;
+    float    tanHalfFovY;
+    float    _pad;
+};
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// ── Hilbert curve noise (same as gtao_main.comp) ─────────────────────────────
+
+uint HilbertIndex(uint posX, uint posY) {
+    uint index = 0u;
+    uint curLevel = 32u;
+    while (curLevel > 0u) {
+        uint regionX = ((posX & curLevel) > 0u) ? 1u : 0u;
+        uint regionY = ((posY & curLevel) > 0u) ? 1u : 0u;
+        index += curLevel * curLevel * ((3u * regionX) ^ regionY);
+        if (regionY == 0u) {
+            if (regionX == 1u) { posX = 63u - posX; posY = 63u - posY; }
+            uint tmp = posX; posX = posY; posY = tmp;
+        }
+        curLevel /= 2u;
+    }
+    return index;
+}
+
+vec2 SpatioTemporalNoise(ivec2 px, uint temporalIndex) {
+    uint index = HilbertIndex(uint(px.x) % 64u, uint(px.y) % 64u);
+    index += 288u * (temporalIndex % 64u);
+    return fract(vec2(0.5) + float(index) * vec2(0.75487766624669276, 0.56984029099805327));
+}
+
+float FastACos(float x) {
+    float ax  = abs(x);
+    float res = (-0.156583 * ax + 1.570796) * sqrt(max(1.0 - ax * ax, 0.0));
+    return (x >= 0.0) ? res : 3.141593 - res;
+}
+
+// ── Depth load — iso or weighted mean ────────────────────────────────────────
+
+float loadDepth(ivec2 px) {
+    ivec2 c = clamp(px, ivec2(0), ivec2(int(width) - 1, int(height) - 1));
+    return imageLoad(filteredDepth, c).r;
+}
+
+vec3 viewspacePos(ivec2 px, float depth) {
+    vec2 uv = (vec2(px) + 0.5) / vec2(float(width), float(height));
+    return vec3(
+        (2.0 * uv.x - 1.0) * tanHalfFovX * depth,
+        (2.0 * uv.y - 1.0) * tanHalfFovY * depth,
+        depth
+    );
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(width) || px.y >= int(height)) return;
+
+    float viewspaceZ = loadDepth(px);
+    if (viewspaceZ < 0.01) { imageStore(rawAO, px, vec4(1.0)); return; }
+    viewspaceZ *= 0.99920;
+
+    vec3 pixCenterPos = viewspacePos(px, viewspaceZ);
+    vec3 viewVec      = normalize(-pixCenterPos);
+
+    // Load normal — used only to initialize the lower-bound horizon per slice.
+    // HBAO does NOT use the normal in the integral, so normal errors only cause
+    // mild self-occlusion shift rather than integral errors (unlike GTAO).
+    vec3 nWorld = imageLoad(normalAccum, px).xyz;
+    float nLen  = length(nWorld);
+    bool  hasNormal = (nLen > 0.01);
+    vec3  viewspaceNormal = vec3(0.0, 0.0, 1.0);
+    if (hasNormal) {
+        viewspaceNormal = normalize(mat3(cam.view_mat) * (nWorld / nLen));
+        if (dot(viewspaceNormal, viewVec) < 0.0) viewspaceNormal = -viewspaceNormal;
+    }
+
+    float effRadius        = effectRadius * effectRadiusMul;
+    float falloffRange     = effectFalloffRange * effRadius;
+    float falloffFrom      = effRadius * (1.0 - effectFalloffRange);
+    float falloffMul       = -1.0 / falloffRange;
+    float falloffAdd       = falloffFrom / falloffRange + 1.0;
+
+    float pixelSizeAtZ      = viewspaceZ * tanHalfFovX * 2.0 / float(width);
+    float screenspaceRadius = max(effRadius / pixelSizeAtZ, 1.0);
+    float minS              = 1.3 / screenspaceRadius;
+
+    vec2  localNoise  = SpatioTemporalNoise(px, noiseIndex);
+    float noiseSlice  = localNoise.x;
+    float noiseSample = localNoise.y;
+
+    const float PI = 3.141593;
+    float visibility = 0.0;
+
+    for (uint slice = 0u; slice < sliceCount; slice++) {
+        float phi    = PI * (float(slice) + noiseSlice) / float(sliceCount);
+        float cosPhi = cos(phi);
+        float sinPhi = sin(phi);
+        vec2  omega  = vec2(cosPhi, sinPhi) * screenspaceRadius;
+
+        vec3 directionVec = vec3(cosPhi, sinPhi, 0.0);
+
+        // Compute per-slice normal lower bound (prevents self-occlusion on slanted surfaces).
+        // This is the only place normals affect HBAO — much lighter than GTAO's integral.
+        float horizonCos0, horizonCos1;
+        if (hasNormal) {
+            vec3  orthoDir     = directionVec - dot(directionVec, viewVec) * viewVec;
+            vec3  axisVec      = normalize(cross(orthoDir, viewVec));
+            vec3  projNormal   = viewspaceNormal - axisVec * dot(viewspaceNormal, axisVec);
+            float projNormalLen= length(projNormal);
+            float signNorm     = sign(dot(orthoDir, projNormal));
+            float cosNorm      = clamp(dot(projNormal, viewVec) / max(projNormalLen, 1e-5), -1.0, 1.0);
+            float n            = signNorm * FastACos(cosNorm);
+            horizonCos0 = cos(n + PI * 0.5);
+            horizonCos1 = cos(n - PI * 0.5);
+        } else {
+            horizonCos0 = 0.0;
+            horizonCos1 = 0.0;
+        }
+        float lowH0 = horizonCos0;
+        float lowH1 = horizonCos1;
+
+        // Horizon search — identical to gtao_main.comp (including thickness heuristic)
+        for (uint step = 0u; step < stepsPerSlice; step++) {
+            float stepBaseNoise = float(slice + step * stepsPerSlice) * 0.6180339887;
+            float stepNoise     = fract(noiseSample + stepBaseNoise);
+            float s             = pow((float(step) + stepNoise) / float(stepsPerSlice), sampleDistPower) + minS;
+            vec2  sampleOff     = round(s * omega);
+
+            for (int sSign = 0; sSign < 2; sSign++) {
+                vec2  dir   = (sSign == 0) ? sampleOff : -sampleOff;
+                ivec2 sPx   = px + ivec2(dir);
+
+                float sDepth = loadDepth(sPx);
+                if (sDepth < 0.01) continue;
+                if (abs(sDepth - viewspaceZ) >= 0.15 * viewspaceZ) continue;
+
+                vec3  sPos  = viewspacePos(sPx, sDepth);
+                vec3  delta = sPos - pixCenterPos;
+                float dist  = length(delta);
+                if (dist < 1e-5) continue;
+
+                float weight = clamp(dist * falloffMul + falloffAdd, 0.0, 1.0);
+                float shc    = dot(delta / dist, viewVec);
+
+                const float thicknessBeta    = 0.002;
+                const float thicknessMinDiff = 0.04;
+                if (sSign == 0) {
+                    float wshc = mix(lowH0, shc, weight);
+                    if (wshc > horizonCos0)
+                        horizonCos0 = wshc;
+                    else if (horizonCos0 - wshc > thicknessMinDiff)
+                        horizonCos0 = max(horizonCos0 - thicknessBeta, lowH0);
+                } else {
+                    float wshc = mix(lowH1, shc, weight);
+                    if (wshc > horizonCos1)
+                        horizonCos1 = wshc;
+                    else if (horizonCos1 - wshc > thicknessMinDiff)
+                        horizonCos1 = max(horizonCos1 - thicknessBeta, lowH1);
+                }
+            }
+        }
+
+        // HBAO integral: sin(elevation) = sqrt(1 - cos²).
+        // No projNormalLen weighting, no analytical bent-normal formula.
+        // This is the key difference from GTAO — normal errors don't propagate into the integral.
+        float vis0 = sqrt(max(0.0, 1.0 - horizonCos0 * horizonCos0));
+        float vis1 = sqrt(max(0.0, 1.0 - horizonCos1 * horizonCos1));
+        visibility += (vis0 + vis1) * 0.5;
+    }
+
+    visibility = clamp(visibility / float(sliceCount), 0.0, 1.0);
+    visibility = pow(visibility, finalValuePower);
+    visibility = max(visibility, 0.03);
+
+    imageStore(rawAO, px, vec4(visibility));
+}

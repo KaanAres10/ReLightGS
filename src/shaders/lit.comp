@@ -98,13 +98,14 @@ layout(std140, set = 12, binding = 0) uniform AOParams {
     float ssaoRadius;
     float ssaoBias;
     float ssaoStrength;
-    float _ssaoPad0;
+    float gtaoAlbedo;   // Jimenez 2016 Eq. 12 GI recovery: surface albedo [0..1]
     float _ssaoPad1;
     float _ssaoPad2;
     uint  gaussianAOEnabled;
     float gaussianAOStrength;
-    float _gaussianAOPad0;
-    float _gaussianAOPad1;
+    // GTAO (replaces former _gaussianAOPad0/_gaussianAOPad1)
+    uint  gtaoEnabled;
+    float gtaoStrength;
 };
 
 // set 13 – per-Gaussian baked SSAO occlusion, indexed by dominant Gaussian ID
@@ -135,6 +136,9 @@ layout(std140, set = 17, binding = 0) uniform CubeShadowData {
 // set 18 – Lambertian irradiance map (cosine-convolved, stores E(N)/PI)
 layout(set = 18, binding = 0) uniform sampler2D irradianceMap;
 layout(set = 19, binding = 0) uniform sampler2D envMapRaw;
+
+// set 20: GTAO final visibility (r16f: 1.0 = fully lit, 0.0 = fully occluded)
+layout(r16f, set = 20, binding = 0) uniform readonly image2D gtao_visibility;
 
 layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
 
@@ -635,6 +639,16 @@ float sampleGaussianAO(uint gid) {
     return clamp(gaussianAO[gid] * gaussianAOStrength, 0.0, 1.0);
 }
 
+float sampleGTAO(ivec2 px) {
+    if (gtaoEnabled == 0u) return 0.0;
+    float vis = imageLoad(gtao_visibility, px).r; // 1.0=lit, 0.0=occluded
+    // Eq. 12 (Jimenez 2016, Sec. 4.2): recover inter-reflections.
+    // Pure AO over-darkens corners by ignoring bounced light.
+    // A_gi = A / (1 - albedo * (1 - A))
+    vis = min(vis / max(1.0 - gtaoAlbedo * (1.0 - vis), 0.001), 1.0);
+    return clamp((1.0 - vis) * gtaoStrength, 0.0, 1.0);
+}
+
 // ── IBL helpers ───────────────────────────────────────────────────────────────
 
 vec3 sampleEnvMap(vec3 dir, float lod) {
@@ -892,19 +906,21 @@ void main() {
         return;
     }
 
-    // AO debug: mode 1 = probe AO, mode 2 = SSAO, mode 3 = combined, mode 4 = per-Gaussian baked.
-    // White = no occlusion.
+    // AO debug: 1=probe, 2=SSAO, 3=combined, 4=baked Gaussian, 5=GTAO. White = no occlusion.
     if (aoDebugMode != 0u) {
         float dbgAO;
         if (aoDebugMode == 2u)
             dbgAO = computeSSAO(px, worldPos, worldNormal);
         else if (aoDebugMode == 4u)
             dbgAO = sampleGaussianAO(bestGid);
+        else if (aoDebugMode == 5u)
+            dbgAO = sampleGTAO(px);
         else if (aoDebugMode == 3u) {
-            float p = sampleAOCore(worldPos, worldNormal);
-            float s = computeSSAO(px, worldPos, worldNormal);
-            float g = sampleGaussianAO(bestGid);
-            dbgAO = 1.0 - (1.0 - p) * (1.0 - g) * (1.0 - s);
+            float p  = sampleAOCore(worldPos, worldNormal);
+            float s  = computeSSAO(px, worldPos, worldNormal);
+            float g  = sampleGaussianAO(bestGid);
+            float gt = sampleGTAO(px);
+            dbgAO = 1.0 - (1.0 - p) * (1.0 - g) * (1.0 - s) * (1.0 - gt);
         } else {
             dbgAO = sampleAOCore(worldPos, worldNormal);
         }
@@ -917,11 +933,13 @@ void main() {
                                         worldNormal, viewDir, lightDir);
     vec3 radiance = brdfResult * lColor * intensity * attenuation * shadowFactor;
 
-    // Probe AO, baked per-Gaussian AO, and SSAO are independent occlusion sources.
+    // Probe AO, baked per-Gaussian AO, SSAO, and GTAO are independent occlusion sources.
+    // ssaoEnabled and gtaoEnabled are mutually exclusive (screenSpaceAOMode); at most one is non-zero.
     float probeAO       = sampleAO(worldPos, worldNormal);
     float gaussianAOVal = sampleGaussianAO(bestGid);
     float ssaoVal       = computeSSAO(px, worldPos, worldNormal);
-    float ao            = 1.0 - (1.0 - probeAO) * (1.0 - gaussianAOVal) * (1.0 - ssaoVal);
+    float gtaoVal       = sampleGTAO(px);
+    float ao            = 1.0 - (1.0 - probeAO) * (1.0 - gaussianAOVal) * (1.0 - ssaoVal) * (1.0 - gtaoVal);
     vec3 ambient;
     if (envMapEnabled != 0u) {
         float maxMip = float(textureQueryLevels(prefilteredEnvMap) - 1);

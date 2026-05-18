@@ -1,0 +1,138 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// Standalone view-space SSAO.  Output goes to hbaopRawImage then reuses the
+// HBAO+ bilateral blur chain (blur X → blur Y → gtaoFinalImage → lit.comp).
+
+// set 0: prefiltered full-res depth (r32f, 4 B/px)
+layout(r32f,    set = 0, binding = 0) uniform readonly image2D filteredDepth;
+
+// set 1: full-res accumulated world-space normals (xyz = normal, w = unused)
+layout(rgba32f, set = 1, binding = 0) uniform readonly image2D normalAccum;
+
+// set 2: camera UBO (same layout as hbao_main.comp / mxao_ao.comp)
+layout(std140, set = 2, binding = 0) uniform CameraBlock {
+    vec4  _cam_pos;
+    mat4  _proj;
+    mat4  view_mat;
+    uint  _cam_w;
+    uint  _cam_h;
+    float _cam_tx;
+    float _cam_ty;
+} cam;
+
+// set 3: output AO image (r16f) — fed into the hbaop blur chain
+layout(r16f, set = 3, binding = 0) uniform writeonly image2D aoOutput;
+
+layout(push_constant) uniform PC {
+    float    radius;           // world-space hemisphere radius
+    float    bias;             // depth bias against self-occlusion acne
+    float    powerExponent;    // visibility = pow(1 - occ, powerExponent)
+    uint     numSamples;       // 4..128 per frame
+    uint     noiseIndex;       // gtaoFrameCounter % 64 for temporal rotation
+    uint     isoDepthEnabled;
+    uint     width, height;
+    float    tanHalfFovX;
+    float    tanHalfFovY;
+    float    _pad0;
+    float    _pad1;            // 12 × 4 = 48 bytes
+};
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const float PI = 3.141593;
+
+// ── Depth helper — single read from prefiltered r32f image ───────────────────
+
+float loadDepth(ivec2 px) {
+    ivec2 c = clamp(px, ivec2(0), ivec2(int(width) - 1, int(height) - 1));
+    return imageLoad(filteredDepth, c).r;
+}
+
+vec3 viewspacePos(ivec2 px, float depth) {
+    vec2 uv = (vec2(px) + 0.5) / vec2(float(width), float(height));
+    return vec3(
+        (2.0 * uv.x - 1.0) * tanHalfFovX * depth,
+        (2.0 * uv.y - 1.0) * tanHalfFovY * depth,
+        depth
+    );
+}
+
+// ── Noise: IGN + golden-ratio temporal shift ──────────────────────────────────
+
+float ignNoise(ivec2 px) {
+    return fract(52.9829189 * fract(0.06711056 * float(px.x) + 0.00583715 * float(px.y)));
+}
+
+// ── Fibonacci hemisphere sample (identical kernel to lit.comp computeSSAO) ───
+
+vec3 ssaoKernelDir(uint i, uint N, float noise) {
+    const float PHI = 1.6180339887498948;
+    float phi      = 2.0 * PI * fract(float(i) * PHI + noise);
+    float cosTheta = 1.0 - (float(i) + 0.5) / float(N);
+    float sinTheta = sqrt(max(1.0 - cosTheta * cosTheta, 0.0));
+    float scale    = (N > 1u) ? float(i) / float(N - 1u) : 0.0;
+    float r        = mix(0.05, 1.0, scale * scale);
+    return vec3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta) * r;
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (px.x >= int(width) || px.y >= int(height)) return;
+
+    float centerDepth = loadDepth(px);
+    if (centerDepth < 0.01) {
+        imageStore(aoOutput, px, vec4(1.0));
+        return;
+    }
+
+    vec3 centerViewPos = viewspacePos(px, centerDepth);
+    vec3 viewVec       = normalize(-centerViewPos);
+
+    // World normal → viewspace
+    vec4 nAccum = imageLoad(normalAccum, px);
+    float nLen  = length(nAccum.xyz);
+    vec3 N_vs;
+    if (nLen > 0.01) {
+        N_vs = normalize(mat3(cam.view_mat) * (nAccum.xyz / nLen));
+        if (dot(N_vs, viewVec) < 0.0) N_vs = -N_vs;
+    } else {
+        N_vs = viewVec;
+    }
+
+    // TBN basis in viewspace
+    vec3 up = (abs(N_vs.y) < 0.999) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 T  = normalize(cross(up, N_vs));
+    vec3 B  = cross(N_vs, T);
+
+    float noise = fract(ignNoise(px) + float(noiseIndex) * 0.61803398875);
+
+    uint  nSamples  = clamp(numSamples, 1u, 128u);
+    float occlusion = 0.0;
+
+    for (uint i = 0u; i < nSamples; i++) {
+        vec3 kd  = ssaoKernelDir(i, nSamples, noise);
+        vec3 sVP = centerViewPos + (T * kd.x + B * kd.y + N_vs * kd.z) * radius;
+
+        if (sVP.z <= 0.001) continue;
+
+        // Project to screen
+        float sU = sVP.x / (sVP.z * tanHalfFovX) * 0.5 + 0.5;
+        float sV = sVP.y / (sVP.z * tanHalfFovY) * 0.5 + 0.5;
+        ivec2 sPx = ivec2(int(sU * float(width)), int(sV * float(height)));
+        if (sPx.x < 0 || sPx.x >= int(width) || sPx.y < 0 || sPx.y >= int(height)) continue;
+
+        float sceneZ = loadDepth(sPx);
+        if (sceneZ < 0.01) continue;
+
+        float rangeCheck = smoothstep(0.0, 1.0, radius / max(abs(sVP.z - sceneZ), 0.001));
+        occlusion += ((sceneZ + bias) < sVP.z ? 1.0 : 0.0) * rangeCheck;
+    }
+
+    float occ = clamp(occlusion / float(nSamples), 0.0, 1.0);
+    float vis = pow(clamp(1.0 - occ, 0.0, 1.0), powerExponent);
+    vis = max(vis, 0.03);
+
+    imageStore(aoOutput, px, vec4(vis));
+}

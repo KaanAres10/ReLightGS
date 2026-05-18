@@ -1,0 +1,136 @@
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "./common.glsl"
+
+// set 0: source depth accumulation image (R=weighted_depth_sum, G=weight_sum)
+layout(rgba32f, set = 0, binding = 0) uniform readonly image2D depthAccum;
+
+// sets 1–5: output MIP levels (r32f), one image per MIP
+layout(r32f, set = 1, binding = 0) uniform writeonly image2D mip0;
+layout(r32f, set = 2, binding = 0) uniform writeonly image2D mip1;
+layout(r32f, set = 3, binding = 0) uniform writeonly image2D mip2;
+layout(r32f, set = 4, binding = 0) uniform writeonly image2D mip3;
+layout(r32f, set = 5, binding = 0) uniform writeonly image2D mip4;
+
+layout(push_constant) uniform PF {
+    uint  width;
+    uint  height;
+    uint  isoDepthEnabled;
+    float effectRadius;
+    float effectRadiusMul;
+    float effectFalloffRange;
+};
+
+// 8×8 threads, each thread handles a 2×2 pixel block for MIP0.
+// Group covers a 16×16 region; higher MIPs reduce via shared memory and barriers.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+shared float g_scratch[8][8];
+
+float loadViewDepth(ivec2 px) {
+    if (any(lessThan(px, ivec2(0))) || any(greaterThanEqual(px, ivec2(int(width), int(height)))))
+        return 0.0;
+    vec4 a = imageLoad(depthAccum, px);
+    if (a.g <= 0.01) return 0.0;
+    if (isoDepthEnabled == 0u) return a.r / a.g;
+
+    float center = a.r;
+    if (center < 0.01) return 0.0;
+    // Bilateral smooth before building the MIP pyramid: smooths iso-depth Gaussian
+    // domain boundary steps while preserving real geometry edges.
+    float sum = center, wsum = 1.0;
+    const ivec2 nb[4] = ivec2[4](ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1));
+    for (int i = 0; i < 4; i++) {
+        ivec2 sc = px + nb[i];
+        if (any(lessThan(sc, ivec2(0))) || any(greaterThanEqual(sc, ivec2(int(width), int(height)))))
+            continue;
+        vec4 sa = imageLoad(depthAccum, sc);
+        if (sa.g <= 0.01 || sa.r < 0.01) continue;
+        float dz = (sa.r - center) / max(center * 0.03, 1e-5);
+        float w  = exp(-dz * dz);
+        sum += w * sa.r; wsum += w;
+    }
+    return sum / wsum;
+}
+
+// XeGTAO_DepthMIPFilter: weighted average upweighting samples closest to maximum depth.
+// Uses the same falloff curve as the AO effect (with 0.75 depth range scale factor).
+float depthMIPFilter(float d0, float d1, float d2, float d3) {
+    float maxD = max(max(d0, d1), max(d2, d3));
+    if (maxD < 0.01) return 0.0;
+
+    const float depthRangeScale = 0.75; // XeGTAO empirical constant
+    float effR     = effectRadius * effectRadiusMul * depthRangeScale;
+    float fallRange = effectFalloffRange * effR;
+    float fallFrom  = effR * (1.0 - effectFalloffRange);
+    float fallMul   = -1.0 / max(fallRange, 1e-5);
+    float fallAdd   = fallFrom / max(fallRange, 1e-5) + 1.0;
+
+    // Weight by distance from maxDepth along falloff curve; exclude background (d<0.01)
+    float w0 = (d0 >= 0.01) ? clamp((maxD - d0) * fallMul + fallAdd, 0.0, 1.0) : 0.0;
+    float w1 = (d1 >= 0.01) ? clamp((maxD - d1) * fallMul + fallAdd, 0.0, 1.0) : 0.0;
+    float w2 = (d2 >= 0.01) ? clamp((maxD - d2) * fallMul + fallAdd, 0.0, 1.0) : 0.0;
+    float w3 = (d3 >= 0.01) ? clamp((maxD - d3) * fallMul + fallAdd, 0.0, 1.0) : 0.0;
+    float wSum = w0 + w1 + w2 + w3;
+    return (wSum > 1e-10) ? (w0*d0 + w1*d1 + w2*d2 + w3*d3) / wSum : 0.0;
+}
+
+void main() {
+    ivec2 tid      = ivec2(gl_LocalInvocationID.xy);
+    ivec2 base     = ivec2(gl_WorkGroupID.xy) * 8;
+    ivec2 pixCoord = base + tid;  // MIP1 coordinate for this thread
+    ivec2 pix2     = pixCoord * 2; // top-left of the 2×2 block in full-res (MIP0) space
+
+    // --- MIP0: write four full-res texels per thread ---
+    float d00 = loadViewDepth(pix2 + ivec2(0, 0));
+    float d10 = loadViewDepth(pix2 + ivec2(1, 0));
+    float d01 = loadViewDepth(pix2 + ivec2(0, 1));
+    float d11 = loadViewDepth(pix2 + ivec2(1, 1));
+
+    if (all(lessThan(pix2,                ivec2(int(width), int(height))))) imageStore(mip0, pix2,                vec4(d00));
+    if (all(lessThan(pix2 + ivec2(1, 0), ivec2(int(width), int(height))))) imageStore(mip0, pix2 + ivec2(1, 0), vec4(d10));
+    if (all(lessThan(pix2 + ivec2(0, 1), ivec2(int(width), int(height))))) imageStore(mip0, pix2 + ivec2(0, 1), vec4(d01));
+    if (all(lessThan(pix2 + ivec2(1, 1), ivec2(int(width), int(height))))) imageStore(mip0, pix2 + ivec2(1, 1), vec4(d11));
+
+    // --- MIP1: one filtered texel per thread from the 2×2 MIP0 block ---
+    float dm1 = depthMIPFilter(d00, d10, d01, d11);
+    if (all(lessThan(pixCoord, ivec2(int((width + 1u) / 2u), int((height + 1u) / 2u)))))
+        imageStore(mip1, pixCoord, vec4(dm1));
+    g_scratch[tid.x][tid.y] = dm1;
+    barrier();
+
+    // --- MIP2: every other thread handles a 2×2 block of MIP1 samples ---
+    if ((tid.x % 2 == 0) && (tid.y % 2 == 0)) {
+        float dm2 = depthMIPFilter(g_scratch[tid.x    ][tid.y    ],
+                                   g_scratch[tid.x + 1][tid.y    ],
+                                   g_scratch[tid.x    ][tid.y + 1],
+                                   g_scratch[tid.x + 1][tid.y + 1]);
+        ivec2 out2 = base / 2 + tid / 2;
+        if (all(lessThan(out2, ivec2(int((width + 3u) / 4u), int((height + 3u) / 4u)))))
+            imageStore(mip2, out2, vec4(dm2));
+        g_scratch[tid.x][tid.y] = dm2;
+    }
+    barrier();
+
+    // --- MIP3: every 4th thread ---
+    if ((tid.x % 4 == 0) && (tid.y % 4 == 0)) {
+        float dm3 = depthMIPFilter(g_scratch[tid.x    ][tid.y    ],
+                                   g_scratch[tid.x + 2][tid.y    ],
+                                   g_scratch[tid.x    ][tid.y + 2],
+                                   g_scratch[tid.x + 2][tid.y + 2]);
+        ivec2 out3 = base / 4 + tid / 4;
+        if (all(lessThan(out3, ivec2(int((width + 7u) / 8u), int((height + 7u) / 8u)))))
+            imageStore(mip3, out3, vec4(dm3));
+        g_scratch[tid.x][tid.y] = dm3;
+    }
+    barrier();
+
+    // --- MIP4: only the first thread in the group ---
+    if (tid.x == 0 && tid.y == 0) {
+        float dm4 = depthMIPFilter(g_scratch[0][0], g_scratch[4][0],
+                                   g_scratch[0][4], g_scratch[4][4]);
+        ivec2 out4 = base / 8;
+        if (all(lessThan(out4, ivec2(int((width + 15u) / 16u), int((height + 15u) / 16u)))))
+            imageStore(mip4, out4, vec4(dm4));
+    }
+}

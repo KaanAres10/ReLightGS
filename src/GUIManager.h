@@ -35,7 +35,20 @@ public:
     bool pendingCloseScene = false;
     bool pendingReferenceView = false;
     bool autoLabelPending = false;
-    bool autoLabelSmoothingEnabled = true;
+    int  autoLabelViewCount = 24;  // 24, 40, 80, 120, 160, 240, or 320
+
+    struct AutoLabelCapture {
+        float    position[3];   // world-space camera position
+        float    target[3];     // world-space look-at target
+        int      index;
+        uint32_t numGaussians;  // visible splats rendered this frame
+        int      numLabels;     // unique material classes found in mask; -1 = mask not loaded
+    };
+    std::vector<AutoLabelCapture> autoLabelCaptures;
+    bool  autoLabelDebugViz      = false;
+    int   autoLabelDebugSelected = -1;
+    float autoLabelFrustumScale  = 0.18f; // frustum depth as fraction of cam→target distance
+
     bool captureFramePending = false;
     bool captureFrameInProgress = false;
     std::string captureFrameStatus;

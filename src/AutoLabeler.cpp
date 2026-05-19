@@ -372,7 +372,19 @@ void AutoLabeler::smoothLabels(const std::vector<glm::vec3> &positions,
                     best = static_cast<uint16_t>(c);
                 }
             }
-            newLabels[i] = best;
+            // Only reassign when the current label is truly isolated (≤20% of votes)
+            // AND the winner strongly dominates (≥70% of votes). At real boundaries both
+            // labels share ~50% so neither condition fires — boundaries are preserved.
+            // Only isolated noise patches trigger a reassignment.
+            const uint16_t curLabel = labels[i];
+            const uint32_t ownVotes = (curLabel < 256) ? voteCount[curLabel] : 0u;
+            if (total > 0
+                && best != curLabel
+                && ownVotes  <= static_cast<uint32_t>(total * 0.20f)
+                && bestCnt   >= static_cast<uint32_t>(total * 0.70f))
+            {
+                newLabels[i] = best;
+            }
         }
 
         labels = newLabels;

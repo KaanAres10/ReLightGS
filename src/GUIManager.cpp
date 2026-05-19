@@ -310,6 +310,192 @@ void GUIManager::buildSceneGridAndAxes()
 
         fgList->PopClipRect();
     }
+
+    // AutoLabeler COLMAP-style camera path / frustum debug overlay
+    if (autoLabelDebugViz && !autoLabelCaptures.empty())
+    {
+        const glm::mat4 V  = glm::make_mat4(gizmoView);
+        const glm::mat4 P  = glm::make_mat4(gizmoProj);
+        const glm::mat4 VP = P * V; // camera positions are world-space
+
+        auto projectPt = [&](glm::vec3 wp) -> std::pair<bool, ImVec2>
+        {
+            glm::vec4 clip = VP * glm::vec4(wp, 1.0f);
+            if (clip.w < 0.001f)
+                return {false, {}};
+            float inv = 1.0f / clip.w;
+            return {true, ImVec2((clip.x * inv * 0.5f + 0.5f) * gizmoW,
+                                 (0.5f - clip.y * inv * 0.5f) * dispH)};
+        };
+
+        // Catmull-Rom spline point
+        auto catmullRom = [](glm::vec3 p0, glm::vec3 p1, glm::vec3 p2, glm::vec3 p3, float t) -> glm::vec3
+        {
+            float t2 = t * t, t3 = t2 * t;
+            return 0.5f * (2.0f * p1
+                         + (-p0 + p2) * t
+                         + (2.0f*p0 - 5.0f*p1 + 4.0f*p2 - p3) * t2
+                         + (-p0 + 3.0f*p1 - 3.0f*p2 + p3) * t3);
+        };
+
+        // Dashed polyline across a list of screen-space points (phase-continuous)
+        auto drawDashedPolyline = [&](ImDrawList *dl, const std::vector<ImVec2> &pts,
+                                      ImU32 col, float thick, float dashPx, float gapPx)
+        {
+            float phase = 0.0f;
+            bool  on    = true;
+            for (int i = 1; i < (int)pts.size(); i++)
+            {
+                ImVec2 a = pts[i - 1], b = pts[i];
+                float dx = b.x - a.x, dy = b.y - a.y;
+                float segLen = std::sqrt(dx * dx + dy * dy);
+                if (segLen < 0.1f)
+                    continue;
+                float nx = dx / segLen, ny = dy / segLen;
+                float pos = 0.0f;
+                while (pos < segLen)
+                {
+                    float step = (on ? dashPx : gapPx) - phase;
+                    float end  = pos + step;
+                    if (end >= segLen)
+                    {
+                        if (on)
+                            dl->AddLine(ImVec2(a.x + nx * pos, a.y + ny * pos),
+                                        ImVec2(a.x + nx * segLen, a.y + ny * segLen), col, thick);
+                        phase += segLen - pos;
+                        pos = segLen;
+                    }
+                    else
+                    {
+                        if (on)
+                            dl->AddLine(ImVec2(a.x + nx * pos, a.y + ny * pos),
+                                        ImVec2(a.x + nx * end, a.y + ny * end), col, thick);
+                        pos   = end;
+                        phase = 0.0f;
+                        on    = !on;
+                    }
+                }
+            }
+        };
+
+        // Build frustum corners for one camera in world space
+        auto frustumCorners = [&](const AutoLabelCapture &c, float scale)
+            -> std::array<glm::vec3, 5> // [apex, TL, TR, BR, BL]
+        {
+            glm::vec3 pos(c.position[0], c.position[1], c.position[2]);
+            glm::vec3 tgt(c.target[0],   c.target[1],   c.target[2]);
+            glm::vec3 fwd = tgt - pos;
+            float dist = glm::length(fwd);
+            if (dist < 1e-5f)
+                return {pos, pos, pos, pos, pos};
+            fwd /= dist;
+
+            float d = dist * scale;
+            glm::vec3 worldUp(0.0f, 1.0f, 0.0f);
+            if (std::abs(glm::dot(fwd, worldUp)) > 0.98f)
+                worldUp = glm::vec3(1.0f, 0.0f, 0.0f);
+            glm::vec3 right = glm::normalize(glm::cross(fwd, worldUp));
+            glm::vec3 up    = glm::cross(right, fwd);
+
+            float half = d * 0.55f;
+            glm::vec3 ctr = pos + fwd * d;
+            return {pos,
+                    ctr + up * half - right * half, // TL
+                    ctr + up * half + right * half, // TR
+                    ctr - up * half + right * half, // BR
+                    ctr - up * half - right * half};// BL
+        };
+
+        ImDrawList *fgList = ImGui::GetForegroundDrawList();
+        fgList->PushClipRect(ImVec2(0.0f, 0.0f), ImVec2(gizmoW, dispH), true);
+
+        // ── Catmull-Rom smooth path ───────────────────────────────────────────
+        {
+            const int  N         = (int)autoLabelCaptures.size();
+            const int  steps     = 8; // spline samples per segment
+            std::vector<ImVec2> screenPts;
+            screenPts.reserve(N * steps);
+
+            auto capPos = [&](int idx) -> glm::vec3
+            {
+                idx = std::clamp(idx, 0, N - 1);
+                return {autoLabelCaptures[idx].position[0],
+                        autoLabelCaptures[idx].position[1],
+                        autoLabelCaptures[idx].position[2]};
+            };
+
+            for (int i = 0; i < N - 1; i++)
+            {
+                glm::vec3 p0 = capPos(i - 1), p1 = capPos(i),
+                          p2 = capPos(i + 1), p3 = capPos(i + 2);
+                for (int s = 0; s <= steps; s++)
+                {
+                    float t  = s / float(steps);
+                    auto [ok, sc] = projectPt(catmullRom(p0, p1, p2, p3, t));
+                    if (ok)
+                        screenPts.push_back(sc);
+                }
+            }
+
+            if (screenPts.size() >= 2)
+                drawDashedPolyline(fgList, screenPts,
+                                   IM_COL32(0, 0, 0, 255), 5.0f, 11.0f, 7.0f);
+        }
+
+        // ── frustum pyramids ──────────────────────────────────────────────────
+        ImFont *labelFont  = ImGui::GetFont();
+        const float labelSz = 26.0f;
+
+        for (int i = 0; i < (int)autoLabelCaptures.size(); i++)
+        {
+            const auto &c   = autoLabelCaptures[i];
+            bool selected   = (i == autoLabelDebugSelected);
+
+            ImU32 col;
+            if (selected)
+                col = IM_COL32(255, 230, 40, 255);
+            else if (c.numGaussians == 0)
+                col = IM_COL32(160, 160, 160, 180);
+            else
+                col = IM_COL32(255, 60, 60, 255);
+
+            float thick   = selected ? 3.0f : 2.5f;
+            auto  corners = frustumCorners(c, autoLabelFrustumScale);
+
+            std::array<std::pair<bool, ImVec2>, 5> ss;
+            for (int k = 0; k < 5; k++)
+                ss[k] = projectPt(corners[k]);
+
+            auto line = [&](int a, int b)
+            {
+                if (ss[a].first && ss[b].first)
+                    fgList->AddLine(ss[a].second, ss[b].second, col, thick);
+            };
+
+            line(0, 1); line(0, 2); line(0, 3); line(0, 4); // apex → corners
+            line(1, 2); line(2, 3); line(3, 4); line(4, 1); // base rect
+
+            if (ss[0].first)
+            {
+                char lbl[8];
+                snprintf(lbl, sizeof(lbl), "%d", i);
+                ImVec2 tp(ss[0].second.x + 7.0f, ss[0].second.y - 14.0f);
+                // thick black outline: draw at 8 surrounding offsets
+                ImU32 shadow = IM_COL32(0, 0, 0, 255);
+                for (int ox = -3; ox <= 3; ox += 3)
+                    for (int oy = -3; oy <= 3; oy += 3)
+                        if (ox != 0 || oy != 0)
+                            fgList->AddText(labelFont, labelSz,
+                                            ImVec2(tp.x + ox, tp.y + oy), shadow, lbl);
+                // main text
+                ImU32 txtCol = selected ? IM_COL32(255, 240, 60, 255)
+                                        : IM_COL32(255, 255, 255, 255);
+                fgList->AddText(labelFont, labelSz, tp, txtCol, lbl);
+            }
+        }
+
+        fgList->PopClipRect();
+    }
 }
 
 static void drawWorldAxes(ImDrawList *drawList, const float *view, const float *proj,
@@ -1027,6 +1213,23 @@ void GUIManager::buildGui()
         ImGui::PopStyleColor(2);
 
         ImGui::Spacing();
+        {
+            const char* labelViewItems[] = {"24", "40", "80", "120", "160", "240", "320"};
+            const int   labelViewValues[] = {24, 40, 80, 120, 160, 240, 320};
+            int labelViewIndex = 0;
+            if      (autoLabelViewCount >= 320) labelViewIndex = 6;
+            else if (autoLabelViewCount >= 240) labelViewIndex = 5;
+            else if (autoLabelViewCount >= 160) labelViewIndex = 4;
+            else if (autoLabelViewCount >= 120) labelViewIndex = 3;
+            else if (autoLabelViewCount >= 80)  labelViewIndex = 2;
+            else if (autoLabelViewCount >= 40)  labelViewIndex = 1;
+            ImGui::Text("Capture Views");
+            ImGui::SetNextItemWidth(-1.0f);
+            if (ImGui::Combo("##autoLabelViews", &labelViewIndex, labelViewItems, IM_ARRAYSIZE(labelViewItems)))
+                autoLabelViewCount = labelViewValues[labelViewIndex];
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("First 40 views use the current orbit sweep. Extra views are AABB-fitted overview captures. Higher counts improve coverage but take longer.");
+        }
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.35f, 0.55f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.28f, 0.46f, 0.70f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.15f, 0.28f, 0.45f, 1.0f));
@@ -1036,8 +1239,71 @@ void GUIManager::buildGui()
         }
         ImGui::PopStyleColor(3);
         ImGui::Checkbox("Show Labels", &showLabels);
-        ImGui::SameLine();
-        ImGui::Checkbox("Smoothing", &autoLabelSmoothingEnabled);
+
+        if (!autoLabelCaptures.empty())
+        {
+            ImGui::Checkbox("Capture Debug Viz", &autoLabelDebugViz);
+            if (autoLabelDebugViz)
+            {
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(72.0f);
+                ImGui::SliderFloat("##frustScale", &autoLabelFrustumScale, 0.02f, 0.60f, "sz%.2f");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Frustum display size (fraction of cam→target distance)");
+
+                {
+                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.09f, 0.09f, 0.11f, 1.0f));
+                ImGui::BeginChild("##autolabel_debug", ImVec2(-1.0f, 130.0f), true,
+                                  ImGuiWindowFlags_HorizontalScrollbar);
+
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.55f, 0.65f, 1.0f));
+                ImGui::TextUnformatted("#   Position (xyz)              Splats  Labels");
+                ImGui::PopStyleColor();
+                ImGui::Separator();
+
+                for (int i = 0; i < (int)autoLabelCaptures.size(); i++)
+                {
+                    const auto &c = autoLabelCaptures[i];
+                    bool selected = (autoLabelDebugSelected == i);
+
+                    if (selected)
+                        ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.35f, 0.30f, 0.10f, 1.0f));
+
+                    char line[128];
+                    if (c.numGaussians == 0)
+                        snprintf(line, sizeof(line), "%-3d  skipped (0 splats)", i);
+                    else if (c.numLabels >= 0)
+                        snprintf(line, sizeof(line), "%-3d  %7.3f %7.3f %7.3f   %6u  %d",
+                                 i, c.position[0], c.position[1], c.position[2],
+                                 c.numGaussians, c.numLabels);
+                    else
+                        snprintf(line, sizeof(line), "%-3d  %7.3f %7.3f %7.3f   %6u  --",
+                                 i, c.position[0], c.position[1], c.position[2],
+                                 c.numGaussians);
+
+                    if (ImGui::Selectable(line, selected, 0, ImVec2(0.0f, 0.0f)))
+                        autoLabelDebugSelected = selected ? -1 : i;
+
+                    if (selected)
+                        ImGui::PopStyleColor();
+                }
+
+                ImGui::EndChild();
+                ImGui::PopStyleColor();
+
+                if (autoLabelDebugSelected >= 0 && autoLabelDebugSelected < (int)autoLabelCaptures.size())
+                {
+                    const auto &sel = autoLabelCaptures[autoLabelDebugSelected];
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.80f, 0.40f, 1.0f));
+                    ImGui::Text("Frame %d  pos(%.3f, %.3f, %.3f)  tgt(%.3f, %.3f, %.3f)",
+                                sel.index,
+                                sel.position[0], sel.position[1], sel.position[2],
+                                sel.target[0],   sel.target[1],   sel.target[2]);
+                    ImGui::PopStyleColor();
+                }
+                } // inner table block
+            }
+        }
     }
 
     ImGui::Spacing();

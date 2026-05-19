@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <array>
+#include <unordered_set>
 #include <cctype>
 #include <iomanip>
 #include <initializer_list>
@@ -177,7 +178,8 @@ namespace
                                                                        float preferredFocusDistance,
                                                                        float fovDeg,
                                                                        float nearPlane,
-                                                                       float farPlane)
+                                                                       float farPlane,
+                                                                       uint32_t maxViews = 48u)
     {
         const glm::vec3 worldUp(0.0f, 1.0f, 0.0f);
         const glm::vec3 forward = glm::mat3_cast(baseRotation) * glm::vec3(0.0f, 0.0f, -1.0f);
@@ -199,13 +201,16 @@ namespace
             distance = minDistance;
         }
 
+        const uint32_t clampedMax = std::max(maxViews, 1u);
         std::vector<AutoLabeler::LabelCamera> cameras;
-        cameras.reserve(48);
+        cameras.reserve(clampedMax);
         cameras.push_back(makeLabelCameraFromRotation(basePosition, baseRotation, focus,
                                                       fovDeg, nearPlane, farPlane));
 
         auto addOrbitView = [&](float yawDeg, float pitchDeg)
         {
+            if (cameras.size() >= clampedMax)
+                return;
             glm::vec3 offset = glm::vec3(
                 glm::rotate(glm::mat4(1.0f), glm::radians(yawDeg), worldUp) * glm::vec4(baseOffset, 0.0f));
 
@@ -662,11 +667,6 @@ namespace
         }
     }
 
-    const char *captureLabelSmoothingName(const GUIManager &gui)
-    {
-        return gui.autoLabelSmoothingEnabled ? "smoothing" : "no-smoothing";
-    }
-
     const char *captureNormalModeName(int mode)
     {
         switch (mode)
@@ -778,15 +778,10 @@ namespace
         const bool includeDepthFilterMode = gui.depthVizEnabled || gui.normalVizEnabled || gui.litVizEnabled;
         const bool includeNormalMode = gui.normalVizEnabled || gui.litVizEnabled;
         const bool includeShadowMode = gui.litVizEnabled;
-        const bool includeLabelSmoothingMode = gui.litVizEnabled && gui.showLabels;
-
         auto buildPath = [&](uint32_t captureIndex)
         {
             std::ostringstream name;
             name << sceneToken << "_" << captureViewModeName(gui);
-
-            if (includeLabelSmoothingMode)
-                name << "_" << captureLabelSmoothingName(gui);
 
             if (includeDepthMode)
                 name << "_" << captureDepthModeName(gui);
@@ -831,6 +826,47 @@ namespace
     std::string rawLabelCachePath(const std::string &scenePath)
     {
         return scenePath + ".labels.raw.bin";
+    }
+
+    std::string labelCaptureDebugPath(const std::string &scenePath)
+    {
+        return scenePath + ".label_captures.bin";
+    }
+
+    static constexpr uint32_t CAPTURE_DEBUG_MAGIC   = 0x43415053u; // "CAPS"
+    static constexpr uint32_t CAPTURE_DEBUG_VERSION = 1u;
+
+    void saveLabelCaptures(const std::string &scenePath,
+                           const std::vector<GUIManager::AutoLabelCapture> &caps)
+    {
+        std::ofstream f(labelCaptureDebugPath(scenePath), std::ios::binary);
+        if (!f) return;
+        f.write(reinterpret_cast<const char*>(&CAPTURE_DEBUG_MAGIC),   4);
+        f.write(reinterpret_cast<const char*>(&CAPTURE_DEBUG_VERSION), 4);
+        uint32_t cnt = static_cast<uint32_t>(caps.size());
+        f.write(reinterpret_cast<const char*>(&cnt), 4);
+        uint32_t stride = sizeof(GUIManager::AutoLabelCapture);
+        f.write(reinterpret_cast<const char*>(&stride), 4);
+        f.write(reinterpret_cast<const char*>(caps.data()), caps.size() * stride);
+    }
+
+    bool loadLabelCaptures(const std::string &scenePath,
+                           std::vector<GUIManager::AutoLabelCapture> &caps)
+    {
+        std::ifstream f(labelCaptureDebugPath(scenePath), std::ios::binary);
+        if (!f) return false;
+        uint32_t magic, version, cnt, stride;
+        f.read(reinterpret_cast<char*>(&magic),   4);
+        f.read(reinterpret_cast<char*>(&version), 4);
+        f.read(reinterpret_cast<char*>(&cnt),     4);
+        f.read(reinterpret_cast<char*>(&stride),  4);
+        if (magic != CAPTURE_DEBUG_MAGIC || version != CAPTURE_DEBUG_VERSION)
+            return false;
+        if (stride != sizeof(GUIManager::AutoLabelCapture))
+            return false;
+        caps.resize(cnt);
+        f.read(reinterpret_cast<char*>(caps.data()), cnt * stride);
+        return f.good();
     }
 
     bool hasExtension(const std::string &path, const char *extension)
@@ -1061,6 +1097,189 @@ namespace
         if (bakeRes >= 2048u || viewCount >= 120u)
             return 4096.0f;
         return 65535.0f;
+    }
+
+    // Shared two-tier orbital view generator used by both AO bake and auto label.
+    // Tier 1 (up to 40 views): pitch/yaw sweep around captureFocus at user distance.
+    // Tier 2 AO   (closeRange=false): AABB-fitted wide-FOV overview at scene-covering distance.
+    // Tier 2 label (closeRange=true) : golden-ratio sphere at the same distance as tier 1.
+    std::vector<AutoLabeler::LabelCamera> buildOrbitalLabelViews(
+        uint32_t viewCount,
+        glm::vec3 captureFocus,
+        glm::vec3 baseOffset,
+        float distance,
+        glm::mat4 modelMat,
+        const GSScene *scene,
+        glm::quat cameraRotation,
+        float nearPlane,
+        float farPlane,
+        float localFov = 60.0f,
+        float overviewFov = 28.0f,
+        bool closeRangeOverview = false)
+    {
+        std::vector<AutoLabeler::LabelCamera> cameras;
+        cameras.reserve(viewCount);
+
+        auto addOrbitCamera = [&](const glm::vec3 &focus,
+                                  const glm::vec3 &seedOffset,
+                                  float targetDistance,
+                                  float yawDeg,
+                                  float pitchDeg,
+                                  float fovDeg)
+        {
+            glm::vec3 offset = glm::vec3(
+                glm::rotate(glm::mat4(1.0f), glm::radians(yawDeg), glm::vec3(0.0f, 1.0f, 0.0f)) *
+                glm::vec4(seedOffset, 0.0f));
+
+            glm::vec3 viewForward = glm::normalize(-offset);
+            glm::vec3 right = glm::cross(viewForward, glm::vec3(0.0f, 1.0f, 0.0f));
+            if (glm::dot(right, right) < 1e-6f)
+                right = glm::mat3_cast(cameraRotation) * glm::vec3(1.0f, 0.0f, 0.0f);
+            right = glm::normalize(right);
+            offset = glm::vec3(
+                glm::rotate(glm::mat4(1.0f), glm::radians(pitchDeg), right) *
+                glm::vec4(offset, 0.0f));
+            if (glm::dot(offset, offset) > 1e-6f)
+                offset = glm::normalize(offset) * targetDistance;
+
+            cameras.push_back(makeOrbitLabelCamera(focus + offset, focus, fovDeg, nearPlane, farPlane));
+        };
+
+        const std::array<float, 7> allPitches = {0.0f, 20.0f, -20.0f, 40.0f, -40.0f, 60.0f, -60.0f};
+        const uint32_t localViewCount = std::min(viewCount, 40u);
+        const uint32_t localPitchCount = gaussianSSAOPitchCountForViews(localViewCount);
+        constexpr uint32_t localYawCount = 8u;
+        for (uint32_t pi = 0; pi < localPitchCount && cameras.size() < localViewCount; pi++)
+        {
+            const float pitchDeg = allPitches[pi];
+            for (uint32_t yi = 0; yi < localYawCount && cameras.size() < localViewCount; yi++)
+            {
+                float yawDeg = 360.0f * static_cast<float>(yi) / static_cast<float>(localYawCount);
+                if (yawDeg > 180.0f)
+                    yawDeg -= 360.0f;
+                addOrbitCamera(captureFocus, baseOffset, distance, yawDeg, pitchDeg, localFov);
+            }
+        }
+
+        if (cameras.size() < viewCount)
+        {
+            if (closeRangeOverview)
+            {
+                // Tier 2 for labeling: moderate zoom-out (2.5x user distance) spread over
+                // a full sphere via golden-ratio distribution. Capped at the AABB fitting
+                // distance so it never pulls back further than the scene requires.
+                float overviewDist = distance * 2.5f;
+                if (scene)
+                {
+                    const glm::vec3 bMin = scene->getBoundsMin();
+                    const glm::vec3 bMax = scene->getBoundsMax();
+                    glm::vec3 worldMin(0.0f), worldMax(0.0f);
+                    bool haveBounds = false;
+                    for (uint32_t corner = 0; corner < 8u; corner++)
+                    {
+                        glm::vec3 p((corner & 1u) ? bMax.x : bMin.x,
+                                    (corner & 2u) ? bMax.y : bMin.y,
+                                    (corner & 4u) ? bMax.z : bMin.z);
+                        p = glm::vec3(modelMat * glm::vec4(p, 1.0f));
+                        if (!haveBounds) { worldMin = worldMax = p; haveBounds = true; }
+                        else { worldMin = glm::min(worldMin, p); worldMax = glm::max(worldMax, p); }
+                    }
+                    if (haveBounds)
+                    {
+                        const float sceneRadius = glm::length(worldMax - worldMin) * 0.5f;
+                        const float aabbDist = sceneRadius / std::max(std::tan(glm::radians(localFov * 0.5f)), 1e-3f)
+                                               + sceneRadius * 0.5f;
+                        overviewDist = std::min(overviewDist, aabbDist);
+                        overviewDist = std::max(overviewDist, distance);
+                    }
+                }
+
+                const uint32_t extra = viewCount - static_cast<uint32_t>(cameras.size());
+                for (uint32_t idx = 0; idx < extra; idx++)
+                {
+                    const float i = static_cast<float>(idx) + 0.5f;
+                    const float z = 1.0f - 2.0f * i / static_cast<float>(extra);
+                    const float r = std::sqrt(std::max(0.0f, 1.0f - z * z));
+                    const float theta = 6.28318530718f * i / 1.61803398875f;
+                    glm::vec3 dir(std::cos(theta) * r, z, std::sin(theta) * r);
+                    if (glm::dot(dir, dir) < 1e-6f)
+                        dir = glm::vec3(0.0f, 1.0f, 0.0f);
+                    dir = glm::normalize(dir);
+                    cameras.push_back(makeOrbitLabelCamera(captureFocus + dir * overviewDist,
+                                                           captureFocus, localFov, nearPlane, farPlane));
+                }
+            }
+            else
+            {
+                // Tier 2 for AO: pull back to fit the whole AABB using a wide overview FOV.
+                glm::vec3 worldMin(0.0f);
+                glm::vec3 worldMax(0.0f);
+                bool haveWorldBounds = false;
+                if (scene)
+                {
+                    const glm::vec3 bMin = scene->getBoundsMin();
+                    const glm::vec3 bMax = scene->getBoundsMax();
+                    for (uint32_t corner = 0; corner < 8u; corner++)
+                    {
+                        glm::vec3 p((corner & 1u) ? bMax.x : bMin.x,
+                                    (corner & 2u) ? bMax.y : bMin.y,
+                                    (corner & 4u) ? bMax.z : bMin.z);
+                        p = glm::vec3(modelMat * glm::vec4(p, 1.0f));
+                        if (!haveWorldBounds)
+                        {
+                            worldMin = worldMax = p;
+                            haveWorldBounds = true;
+                        }
+                        else
+                        {
+                            worldMin = glm::min(worldMin, p);
+                            worldMax = glm::max(worldMax, p);
+                        }
+                    }
+                }
+
+                const glm::vec3 sceneFocus = haveWorldBounds ? (worldMin + worldMax) * 0.5f : captureFocus;
+                const glm::vec3 sceneExtent = haveWorldBounds ? (worldMax - worldMin) : glm::vec3(distance);
+                float sceneRadius = glm::length(sceneExtent) * 0.5f;
+                if (!std::isfinite(sceneRadius) || sceneRadius < 0.25f)
+                    sceneRadius = std::max(distance, 0.25f);
+
+                const float overviewTan = std::tan(glm::radians(overviewFov) * 0.5f);
+                const float overviewDistance = sceneRadius / std::max(overviewTan, 1e-3f) + sceneRadius * 1.35f;
+                const std::array<glm::vec3, 14> cardinalDirs = {
+                    {{1.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, -1.0f},
+                     {0.0f, 1.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {-1.0f, 1.0f, 1.0f},
+                     {1.0f, 1.0f, -1.0f}, {-1.0f, 1.0f, -1.0f}, {1.0f, -1.0f, 1.0f}, {-1.0f, -1.0f, 1.0f},
+                     {1.0f, -1.0f, -1.0f}, {-1.0f, -1.0f, -1.0f}}};
+
+                for (glm::vec3 dir : cardinalDirs)
+                {
+                    if (cameras.size() >= viewCount)
+                        break;
+                    dir = glm::normalize(dir);
+                    cameras.push_back(makeOrbitLabelCamera(sceneFocus + dir * overviewDistance,
+                                                           sceneFocus, overviewFov, nearPlane, farPlane));
+                }
+
+                const uint32_t overviewTotal = std::max(1u, viewCount - localViewCount);
+                uint32_t overviewIndex = 0;
+                while (cameras.size() < viewCount)
+                {
+                    const float i = static_cast<float>(overviewIndex++) + 0.5f;
+                    const float z = 1.0f - 2.0f * i / static_cast<float>(overviewTotal);
+                    const float r = std::sqrt(std::max(0.0f, 1.0f - z * z));
+                    const float theta = 6.28318530718f * i / 1.61803398875f;
+                    glm::vec3 dir(std::cos(theta) * r, z, std::sin(theta) * r);
+                    if (glm::dot(dir, dir) < 1e-6f)
+                        dir = glm::vec3(0.0f, 1.0f, 0.0f);
+                    dir = glm::normalize(dir);
+                    cameras.push_back(makeOrbitLabelCamera(sceneFocus + dir * overviewDistance,
+                                                           sceneFocus, overviewFov, nearPlane, farPlane));
+                }
+            }
+        }
+
+        return cameras;
     }
 }
 
@@ -1428,11 +1647,13 @@ void Renderer::closeScene()
     guiManager.materialPreviewMode = 0;
     guiManager.pendingReferenceView = false;
     guiManager.autoLabelPending = false;
+    guiManager.autoLabelCaptures.clear();
+    guiManager.autoLabelDebugSelected = -1;
+    guiManager.autoLabelDebugViz = false;
     guiManager.showLabels = false;
     guiManager.sceneName.clear();
     guiManager.gaussianCount = 0;
     rawGaussianLabelMaterials.clear();
-    smoothedGaussianLabelMaterials.clear();
     activeLabelMaterialSource = LabelMaterialSource::Default;
     shadowCacheValid = false;
     shadowRenderThisFrame_ = false;
@@ -1784,7 +2005,6 @@ void Renderer::loadScenePresetFromJson(const std::string &json, const std::files
     jsonReadFloat(json, "grid_size", guiManager.gridSize);
 
     jsonReadBool(json, "show_labels", guiManager.showLabels);
-    jsonReadBool(json, "smoothing", guiManager.autoLabelSmoothingEnabled);
 
     jsonReadBool(json, "depth_viz_enabled", guiManager.depthVizEnabled);
     jsonReadFloat(json, "depth_viz_near", guiManager.depthVizNear);
@@ -2378,21 +2598,7 @@ void Renderer::createGaussianMaterialBuffer()
     uint32_t n = scene->getNumVertices();
     gaussianMaterials.assign(n, {100u, 0.70f, 0.15f, 0.70f, 0.00f});
     rawGaussianLabelMaterials.clear();
-    smoothedGaussianLabelMaterials.clear();
     activeLabelMaterialSource = LabelMaterialSource::Default;
-
-    std::string cachePath = smoothedLabelCachePath(configuration.scene);
-    if (std::filesystem::exists(cachePath))
-    {
-        std::vector<AutoLabeler::GaussianMaterial> cached;
-        if (AutoLabeler::loadCache(cachePath, cached, n))
-        {
-            spdlog::info("AutoLabeler: loaded smoothed label cache from {}", cachePath);
-            smoothedGaussianLabelMaterials = std::move(cached);
-        }
-        else
-            spdlog::warn("AutoLabeler: cache mismatch or corrupt at {}", cachePath);
-    }
 
     std::string rawCachePath = rawLabelCachePath(configuration.scene);
     if (std::filesystem::exists(rawCachePath))
@@ -2402,6 +2608,12 @@ void Renderer::createGaussianMaterialBuffer()
         {
             spdlog::info("AutoLabeler: loaded raw label cache from {}", rawCachePath);
             rawGaussianLabelMaterials = std::move(cached);
+
+            // Restore capture debug records so the debug viz is available immediately
+            guiManager.autoLabelCaptures.clear();
+            if (loadLabelCaptures(configuration.scene, guiManager.autoLabelCaptures))
+                spdlog::info("AutoLabeler: loaded {} capture debug records",
+                             guiManager.autoLabelCaptures.size());
         }
         else
             spdlog::warn("AutoLabeler: raw cache mismatch or corrupt at {}", rawCachePath);
@@ -2444,36 +2656,14 @@ bool Renderer::applyLabelMaterialSelection(bool forceApply, bool uploadToGpu)
 
     const uint32_t n = scene->getNumVertices();
     const bool rawReady = rawGaussianLabelMaterials.size() == n;
-    const bool smoothedReady = smoothedGaussianLabelMaterials.size() == n;
 
     const std::vector<AutoLabeler::GaussianMaterial> *selected = nullptr;
     LabelMaterialSource selectedSource = LabelMaterialSource::Default;
 
-    if (guiManager.autoLabelSmoothingEnabled)
+    if (rawReady)
     {
-        if (smoothedReady)
-        {
-            selected = &smoothedGaussianLabelMaterials;
-            selectedSource = LabelMaterialSource::Smoothed;
-        }
-        else if (rawReady)
-        {
-            selected = &rawGaussianLabelMaterials;
-            selectedSource = LabelMaterialSource::Raw;
-        }
-    }
-    else
-    {
-        if (rawReady)
-        {
-            selected = &rawGaussianLabelMaterials;
-            selectedSource = LabelMaterialSource::Raw;
-        }
-        else if (smoothedReady)
-        {
-            selected = &smoothedGaussianLabelMaterials;
-            selectedSource = LabelMaterialSource::Smoothed;
-        }
+        selected = &rawGaussianLabelMaterials;
+        selectedSource = LabelMaterialSource::Raw;
     }
 
     if (!selected)
@@ -5438,124 +5628,9 @@ void Renderer::runGaussianSSAOBake()
         distance = 0.25f;
     }
 
-    auto addOrbitCamera = [&](std::vector<AutoLabeler::LabelCamera> &out,
-                              const glm::vec3 &focus,
-                              const glm::vec3 &seedOffset,
-                              float targetDistance,
-                              float yawDeg,
-                              float pitchDeg,
-                              float fovDeg)
-    {
-        glm::vec3 offset = glm::vec3(
-            glm::rotate(glm::mat4(1.0f), glm::radians(yawDeg), glm::vec3(0.0f, 1.0f, 0.0f)) *
-            glm::vec4(seedOffset, 0.0f));
-
-        glm::vec3 viewForward = glm::normalize(-offset);
-        glm::vec3 right = glm::cross(viewForward, glm::vec3(0.0f, 1.0f, 0.0f));
-        if (glm::dot(right, right) < 1e-6f)
-        {
-            right = glm::mat3_cast(camera.rotation) * glm::vec3(1.0f, 0.0f, 0.0f);
-        }
-        right = glm::normalize(right);
-        offset = glm::vec3(
-            glm::rotate(glm::mat4(1.0f), glm::radians(pitchDeg), right) *
-            glm::vec4(offset, 0.0f));
-        if (glm::dot(offset, offset) > 1e-6f)
-        {
-            offset = glm::normalize(offset) * targetDistance;
-        }
-
-        out.push_back(makeOrbitLabelCamera(focus + offset, focus,
-                                           fovDeg, bakeNearPlane, bakeFarPlane));
-    };
-
-    const std::array<float, 7> allPitches = {0.0f, 20.0f, -20.0f, 40.0f, -40.0f, 60.0f, -60.0f};
-    std::vector<AutoLabeler::LabelCamera> cameras;
-    cameras.reserve(viewCount);
-
-    const uint32_t localViewCount = std::min(viewCount, 40u);
-    const uint32_t localPitchCount = gaussianSSAOPitchCountForViews(localViewCount);
-    constexpr uint32_t localYawCount = 8u;
-    for (uint32_t pi = 0; pi < localPitchCount && cameras.size() < localViewCount; pi++)
-    {
-        const float pitchDeg = allPitches[pi];
-        for (uint32_t yi = 0; yi < localYawCount && cameras.size() < localViewCount; yi++)
-        {
-            float yawDeg = 360.0f * static_cast<float>(yi) / static_cast<float>(localYawCount);
-            if (yawDeg > 180.0f)
-            {
-                yawDeg -= 360.0f;
-            }
-
-            addOrbitCamera(cameras, captureFocus, baseOffset, distance, yawDeg, pitchDeg, localFov);
-        }
-    }
-
-    if (cameras.size() < viewCount)
-    {
-        glm::vec3 worldMin(0.0f);
-        glm::vec3 worldMax(0.0f);
-        bool haveWorldBounds = false;
-        const glm::vec3 bMin = scene->getBoundsMin();
-        const glm::vec3 bMax = scene->getBoundsMax();
-        for (uint32_t corner = 0; corner < 8u; corner++)
-        {
-            glm::vec3 p((corner & 1u) ? bMax.x : bMin.x,
-                        (corner & 2u) ? bMax.y : bMin.y,
-                        (corner & 4u) ? bMax.z : bMin.z);
-            p = glm::vec3(modelMat * glm::vec4(p, 1.0f));
-            if (!haveWorldBounds)
-            {
-                worldMin = worldMax = p;
-                haveWorldBounds = true;
-            }
-            else
-            {
-                worldMin = glm::min(worldMin, p);
-                worldMax = glm::max(worldMax, p);
-            }
-        }
-
-        glm::vec3 sceneFocus = haveWorldBounds ? (worldMin + worldMax) * 0.5f : captureFocus;
-        glm::vec3 sceneExtent = haveWorldBounds ? (worldMax - worldMin) : glm::vec3(distance);
-        float sceneRadius = glm::length(sceneExtent) * 0.5f;
-        if (!std::isfinite(sceneRadius) || sceneRadius < 0.25f)
-        {
-            sceneRadius = std::max(distance, 0.25f);
-            sceneFocus = captureFocus;
-        }
-
-        const float overviewTan = std::tan(glm::radians(overviewFov) * 0.5f);
-        const float overviewDistance = sceneRadius / std::max(overviewTan, 1e-3f) + sceneRadius * 1.35f;
-        const std::array<glm::vec3, 14> cardinalDirs = {{{1.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {-1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, -1.0f}, {-1.0f, 1.0f, -1.0f}, {1.0f, -1.0f, 1.0f}, {-1.0f, -1.0f, 1.0f}, {1.0f, -1.0f, -1.0f}, {-1.0f, -1.0f, -1.0f}}};
-
-        for (glm::vec3 dir : cardinalDirs)
-        {
-            if (cameras.size() >= viewCount)
-                break;
-            dir = glm::normalize(dir);
-            cameras.push_back(makeOrbitLabelCamera(sceneFocus + dir * overviewDistance,
-                                                   sceneFocus, overviewFov,
-                                                   bakeNearPlane, bakeFarPlane));
-        }
-
-        const uint32_t overviewTotal = std::max(1u, viewCount - localViewCount);
-        uint32_t overviewIndex = 0;
-        while (cameras.size() < viewCount)
-        {
-            const float i = static_cast<float>(overviewIndex++) + 0.5f;
-            const float z = 1.0f - 2.0f * i / static_cast<float>(overviewTotal);
-            const float r = std::sqrt(std::max(0.0f, 1.0f - z * z));
-            const float theta = 6.28318530718f * i / 1.61803398875f;
-            glm::vec3 dir(std::cos(theta) * r, z, std::sin(theta) * r);
-            if (glm::dot(dir, dir) < 1e-6f)
-                dir = glm::vec3(0.0f, 1.0f, 0.0f);
-            dir = glm::normalize(dir);
-            cameras.push_back(makeOrbitLabelCamera(sceneFocus + dir * overviewDistance,
-                                                   sceneFocus, overviewFov,
-                                                   bakeNearPlane, bakeFarPlane));
-        }
-    }
+    std::vector<AutoLabeler::LabelCamera> cameras = buildOrbitalLabelViews(
+        viewCount, captureFocus, baseOffset, distance, modelMat, scene.get(),
+        camera.rotation, bakeNearPlane, bakeFarPlane, localFov, overviewFov);
 
     auto ensureSortCapacity = [&]()
     {
@@ -7894,8 +7969,7 @@ std::string Renderer::buildCapturePresetJson(const std::string &imagePath)
     f << "    \"grid_size\": " << guiManager.gridSize << "\n";
     f << "  },\n";
     f << "  \"labeling\": {\n";
-    f << "    \"show_labels\": " << (guiManager.showLabels ? "true" : "false") << ",\n";
-    f << "    \"smoothing\": " << (guiManager.autoLabelSmoothingEnabled ? "true" : "false") << "\n";
+    f << "    \"show_labels\": " << (guiManager.showLabels ? "true" : "false") << "\n";
     f << "  },\n";
     f << "  \"visualization\": {\n";
     f << "    \"depth_viz_enabled\": " << (guiManager.depthVizEnabled ? "true" : "false") << ",\n";
@@ -7969,21 +8043,33 @@ void Renderer::runAutoLabeling()
     }
 
     glm::vec3 captureFocus = camera.position + cameraForward * captureDistance;
-    glm::quat captureRotation = camera.rotation;
     if (guiManager.cameraMode == 0 && glm::dot(camera.position - orbitTarget, camera.position - orbitTarget) > 1e-6f)
     {
         captureFocus = orbitTarget;
         captureDistance = glm::length(camera.position - captureFocus);
-        glm::mat4 orbitView = glm::lookAt(camera.position, captureFocus, glm::vec3(0.0f, 1.0f, 0.0f));
-        captureRotation = glm::normalize(glm::quat_cast(glm::mat3(glm::inverse(orbitView))));
     }
 
-    std::vector<AutoLabeler::LabelCamera> cameras = generateAdaptiveCaptureViews(
-        camera.position, captureRotation, captureFocus, captureDistance,
-        fov, labelNearPlane, labelFarPlane);
-    spdlog::info("AutoLabeler: using adaptive capture sweep from current camera (focus distance {:.3f})",
-                 captureDistance);
+    glm::vec3 baseOffset = camera.position - captureFocus;
+    if (!std::isfinite(glm::length(baseOffset)) || glm::dot(baseOffset, baseOffset) < 1e-6f)
+        baseOffset = -cameraForward * std::max(captureDistance, 0.5f);
+    float distance = glm::length(baseOffset);
+    if (distance < 0.25f)
+    {
+        baseOffset = glm::normalize(baseOffset) * 0.25f;
+        distance = 0.25f;
+    }
+
+    const uint32_t labelViewCount = static_cast<uint32_t>(std::max(guiManager.autoLabelViewCount, 1));
+    std::vector<AutoLabeler::LabelCamera> cameras = buildOrbitalLabelViews(
+        labelViewCount, captureFocus, baseOffset, distance, modelMat, scene.get(),
+        camera.rotation, labelNearPlane, labelFarPlane, fov, 28.0f, true);
+    spdlog::info("AutoLabeler: orbital sweep from current camera focus (distance {:.3f}, {} views)",
+                 captureDistance, cameras.size());
     spdlog::info("AutoLabeler: {} label views", cameras.size());
+
+    guiManager.autoLabelCaptures.clear();
+    guiManager.autoLabelDebugSelected = -1;
+    guiManager.autoLabelCaptures.reserve(cameras.size());
 
     const std::filesystem::path autoLabelDir = autoLabelDirectoryForScene(configuration.scene);
     const std::filesystem::path autoLabelViewsDir = autoLabelDir / "views";
@@ -8039,6 +8125,17 @@ void Renderer::runAutoLabeling()
         }
 
         uint32_t numInstances = totalSumBufferHost->readOne<uint32_t>();
+
+        {
+            GUIManager::AutoLabelCapture rec{};
+            rec.position[0] = cam.position.x; rec.position[1] = cam.position.y; rec.position[2] = cam.position.z;
+            rec.target[0]   = cam.target.x;   rec.target[1]   = cam.target.y;   rec.target[2]   = cam.target.z;
+            rec.index        = vi;
+            rec.numGaussians = numInstances;
+            rec.numLabels    = -1;
+            guiManager.autoLabelCaptures.push_back(rec);
+        }
+
         if (numInstances == 0)
         {
             spdlog::warn("AutoLabeler: view {} has 0 visible splats, skipping", vi);
@@ -8116,43 +8213,31 @@ void Renderer::runAutoLabeling()
     // Call Python segmentation
     autoLabeler.callPython(autoLabelViewsDir.string(), autoLabelMasksDir.string());
 
-    // Load Python masks
+    // Load Python masks and count unique labels per view for debug visualization
     for (int vi = 0; vi < static_cast<int>(cameras.size()); vi++)
     {
         const std::string maskPath = numberedAutoLabelPath(autoLabelMasksDir, "mask_", vi, ".bin").string();
-        AutoLabeler::loadMaskBin(labelViews[vi], maskPath);
+        if (AutoLabeler::loadMaskBin(labelViews[vi], maskPath))
+        {
+            std::unordered_set<uint16_t> seen;
+            for (uint16_t lbl : labelViews[vi].labels)
+                if (lbl != 0 && lbl != 100)
+                    seen.insert(lbl);
+            // autoLabelCaptures may have fewer entries than cameras if early views were skipped
+            // Match by index field
+            for (auto &rec : guiManager.autoLabelCaptures)
+                if (rec.index == vi) { rec.numLabels = static_cast<int>(seen.size()); break; }
+        }
     }
 
     // Lift labels to per-Gaussian assignments
     std::vector<AutoLabeler::GaussianMaterial> labeled;
     autoLabeler.buildLabels(scene->getNumVertices(), labelViews, labeled);
     rawGaussianLabelMaterials = labeled;
-    smoothedGaussianLabelMaterials = labeled;
-
-    // 3D spatial smoothing: majority vote among spatially close Gaussians
-    {
-        auto bytes = scene->vertexBuffer->download();
-        const size_t stride = sizeof(GSScene::Vertex);
-        size_t count = bytes.size() / stride;
-        std::vector<glm::vec3> positions(count);
-        std::vector<float> scales(count);
-        for (size_t i = 0; i < count; i++)
-        {
-            const auto *v = reinterpret_cast<const GSScene::Vertex *>(bytes.data() + i * stride);
-            positions[i] = glm::vec3(v->position);
-            scales[i] = std::max({std::exp(v->scale_opacity.x),
-                                  std::exp(v->scale_opacity.y),
-                                  std::exp(v->scale_opacity.z)});
-        }
-        std::nth_element(scales.begin(), scales.begin() + count / 2, scales.end());
-        float smoothRadius = std::max(scales[count / 2] / 8.0f, 0.001f);
-        spdlog::info("AutoLabeler: 3D smoothing radius={:.4f} (Median Gaussian scale), passes=1", smoothRadius);
-        AutoLabeler::smoothLabels(positions, smoothedGaussianLabelMaterials, smoothRadius, 1);
-    }
 
     // Save cache + upload to GPU
     AutoLabeler::saveCache(rawLabelCachePath(configuration.scene), rawGaussianLabelMaterials);
-    AutoLabeler::saveCache(smoothedLabelCachePath(configuration.scene), smoothedGaussianLabelMaterials);
+    saveLabelCaptures(configuration.scene, guiManager.autoLabelCaptures);
     applyLabelMaterialSelection(true, true);
 
     // Restore main camera uniforms so next frame renders correctly

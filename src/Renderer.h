@@ -550,12 +550,10 @@ private:
     std::shared_ptr<Buffer> gaussianMaterialBuffer;
     std::vector<GaussianMaterial> gaussianMaterials;
     std::vector<AutoLabeler::GaussianMaterial> rawGaussianLabelMaterials;
-    std::vector<AutoLabeler::GaussianMaterial> smoothedGaussianLabelMaterials;
 
     enum class LabelMaterialSource {
         Default,
-        Raw,
-        Smoothed
+        Raw
     };
     LabelMaterialSource activeLabelMaterialSource = LabelMaterialSource::Default;
 

@@ -33,6 +33,8 @@
 
 scenes/
 data/
+datasets/
+external/
 
 apps/apple/VulkanSplatting/shaders.h
 apps/apple/MoltenVK

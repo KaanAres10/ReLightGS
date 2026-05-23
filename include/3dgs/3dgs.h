@@ -22,6 +22,13 @@ public:
         bool enableGui = false;
 
         std::shared_ptr<Window> window;
+
+        // Batch evaluation (activated when evalJson is non-empty)
+        std::string evalJson;               // path to transforms_test.json
+        std::string evalEnvmap;             // path to .hdr envmap for relighting
+        std::string evalModes = "relight";  // comma-separated: "relight", "normal"
+        uint32_t    evalWidth  = 800;
+        uint32_t    evalHeight = 800;
     };
 
     explicit VulkanSplatting(RendererConfiguration configuration) : configuration(configuration) {}

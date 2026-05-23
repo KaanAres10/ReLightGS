@@ -61,6 +61,11 @@ public:
         }
     };
 
+    struct TransformFrame {
+        Camera      cam;
+        std::string stemName;
+    };
+
     struct NormalsPushConstants {
         uint32_t normalEstMode;
         uint32_t depthFilterMode;
@@ -97,6 +102,10 @@ public:
         float    previewMetallicOvr;     // <0 = use class default
         float    previewDiffuseOvr;      // <0 = use class default
         float    previewSpecularOvr;     // <0 = use class default
+        float    envMapRotationX;        // X-axis rotation of env map in degrees
+        float    envMapRotationY;        // Y-axis rotation of env map in degrees
+        float    envMapRotationZ;        // Z-axis rotation of env map in degrees
+        uint32_t showUndefinedMaterial;  // 1 = show class-0 undefined sphere (orange)
     };
 
     struct DepthVisualizePushConstants {
@@ -315,8 +324,11 @@ public:
         uint32_t  envMapEnabled;
         uint32_t  skyboxEnabled;
         uint32_t  shadowDebugMode;  // 0=off 1=factor 2=depths 3=face
+        float     envMapRotationX;       // env map rotation in degrees
+        float     envMapRotationY;
+        float     envMapRotationZ;
     };
-    static_assert(sizeof(LitUniformBuffer) == 224, "LitUniformBuffer size mismatch");
+    static_assert(sizeof(LitUniformBuffer) == 240, "LitUniformBuffer size mismatch");
 
     struct alignas(16) CubeShadowMatrices {
         glm::mat4 faceViewProj[6];
@@ -812,6 +824,9 @@ private:
 
     void loadCameraJson(const std::string& path);
 
+    bool loadTransformsJson(const std::string& path);
+    void runBatchEval();
+
     void runAutoLabeling();
 
     std::shared_ptr<Buffer> captureReadbackBuffer;
@@ -825,6 +840,11 @@ private:
     float captureCameraFarPlane = 0.0f;
     bool captureFrameInFlight = false;
     uint32_t captureFrameCounter = 0;
+
+    // Batch evaluation
+    std::vector<TransformFrame> batchEvalFrames;
+    std::vector<std::string>    batchEvalModes;
+    std::string                 batchEvalEnvmapStem;
 };
 
 

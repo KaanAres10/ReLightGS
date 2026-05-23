@@ -1239,6 +1239,14 @@ void GUIManager::buildGui()
         }
         ImGui::PopStyleColor(3);
         ImGui::Checkbox("Show Labels", &showLabels);
+        ImGui::Checkbox("Override Fallback Material", &showUndefinedMaterial);
+        if (showUndefinedMaterial) {
+            float colW = (ImGui::GetContentRegionAvail().x - 8.0f) / 2.0f;
+            ImGui::SetNextItemWidth(colW); ImGui::SliderFloat("##undef_diff", &undefinedDiffuse,   0.0f, 1.0f, "Dif%.2f"); ImGui::SameLine();
+            ImGui::SetNextItemWidth(colW); ImGui::SliderFloat("##undef_spec", &undefinedSpecular,  0.0f, 1.0f, "Spc%.2f");
+            ImGui::SetNextItemWidth(colW); ImGui::SliderFloat("##undef_roug", &undefinedRoughness, 0.0f, 1.0f, "Rgh%.2f"); ImGui::SameLine();
+            ImGui::SetNextItemWidth(colW); ImGui::SliderFloat("##undef_meta", &undefinedMetallic,  0.0f, 1.0f, "Met%.2f");
+        }
 
         if (!autoLabelCaptures.empty())
         {
@@ -1512,6 +1520,11 @@ void GUIManager::buildGui()
         ImGui::Spacing();
         if (ImGui::CollapsingHeader("LIGHT##ml", ImGuiTreeNodeFlags_DefaultOpen))
         {
+            ImGui::Checkbox("Analytic Light##mlena", &mlAnalyticLightEnabled);
+
+            if (!mlAnalyticLightEnabled)
+                ImGui::BeginDisabled();
+
             const float thirdW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
             ImGui::Text("Type");
             ImGui::PushStyleColor(ImGuiCol_Button,
@@ -1576,6 +1589,9 @@ void GUIManager::buildGui()
             ImGui::SetNextItemWidth(-1.0f);
             ImGui::SliderFloat("##mllint", &lightIntensity, 0.0f, 20.0f, "%.2f");
 
+            if (!mlAnalyticLightEnabled)
+                ImGui::EndDisabled();
+
             ImGui::Spacing();
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.45f, 0.50f, 1.0f));
             ImGui::TextUnformatted("AMBIENT");
@@ -1588,6 +1604,65 @@ void GUIManager::buildGui()
             ImGui::Text("Strength");
             ImGui::SetNextItemWidth(-1.0f);
             ImGui::SliderFloat("##mlastr", &lightAmbientStrength, 0.0f, 2.0f, "%.2f");
+        }
+
+        // ── Environment Map / IBL ───────────────────────────────────────────
+        ImGui::Spacing();
+        if (ImGui::CollapsingHeader("ENV MAP / IBL##ml", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            ImGui::Spacing();
+            const float halfW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                envMapEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
+            if (ImGui::Button(envMapEnabled ? "IBL  [ON]##ml" : "IBL [OFF]##ml", ImVec2(halfW, 0.0f)))
+                envMapEnabled = !envMapEnabled;
+            ImGui::PopStyleColor(2);
+            ImGui::SameLine(0, 4);
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                envMapSkyboxEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
+            if (ImGui::Button(envMapSkyboxEnabled ? "Skybox  [ON]##ml" : "Skybox [OFF]##ml", ImVec2(-1.0f, 0.0f)))
+                envMapSkyboxEnabled = !envMapSkyboxEnabled;
+            ImGui::PopStyleColor(2);
+
+            ImGui::Spacing();
+            ImGui::Text("HDR File");
+            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 70.0f);
+            ImGui::InputText("##mlenvpath", envMapPath, sizeof(envMapPath),
+                             ImGuiInputTextFlags_ReadOnly);
+            ImGui::SameLine(0, 4);
+#ifdef _WIN32
+            if (ImGui::Button("Open...##mlenv", ImVec2(-1.0f, 0.0f)))
+            {
+                std::string p = openFileDialog(
+                    "HDR Files\0*.hdr\0All Files\0*.*\0", "Open HDR Environment Map");
+                if (!p.empty())
+                {
+                    strncpy(envMapPath, p.c_str(), sizeof(envMapPath) - 1);
+                    envMapPath[sizeof(envMapPath) - 1] = '\0';
+                    pendingEnvMapPath = p;
+                }
+            }
+#endif
+
+            ImGui::Spacing();
+            ImGui::Text("Intensity");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SliderFloat("##mlenvint", &envMapIntensity, 0.0f, 5.0f, "%.2f");
+
+            ImGui::Spacing();
+            ImGui::Text("Rotation");
+            float colW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
+            ImGui::SetNextItemWidth(colW);
+            ImGui::SliderFloat("##mlenvrotX", &mlEnvMapRotationX, -180.0f, 180.0f, "X%.0f");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(colW);
+            ImGui::SliderFloat("##mlenvrotY", &mlEnvMapRotationY, -180.0f, 180.0f, "Y%.0f");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(colW);
+            ImGui::SliderFloat("##mlenvrotZ", &mlEnvMapRotationZ, -180.0f, 180.0f, "Z%.0f");
+            ImGui::Spacing();
         }
 
         ImGui::Spacing();
@@ -2037,6 +2112,13 @@ void GUIManager::buildGui()
             if (ImGui::CollapsingHeader("LIGHT"))
             {
                 ImGui::Spacing();
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                    directLightEnabled ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
+                if (ImGui::Button(directLightEnabled ? "Direct Light  [ON]" : "Direct Light [OFF]", ImVec2(-1.0f, 0.0f)))
+                    directLightEnabled = !directLightEnabled;
+                ImGui::PopStyleColor(2);
+                ImGui::Spacing();
                 ImGui::Text("Type");
                 const float typeW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
                 ImGui::PushStyleColor(ImGuiCol_Button,
@@ -2173,6 +2255,18 @@ void GUIManager::buildGui()
                 ImGui::Text("Intensity");
                 ImGui::SetNextItemWidth(-1.0f);
                 ImGui::SliderFloat("##envint", &envMapIntensity, 0.0f, 5.0f, "%.2f");
+
+                ImGui::Spacing();
+                ImGui::Text("Rotation");
+                float envColW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
+                ImGui::SetNextItemWidth(envColW);
+                ImGui::SliderFloat("##envrotX", &envMapRotationX, -180.0f, 180.0f, "X%.0f");
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(envColW);
+                ImGui::SliderFloat("##envrotY", &envMapRotationY, -180.0f, 180.0f, "Y%.0f");
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(envColW);
+                ImGui::SliderFloat("##envrotZ", &envMapRotationZ, -180.0f, 180.0f, "Z%.0f");
                 ImGui::Spacing();
             }
 

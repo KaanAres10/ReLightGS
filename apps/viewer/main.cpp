@@ -27,6 +27,11 @@ int main(int argc, char** argv) {
     args::ValueFlag<uint32_t> widthFlag{parser, "width", "Set window width", {'w', "width"}};
     args::ValueFlag<uint32_t> heightFlag{parser, "height", "Set window height", {'h', "height"}};
     args::Flag noGuiFlag{parser, "no-gui", "Disable GUI", { "no-gui"}};
+    args::ValueFlag<std::string> evalJsonFlag{parser, "eval-json", "Path to transforms_test.json for batch evaluation", {"eval-json"}};
+    args::ValueFlag<std::string> evalEnvmapFlag{parser, "eval-envmap", "Path to .hdr envmap for relighting evaluation", {"eval-envmap"}};
+    args::ValueFlag<std::string> evalModeFlag{parser, "eval-mode", "Comma-separated eval modes: relight,normal [default: relight]", {"eval-mode"}};
+    args::ValueFlag<uint32_t> evalWidthFlag{parser, "eval-width", "Render width for batch eval [default: 800]", {"eval-width"}};
+    args::ValueFlag<uint32_t> evalHeightFlag{parser, "eval-height", "Render height for batch eval [default: 800]", {"eval-height"}};
     args::Positional<std::string> scenePath{parser, "scene", "Path to scene file"};
 
     try {
@@ -89,8 +94,21 @@ int main(int argc, char** argv) {
         config.enableGui = true;
     }
 
-    auto width = widthFlag ? args::get(widthFlag) : 1600;
-    auto height = heightFlag ? args::get(heightFlag) : 1000;
+    if (evalJsonFlag) {
+        config.evalJson = args::get(evalJsonFlag);
+        config.enableGui = false;
+    }
+    if (evalEnvmapFlag) config.evalEnvmap = args::get(evalEnvmapFlag);
+    if (evalModeFlag)   config.evalModes  = args::get(evalModeFlag);
+    if (evalWidthFlag)  config.evalWidth  = args::get(evalWidthFlag);
+    if (evalHeightFlag) config.evalHeight = args::get(evalHeightFlag);
+
+    uint32_t width  = widthFlag  ? args::get(widthFlag)  : 1600;
+    uint32_t height = heightFlag ? args::get(heightFlag) : 1000;
+    if (!config.evalJson.empty()) {
+        width  = config.evalWidth;
+        height = config.evalHeight;
+    }
 
     config.window = VulkanSplatting::createGlfwWindow("Vulkan Splatting", width, height);
 

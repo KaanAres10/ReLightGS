@@ -1005,6 +1005,36 @@ namespace
         return true;
     }
 
+    // Extract the content between the outermost '[' ']' pair at or after startPos.
+    std::string extractNestedBrackets(const std::string &s, size_t startPos)
+    {
+        size_t pos = s.find('[', startPos);
+        if (pos == std::string::npos) return "";
+        int depth = 0;
+        size_t begin = std::string::npos;
+        for (size_t i = pos; i < s.size(); i++)
+        {
+            if (s[i] == '[') { if (depth++ == 0) begin = i + 1; }
+            else if (s[i] == ']' && --depth == 0)
+                return s.substr(begin, i - begin);
+        }
+        return "";
+    }
+
+    // Extract all floating-point numbers from a string.
+    std::vector<float> extractFloatsFromStr(const std::string &s)
+    {
+        std::vector<float> result;
+        const std::regex re(R"(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)");
+        for (auto it = std::sregex_iterator(s.begin(), s.end(), re);
+             it != std::sregex_iterator(); ++it)
+        {
+            try { result.push_back(std::stof((*it)[0].str())); }
+            catch (...) {}
+        }
+        return result;
+    }
+
     void writeJsonArray(std::ostream &out, const char *name, const float *values, size_t count, int indent)
     {
         out << std::string(indent, ' ') << "\"" << name << "\": [";
@@ -2005,6 +2035,11 @@ void Renderer::loadScenePresetFromJson(const std::string &json, const std::files
     jsonReadFloat(json, "grid_size", guiManager.gridSize);
 
     jsonReadBool(json, "show_labels", guiManager.showLabels);
+    jsonReadBool(json, "show_undefined_material", guiManager.showUndefinedMaterial);
+    jsonReadFloat(json, "undefined_roughness", guiManager.undefinedRoughness);
+    jsonReadFloat(json, "undefined_metallic",  guiManager.undefinedMetallic);
+    jsonReadFloat(json, "undefined_diffuse",   guiManager.undefinedDiffuse);
+    jsonReadFloat(json, "undefined_specular",  guiManager.undefinedSpecular);
 
     jsonReadBool(json, "depth_viz_enabled", guiManager.depthVizEnabled);
     jsonReadFloat(json, "depth_viz_near", guiManager.depthVizNear);
@@ -2044,6 +2079,88 @@ void Renderer::loadScenePresetFromJson(const std::string &json, const std::files
     jsonReadFloat(json, "preview_metallic_override", guiManager.previewMetallicOvr);
     jsonReadFloat(json, "preview_diffuse_override", guiManager.previewDiffuseOvr);
     jsonReadFloat(json, "preview_specular_override", guiManager.previewSpecularOvr);
+    jsonReadBool(json, "ml_analytic_light_enabled", guiManager.mlAnalyticLightEnabled);
+    jsonReadFloat(json, "ml_env_map_rotation_x", guiManager.mlEnvMapRotationX);
+    jsonReadFloat(json, "ml_env_map_rotation_y", guiManager.mlEnvMapRotationY);
+    jsonReadFloat(json, "ml_env_map_rotation_z", guiManager.mlEnvMapRotationZ);
+
+    // Visualization
+    {
+        uint32_t shMask = guiManager.shDegreesMask;
+        if (jsonReadInt(json, "sh_degrees_mask", reinterpret_cast<int&>(shMask)))
+            guiManager.shDegreesMask = shMask;
+    }
+
+    // Lighting extras
+    jsonReadBool(json, "direct_light_enabled", guiManager.directLightEnabled);
+    jsonReadFloat(json, "spot_inner_angle", guiManager.spotInnerAngle);
+    jsonReadFloat(json, "spot_outer_angle", guiManager.spotOuterAngle);
+    jsonReadInt(json, "shadow_debug_mode", guiManager.shadowDebugMode);
+
+    // Environment map
+    jsonReadBool(json, "env_map_enabled", guiManager.envMapEnabled);
+    jsonReadBool(json, "env_map_skybox_enabled", guiManager.envMapSkyboxEnabled);
+    jsonReadFloat(json, "env_map_intensity", guiManager.envMapIntensity);
+    jsonReadFloat(json, "env_map_rotation_x", guiManager.envMapRotationX);
+    jsonReadFloat(json, "env_map_rotation_y", guiManager.envMapRotationY);
+    jsonReadFloat(json, "env_map_rotation_z", guiManager.envMapRotationZ);
+    {
+        std::string envPath;
+        if (jsonReadString(json, "env_map_path", envPath) && !envPath.empty()) {
+            strncpy(guiManager.envMapPath, envPath.c_str(), sizeof(guiManager.envMapPath) - 1);
+            guiManager.envMapPath[sizeof(guiManager.envMapPath) - 1] = '\0';
+            guiManager.pendingEnvMapPath = envPath;
+        }
+    }
+
+    // Ambient occlusion
+    jsonReadInt(json, "screen_space_ao_mode", guiManager.screenSpaceAOMode);
+    jsonReadBool(json, "ao_enabled", guiManager.aoEnabled);
+    jsonReadBool(json, "ao_baked", guiManager.aoBaked);
+    jsonReadInt(json, "ao_grid_res", guiManager.aoGridRes);
+    jsonReadFloat(json, "ao_strength", guiManager.aoStrength);
+    jsonReadFloat(json, "ao_sharpness", guiManager.aoSharpness);
+    jsonReadFloat(json, "ao_dist_threshold", guiManager.aoDistThreshold);
+    jsonReadFloat(json, "ao_probe_concentration", guiManager.aoProbeConcentration);
+    jsonReadInt(json, "ao_voxel_n", guiManager.aoVoxelN);
+    jsonReadInt(json, "ao_voxel_steps", guiManager.aoVoxelSteps);
+    jsonReadInt(json, "gtao_quality_level", guiManager.gtaoQualityLevel);
+    jsonReadInt(json, "gtao_denoise_passes", guiManager.gtaoDenoisePasses);
+    jsonReadFloat(json, "gtao_radius", guiManager.gtaoRadius);
+    jsonReadFloat(json, "gtao_radius_mul", guiManager.gtaoRadiusMul);
+    jsonReadFloat(json, "gtao_falloff_range", guiManager.gtaoFalloffRange);
+    jsonReadFloat(json, "gtao_sample_dist_power", guiManager.gtaoSampleDistPower);
+    jsonReadFloat(json, "gtao_thin_occ_compensation", guiManager.gtaoThinOccCompensation);
+    jsonReadFloat(json, "gtao_final_power", guiManager.gtaoFinalPower);
+    jsonReadFloat(json, "gtao_mip_sampling_offset", guiManager.gtaoMIPSamplingOffset);
+    jsonReadFloat(json, "gtao_strength", guiManager.gtaoStrength);
+    jsonReadFloat(json, "gtao_albedo", guiManager.gtaoAlbedo);
+    jsonReadFloat(json, "hbaop_radius", guiManager.hbaopRadius);
+    jsonReadFloat(json, "hbaop_bias", guiManager.hbaopBias);
+    jsonReadFloat(json, "hbaop_power_exponent", guiManager.hbaopPowerExponent);
+    jsonReadFloat(json, "hbaop_near_ao", guiManager.hbaopNearAO);
+    jsonReadFloat(json, "hbaop_far_ao", guiManager.hbaopFarAO);
+    jsonReadFloat(json, "hbaop_blur_sharpness", guiManager.hbaopBlurSharpness);
+    jsonReadInt(json, "hbaop_blur_radius", guiManager.hbaopBlurRadius);
+    jsonReadFloat(json, "hbaop_strength", guiManager.hbaopStrength);
+    jsonReadFloat(json, "mxao_radius", guiManager.mxaoRadius);
+    jsonReadFloat(json, "mxao_bias", guiManager.mxaoBias);
+    jsonReadFloat(json, "mxao_amount", guiManager.mxaoAmount);
+    jsonReadInt(json, "mxao_samples", guiManager.mxaoSamples);
+    jsonReadFloat(json, "mxao_strength", guiManager.mxaoStrength);
+    jsonReadFloat(json, "ssaop_radius", guiManager.ssaopRadius);
+    jsonReadFloat(json, "ssaop_bias", guiManager.ssaopBias);
+    jsonReadFloat(json, "ssaop_strength", guiManager.ssaopStrength);
+    jsonReadInt(json, "ssaop_samples", guiManager.ssaopSamples);
+    jsonReadFloat(json, "ssaop_power_exponent", guiManager.ssaopPowerExponent);
+    jsonReadFloat(json, "ssaop_blur_sharpness", guiManager.ssaopBlurSharpness);
+    jsonReadInt(json, "ssaop_blur_radius", guiManager.ssaopBlurRadius);
+    jsonReadBool(json, "gaussian_ao_enabled", guiManager.gaussianAOEnabled);
+    jsonReadBool(json, "gaussian_ao_baked", guiManager.gaussianAOBaked);
+    jsonReadFloat(json, "gaussian_ao_strength", guiManager.gaussianAOStrength);
+    jsonReadInt(json, "gaussian_ao_bake_resolution", guiManager.gaussianAOBakeResolution);
+    jsonReadInt(json, "gaussian_ao_bake_views", guiManager.gaussianAOBakeViews);
+    jsonReadBool(json, "gaussian_ao_save_bake_captures", guiManager.gaussianAOSaveBakeCaptures);
 
     guiManager.cameraPosePending = false;
     guiManager.shadowBakePending = false;
@@ -2120,6 +2237,234 @@ void Renderer::loadCameraJson(const std::string &path)
     guiManager.pushCameraInfo(camera.position.x, camera.position.y, camera.position.z,
                               euler.x, euler.y, euler.z);
     spdlog::info("Camera JSON loaded from {}", path);
+}
+
+bool Renderer::loadTransformsJson(const std::string &path)
+{
+    std::ifstream in(path);
+    if (!in)
+    {
+        spdlog::error("loadTransformsJson: cannot open '{}'", path);
+        return false;
+    }
+    const std::string json((std::istreambuf_iterator<char>(in)),
+                           std::istreambuf_iterator<char>());
+
+    float cameraAngleX = 0.0f;
+    if (!jsonReadFloat(json, "camera_angle_x", cameraAngleX))
+    {
+        spdlog::error("loadTransformsJson: missing camera_angle_x in '{}'", path);
+        return false;
+    }
+    const float fovDeg = glm::degrees(cameraAngleX);
+
+    batchEvalFrames.clear();
+
+    const std::regex fpRe("\"file_path\"\\s*:\\s*\"([^\"]+)\"");
+    const std::regex tmRe("\"transform_matrix\"\\s*:\\s*\\[");
+
+    size_t searchFrom = 0;
+    std::smatch m;
+    while (std::regex_search(json.cbegin() + static_cast<std::ptrdiff_t>(searchFrom),
+                             json.cend(), m, fpRe))
+    {
+        const std::string filePath = m[1].str();
+        const size_t fpEnd = searchFrom + static_cast<size_t>(m.position(0)) +
+                             static_cast<size_t>(m.length(0));
+        searchFrom = fpEnd;
+
+        std::smatch tmm;
+        if (!std::regex_search(json.cbegin() + static_cast<std::ptrdiff_t>(fpEnd),
+                               json.cend(), tmm, tmRe))
+        {
+            spdlog::warn("loadTransformsJson: no transform_matrix for '{}'", filePath);
+            continue;
+        }
+        // Position of the opening '[' of the matrix
+        const size_t matStart = fpEnd + static_cast<size_t>(tmm.position(0)) +
+                                static_cast<size_t>(tmm.length(0)) - 1;
+
+        const std::string matContent = extractNestedBrackets(json, matStart);
+        if (matContent.empty())
+        {
+            spdlog::warn("loadTransformsJson: empty transform_matrix for '{}'", filePath);
+            continue;
+        }
+
+        const std::vector<float> nums = extractFloatsFromStr(matContent);
+        if (nums.size() < 16)
+        {
+            spdlog::warn("loadTransformsJson: only {} floats in matrix for '{}'",
+                         nums.size(), filePath);
+            continue;
+        }
+
+        // JSON is row-major; GLM is column-major
+        glm::mat4 c2w(1.0f);
+        for (int row = 0; row < 4; row++)
+            for (int col = 0; col < 4; col++)
+                c2w[col][row] = nums[row * 4 + col];
+
+        // Extract position and rotation directly from the c2w matrix.
+        // Do NOT approximate via lookAt(pos, target, worldUp=(0,1,0)): for the lego
+        // scene the camera's actual up (c2w col1) points in -Y world direction, so
+        // lookAt with worldUp=+Y produces the exact opposite camera up, causing a
+        // vertical flip.  Our renderer internally applies the same Vulkan Y/Z flip as
+        // GS-IR's c2w[:3,1:3]*=-1, so the c2w rotation is used as-is.
+        const glm::vec3 pos = glm::vec3(c2w[3]);
+        const glm::mat3 rotMat = glm::mat3(c2w);
+
+        Camera cam{};
+        cam.position  = pos;
+        cam.rotation  = glm::normalize(glm::quat_cast(rotMat));
+        cam.fov       = fovDeg;
+        cam.nearPlane = camera.nearPlane;
+        cam.farPlane  = camera.farPlane;
+
+        // TensoIR Synthetic layout: file_path = "./test_NNN/rgba"  → stem "r_N"
+        // Flat NeRF-Blender layout:  file_path = "./test/r_0"       → stem "r_0" (fallback)
+        std::string stemName;
+        {
+            const std::string folderName =
+                std::filesystem::path(filePath).parent_path().filename().string();
+            const std::regex idxRe("(\\d+)$");
+            std::smatch im;
+            if (std::regex_search(folderName, im, idxRe))
+                stemName = "r_" + std::to_string(std::stoi(im[1].str()));
+            else
+                stemName = std::filesystem::path(filePath).stem().string();
+        }
+        batchEvalFrames.push_back({cam, stemName});
+    }
+
+    spdlog::info("loadTransformsJson: loaded {} frames from '{}'",
+                 batchEvalFrames.size(), path);
+    return !batchEvalFrames.empty();
+}
+
+void Renderer::runBatchEval()
+{
+    namespace fs = std::filesystem;
+
+    const std::string sceneParent =
+        fs::path(configuration.scene).parent_path().filename().string();
+    const std::string evalRoot = "evaluation/" + (sceneParent.empty() ? "scene" : sceneParent);
+
+    const bool doRelight = std::find(batchEvalModes.begin(), batchEvalModes.end(), "relight")
+                           != batchEvalModes.end();
+    const bool doNormal  = std::find(batchEvalModes.begin(), batchEvalModes.end(), "normal")
+                           != batchEvalModes.end();
+
+    if (doRelight && !batchEvalEnvmapStem.empty())
+    {
+        fs::create_directories(evalRoot + "/relight/" + batchEvalEnvmapStem);
+        spdlog::info("runBatchEval: relight -> {}/relight/{}/", evalRoot, batchEvalEnvmapStem);
+    }
+    if (doNormal)
+    {
+        fs::create_directories(evalRoot + "/normal");
+        spdlog::info("runBatchEval: normal  -> {}/normal/", evalRoot);
+    }
+
+    // IBL-only eval: enable envmap, disable direct light and shadows.
+    const float savedLightIntensity = guiManager.lightIntensity;
+    const bool  savedShadowsEnabled = guiManager.shadowsEnabled;
+    const bool  savedEnvMapEnabled  = guiManager.envMapEnabled;
+    guiManager.lightIntensity = 0.0f;
+    guiManager.shadowsEnabled = false;
+    // Force envMapEnabled ON so IBL is active — it defaults to false and
+    // loadEnvironmentMap() does not flip it automatically.
+    if (!envMapLoadedPath.empty())
+        guiManager.envMapEnabled = true;
+
+    // Use free-fly mode so camera.rotation (from JSON) drives view direction,
+    // not the interactive orbit target which may point the wrong way.
+    const int savedCameraMode = guiManager.cameraMode;
+    guiManager.cameraMode = 1;
+
+    // Reset sceneMatrix to identity: the JSON cameras are in TensoIR world space
+    // (= PLY model space). Any interactive -90° X rotation applied for display
+    // would rotate the scene away from where the eval cameras point.
+    float savedSceneMatrix[16];
+    memcpy(savedSceneMatrix, guiManager.sceneMatrix, sizeof(savedSceneMatrix));
+    const glm::mat4 identMat(1.0f);
+    memcpy(guiManager.sceneMatrix, glm::value_ptr(identMat), sizeof(guiManager.sceneMatrix));
+
+    // Warmup draw with frame 0's camera so the GPU sort buffers are fully
+    // allocated before we start capturing. Frame 0 is otherwise black because
+    // the first draw triggers reallocation mid-render.
+    if (!batchEvalFrames.empty())
+    {
+        camera = batchEvalFrames[0].cam;
+        guiManager.litVizEnabled    = false;
+        guiManager.normalVizEnabled = false;
+        if (window->tick())
+        {
+            guiManager.captureFramePending = false;
+            draw();
+        }
+    }
+
+    for (size_t i = 0; i < batchEvalFrames.size(); i++)
+    {
+        const TransformFrame &frame = batchEvalFrames[i];
+        camera = frame.cam;
+
+        if (!window->tick())
+        {
+            spdlog::info("runBatchEval: window closed at frame {}/{}", i, batchEvalFrames.size());
+            break;
+        }
+
+        if (doRelight && !batchEvalEnvmapStem.empty())
+        {
+            guiManager.litVizEnabled    = true;
+            guiManager.normalVizEnabled = false;
+            guiManager.depthVizEnabled  = false;
+
+            captureReadbackPath = evalRoot + "/relight/" + batchEvalEnvmapStem +
+                                  "/" + frame.stemName + ".png";
+            guiManager.captureFramePending = true;
+            draw();
+        }
+
+        if (doNormal)
+        {
+            if (doRelight && !batchEvalEnvmapStem.empty())
+            {
+                if (!window->tick())
+                {
+                    spdlog::info("runBatchEval: window closed at frame {}/{} (normal pass)",
+                                 i, batchEvalFrames.size());
+                    break;
+                }
+            }
+
+            guiManager.normalVizEnabled = true;
+            guiManager.litVizEnabled    = false;
+            guiManager.depthVizEnabled  = false;
+            // Sigma-plane normals + iso-depth: the default high-quality normal mode
+            guiManager.normalEstMode    = 3;
+            guiManager.isoDepthEnabled  = true;
+
+            captureReadbackPath = evalRoot + "/normal/" + frame.stemName + ".png";
+            guiManager.captureFramePending = true;
+            draw();
+        }
+
+        spdlog::info("runBatchEval: {}/{}: {}", i + 1, batchEvalFrames.size(), frame.stemName);
+    }
+
+    guiManager.litVizEnabled    = false;
+    guiManager.normalVizEnabled = false;
+    guiManager.isoDepthEnabled  = false;
+    guiManager.normalEstMode    = 1;   // restore default (plane fit)
+    guiManager.lightIntensity   = savedLightIntensity;
+    guiManager.shadowsEnabled   = savedShadowsEnabled;
+    guiManager.envMapEnabled    = savedEnvMapEnabled;
+    guiManager.cameraMode       = savedCameraMode;
+    memcpy(guiManager.sceneMatrix, savedSceneMatrix, sizeof(savedSceneMatrix));
+    spdlog::info("runBatchEval: complete ({} frames)", batchEvalFrames.size());
 }
 
 void Renderer::createGui()
@@ -2956,6 +3301,20 @@ void Renderer::createMaterialLabPipeline()
                                       vk::ShaderStageFlagBits::eCompute, matLabLitBuffer);
     litSet->build();
     materialLabPipeline->addDescriptorSet(2, litSet);
+
+    // IBL resources (shared with lit.comp). Fall back to the 1×1 dummy when no HDR is loaded.
+    auto bindSampled = [&](uint32_t set, std::shared_ptr<Image> img, vk::Sampler smp) {
+        auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
+        s->bindSampledImageToDescriptorSet(0, vk::ShaderStageFlagBits::eCompute,
+                                           img ? img : envMapDummyImage, smp,
+                                           vk::ImageLayout::eShaderReadOnlyOptimal);
+        s->build();
+        materialLabPipeline->addDescriptorSet(set, s);
+    };
+    bindSampled(3, envMapPrefilteredImage, envMapSampler.get());  // GGX-prefiltered env
+    bindSampled(4, brdfLutImage,           brdfLutSampler.get()); // split-sum BRDF LUT
+    bindSampled(5, envMapIrradianceImage,  envMapSampler.get());  // irradiance map
+    bindSampled(6, envMapRawImage,         envMapSampler.get());  // raw env for skybox
 
     materialLabPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, sizeof(MatLabPushConstants));
     materialLabPipeline->build();
@@ -3994,7 +4353,8 @@ void Renderer::updateMatLabUniforms()
         guiManager.lightPositionWorld[2], guiManager.lightRange);
     litData.lightColorIntensity = glm::vec4(
         guiManager.lightColor[0], guiManager.lightColor[1],
-        guiManager.lightColor[2], guiManager.lightIntensity);
+        guiManager.lightColor[2],
+        guiManager.mlAnalyticLightEnabled ? guiManager.lightIntensity : 0.0f);
     litData.ambientColorStrength = glm::vec4(
         guiManager.lightAmbientColor[0], guiManager.lightAmbientColor[1],
         guiManager.lightAmbientColor[2], guiManager.lightAmbientStrength);
@@ -4008,9 +4368,10 @@ void Renderer::updateMatLabUniforms()
         litData.lightType = static_cast<uint32_t>(guiManager.lightType);
         litData.shadowBias = 0.0f;
         litData.spotInnerAngleCos = std::cos(innerRad);
-        litData.envMapEnabled = 0u;
-        litData.skyboxEnabled = 0u;
-        litData.envMapIntensity = 0.0f;
+        // Mirror the main lit path: only enable IBL/skybox when an HDR is actually loaded.
+        litData.envMapEnabled = (guiManager.envMapEnabled && !envMapLoadedPath.empty()) ? 1u : 0u;
+        litData.skyboxEnabled = (!envMapLoadedPath.empty() && guiManager.envMapSkyboxEnabled) ? 1u : 0u;
+        litData.envMapIntensity = guiManager.envMapIntensity;
         litData.shadowDebugMode = 0u;
     }
 
@@ -6081,9 +6442,10 @@ void Renderer::updateLitUniforms()
     litData.lightViewMatrix = lightViewWorld;
     litData.lightProjectionMatrix = lightProj;
     litData.lightPositionWorld = glm::vec4(lightPosModel, lightRangeModel);
+    const float effectiveLightIntensity = guiManager.directLightEnabled ? guiManager.lightIntensity : 0.0f;
     litData.lightColorIntensity = glm::vec4(
         guiManager.lightColor[0], guiManager.lightColor[1],
-        guiManager.lightColor[2], guiManager.lightIntensity);
+        guiManager.lightColor[2], effectiveLightIntensity);
     litData.ambientColorStrength = glm::vec4(
         guiManager.lightAmbientColor[0], guiManager.lightAmbientColor[1],
         guiManager.lightAmbientColor[2], guiManager.lightAmbientStrength);
@@ -6099,6 +6461,9 @@ void Renderer::updateLitUniforms()
         litData.skyboxEnabled = (!envMapLoadedPath.empty() && guiManager.envMapSkyboxEnabled) ? 1u : 0u;
         litData.envMapIntensity = guiManager.envMapIntensity;
         litData.shadowDebugMode = static_cast<uint32_t>(guiManager.shadowDebugMode);
+        litData.envMapRotationX = guiManager.envMapRotationX;
+        litData.envMapRotationY = guiManager.envMapRotationY;
+        litData.envMapRotationZ = guiManager.envMapRotationZ;
     }
     litUniformBuffer->upload(&litData, sizeof(LitUniformBuffer), 0);
 
@@ -6224,9 +6589,16 @@ void Renderer::draw()
         {
             loadEnvironmentMap(guiManager.pendingEnvMapPath);
             guiManager.pendingEnvMapPath.clear();
+            guiManager.envMapLoaded = true;
             if (sceneLoaded)
             {
                 createLitPipeline();
+            }
+            // Rebuild Material Lab too so its set-6 binding picks up the freshly
+            // created raw env image (the prefiltered/irradiance images are persistent).
+            if (materialLabPipeline)
+            {
+                createMaterialLabPipeline();
             }
         }
         catch (const std::exception &e)
@@ -6243,6 +6615,48 @@ void Renderer::draw()
     if (sceneLoaded)
     {
         applyLabelMaterialSelection(false, true);
+    }
+    // Update gaussianMaterialBuffer with fallback values for class-0/100 Gaussians.
+    // This drives property_accum so diffuse/specular/roughness/metallic reach the PBR pipeline.
+    if (sceneLoaded && gaussianMaterialBuffer)
+    {
+        static bool  s_prevActive  = false;
+        static float s_prevDiff    = -1.f, s_prevSpec = -1.f,
+                     s_prevRough   = -1.f, s_prevMeta = -1.f;
+
+        bool  active = guiManager.showUndefinedMaterial;
+        float diff   = guiManager.undefinedDiffuse,  spec = guiManager.undefinedSpecular;
+        float rough  = guiManager.undefinedRoughness, meta = guiManager.undefinedMetallic;
+
+        bool changed = (active != s_prevActive) ||
+                       (active && (diff != s_prevDiff || spec != s_prevSpec ||
+                                   rough != s_prevRough || meta != s_prevMeta));
+        if (changed)
+        {
+            s_prevActive = active;
+            s_prevDiff = diff; s_prevSpec = spec; s_prevRough = rough; s_prevMeta = meta;
+
+            if (active)
+            {
+                std::vector<GaussianMaterial> effective = gaussianMaterials;
+                for (auto& mat : effective)
+                {
+                    if (mat.segmentId == 0u || mat.segmentId == 100u)
+                    {
+                        mat.diffuse   = diff;
+                        mat.specular  = spec;
+                        mat.roughness = rough;
+                        mat.metallic  = meta;
+                    }
+                }
+                gaussianMaterialBuffer->upload(
+                    effective.data(), effective.size() * sizeof(GaussianMaterial), 0);
+            }
+            else
+            {
+                uploadGaussianMaterials(); // restore original properties
+            }
+        }
     }
 
     auto res = context->device->acquireNextImageKHR(swapchain->swapchain.get(), UINT64_MAX,
@@ -6379,6 +6793,31 @@ startOfRenderLoop:
 
 void Renderer::run()
 {
+    if (!configuration.evalJson.empty())
+    {
+        loadTransformsJson(configuration.evalJson);
+
+        batchEvalModes.clear();
+        {
+            std::stringstream ss(configuration.evalModes.empty() ? "relight" : configuration.evalModes);
+            std::string token;
+            while (std::getline(ss, token, ','))
+                if (!token.empty()) batchEvalModes.push_back(token);
+        }
+
+        if (!configuration.evalEnvmap.empty())
+        {
+            loadEnvironmentMap(configuration.evalEnvmap);
+            if (sceneLoaded) createLitPipeline();
+            batchEvalEnvmapStem = std::filesystem::path(configuration.evalEnvmap).stem().string();
+        }
+
+        if (!batchEvalFrames.empty()) runBatchEval();
+
+        // Skip destructors — the OS reclaims GPU resources on process exit.
+        std::exit(0);
+    }
+
     while (running)
     {
         if (!window->tick())
@@ -6534,7 +6973,8 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
                                                  vk::PipelineStageFlagBits::eComputeShader,
                                                  vk::DependencyFlagBits::eByRegion, nullptr, nullptr, barrier);
 
-            materialLabPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, currentImageIndex, 0});
+            // indices: cam(0), swapchain image, lit(0), prefiltered(0), brdfLUT(0), irradiance(0), rawEnv(0)
+            materialLabPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, currentImageIndex, 0, 0, 0, 0, 0});
             const auto [mlW, mlH] = getRenderExtent();
             MatLabPushConstants mlpc{
                 static_cast<uint32_t>(guiManager.materialPreviewMode),
@@ -6542,7 +6982,11 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
                 guiManager.previewRoughnessOvr,
                 guiManager.previewMetallicOvr,
                 guiManager.previewDiffuseOvr,
-                guiManager.previewSpecularOvr};
+                guiManager.previewSpecularOvr,
+                guiManager.mlEnvMapRotationX,
+                guiManager.mlEnvMapRotationY,
+                guiManager.mlEnvMapRotationZ,
+                guiManager.showUndefinedMaterial ? 1u : 0u};
             renderCommandBuffer->pushConstants(materialLabPipeline->pipelineLayout.get(),
                                                vk::ShaderStageFlagBits::eCompute, 0,
                                                sizeof(MatLabPushConstants), &mlpc);
@@ -7844,7 +8288,10 @@ bool Renderer::recordFrameCapture(vk::CommandBuffer commandBuffer,
 
     captureReadbackExtent = getRenderExtent();
     captureReadbackFormat = swapchain->swapchainFormat;
-    captureReadbackPath = makeCapturePath(captureFrameCounter++, guiManager, configuration.scene);
+    if (captureReadbackPath.empty())
+    {
+        captureReadbackPath = makeCapturePath(captureFrameCounter++, guiManager, configuration.scene);
+    }
     captureCameraPosition = camera.position;
     captureCameraRotationDeg = glm::degrees(glm::eulerAngles(camera.rotation));
     captureCameraFov = camera.fov;
@@ -7969,7 +8416,12 @@ std::string Renderer::buildCapturePresetJson(const std::string &imagePath)
     f << "    \"grid_size\": " << guiManager.gridSize << "\n";
     f << "  },\n";
     f << "  \"labeling\": {\n";
-    f << "    \"show_labels\": " << (guiManager.showLabels ? "true" : "false") << "\n";
+    f << "    \"show_labels\": " << (guiManager.showLabels ? "true" : "false") << ",\n";
+    f << "    \"show_undefined_material\": " << (guiManager.showUndefinedMaterial ? "true" : "false") << ",\n";
+    f << "    \"undefined_roughness\": " << guiManager.undefinedRoughness << ",\n";
+    f << "    \"undefined_metallic\": " << guiManager.undefinedMetallic << ",\n";
+    f << "    \"undefined_diffuse\": " << guiManager.undefinedDiffuse << ",\n";
+    f << "    \"undefined_specular\": " << guiManager.undefinedSpecular << "\n";
     f << "  },\n";
     f << "  \"visualization\": {\n";
     f << "    \"depth_viz_enabled\": " << (guiManager.depthVizEnabled ? "true" : "false") << ",\n";
@@ -7983,9 +8435,11 @@ std::string Renderer::buildCapturePresetJson(const std::string &imagePath)
     f << "    \"depth_filter_mode\": " << guiManager.depthFilterMode << ",\n";
     f << "    \"depth_filter_sharpness\": " << guiManager.depthFilterSharpness << ",\n";
     f << "    \"depth_filter_epsilon\": " << guiManager.depthFilterEpsilon << ",\n";
-    f << "    \"lit_viz_enabled\": " << (guiManager.litVizEnabled ? "true" : "false") << "\n";
+    f << "    \"lit_viz_enabled\": " << (guiManager.litVizEnabled ? "true" : "false") << ",\n";
+    f << "    \"sh_degrees_mask\": " << guiManager.shDegreesMask << "\n";
     f << "  },\n";
     f << "  \"lighting\": {\n";
+    f << "    \"direct_light_enabled\": " << (guiManager.directLightEnabled ? "true" : "false") << ",\n";
     f << "    \"light_type\": " << guiManager.lightType << ",\n";
     f << "    \"light_gizmo_enabled\": " << (guiManager.lightGizmoEnabled ? "true" : "false") << ",\n";
     writeJsonArray(f, "light_matrix", guiManager.lightMatrix, 16, 4);
@@ -8002,12 +8456,73 @@ std::string Renderer::buildCapturePresetJson(const std::string &imagePath)
     f << ",\n";
     f << "    \"light_ambient_strength\": " << guiManager.lightAmbientStrength << ",\n";
     f << "    \"light_specular_strength\": " << guiManager.lightSpecularStrength << ",\n";
+    f << "    \"spot_inner_angle\": " << guiManager.spotInnerAngle << ",\n";
+    f << "    \"spot_outer_angle\": " << guiManager.spotOuterAngle << ",\n";
     f << "    \"shadows_enabled\": " << (guiManager.shadowsEnabled ? "true" : "false") << ",\n";
     f << "    \"shadow_update_mode\": " << guiManager.shadowUpdateMode << ",\n";
     f << "    \"shadow_baked\": " << (guiManager.shadowBaked ? "true" : "false") << ",\n";
     f << "    \"shadow_depth_mode\": " << guiManager.shadowDepthMode << ",\n";
     f << "    \"shadow_iso_threshold\": " << guiManager.shadowIsoThreshold << ",\n";
+    f << "    \"shadow_debug_mode\": " << guiManager.shadowDebugMode << ",\n";
     f << "    \"shadow_bias\": " << guiManager.shadowBias << "\n";
+    f << "  },\n";
+    f << "  \"env_map\": {\n";
+    f << "    \"env_map_enabled\": " << (guiManager.envMapEnabled ? "true" : "false") << ",\n";
+    f << "    \"env_map_skybox_enabled\": " << (guiManager.envMapSkyboxEnabled ? "true" : "false") << ",\n";
+    f << "    \"env_map_intensity\": " << guiManager.envMapIntensity << ",\n";
+    f << "    \"env_map_path\": \"" << jsonEscape(std::string(guiManager.envMapPath)) << "\",\n";
+    f << "    \"env_map_rotation_x\": " << guiManager.envMapRotationX << ",\n";
+    f << "    \"env_map_rotation_y\": " << guiManager.envMapRotationY << ",\n";
+    f << "    \"env_map_rotation_z\": " << guiManager.envMapRotationZ << "\n";
+    f << "  },\n";
+    f << "  \"ambient_occlusion\": {\n";
+    f << "    \"screen_space_ao_mode\": " << guiManager.screenSpaceAOMode << ",\n";
+    f << "    \"ao_enabled\": " << (guiManager.aoEnabled ? "true" : "false") << ",\n";
+    f << "    \"ao_baked\": " << (guiManager.aoBaked ? "true" : "false") << ",\n";
+    f << "    \"ao_grid_res\": " << guiManager.aoGridRes << ",\n";
+    f << "    \"ao_strength\": " << guiManager.aoStrength << ",\n";
+    f << "    \"ao_sharpness\": " << guiManager.aoSharpness << ",\n";
+    f << "    \"ao_dist_threshold\": " << guiManager.aoDistThreshold << ",\n";
+    f << "    \"ao_probe_concentration\": " << guiManager.aoProbeConcentration << ",\n";
+    f << "    \"ao_voxel_n\": " << guiManager.aoVoxelN << ",\n";
+    f << "    \"ao_voxel_steps\": " << guiManager.aoVoxelSteps << ",\n";
+    f << "    \"gtao_quality_level\": " << guiManager.gtaoQualityLevel << ",\n";
+    f << "    \"gtao_denoise_passes\": " << guiManager.gtaoDenoisePasses << ",\n";
+    f << "    \"gtao_radius\": " << guiManager.gtaoRadius << ",\n";
+    f << "    \"gtao_radius_mul\": " << guiManager.gtaoRadiusMul << ",\n";
+    f << "    \"gtao_falloff_range\": " << guiManager.gtaoFalloffRange << ",\n";
+    f << "    \"gtao_sample_dist_power\": " << guiManager.gtaoSampleDistPower << ",\n";
+    f << "    \"gtao_thin_occ_compensation\": " << guiManager.gtaoThinOccCompensation << ",\n";
+    f << "    \"gtao_final_power\": " << guiManager.gtaoFinalPower << ",\n";
+    f << "    \"gtao_mip_sampling_offset\": " << guiManager.gtaoMIPSamplingOffset << ",\n";
+    f << "    \"gtao_strength\": " << guiManager.gtaoStrength << ",\n";
+    f << "    \"gtao_albedo\": " << guiManager.gtaoAlbedo << ",\n";
+    f << "    \"hbaop_radius\": " << guiManager.hbaopRadius << ",\n";
+    f << "    \"hbaop_bias\": " << guiManager.hbaopBias << ",\n";
+    f << "    \"hbaop_power_exponent\": " << guiManager.hbaopPowerExponent << ",\n";
+    f << "    \"hbaop_near_ao\": " << guiManager.hbaopNearAO << ",\n";
+    f << "    \"hbaop_far_ao\": " << guiManager.hbaopFarAO << ",\n";
+    f << "    \"hbaop_blur_sharpness\": " << guiManager.hbaopBlurSharpness << ",\n";
+    f << "    \"hbaop_blur_radius\": " << guiManager.hbaopBlurRadius << ",\n";
+    f << "    \"hbaop_strength\": " << guiManager.hbaopStrength << ",\n";
+    f << "    \"mxao_radius\": " << guiManager.mxaoRadius << ",\n";
+    f << "    \"mxao_bias\": " << guiManager.mxaoBias << ",\n";
+    f << "    \"mxao_amount\": " << guiManager.mxaoAmount << ",\n";
+    f << "    \"mxao_samples\": " << guiManager.mxaoSamples << ",\n";
+    f << "    \"mxao_strength\": " << guiManager.mxaoStrength << ",\n";
+    f << "    \"ssaop_radius\": " << guiManager.ssaopRadius << ",\n";
+    f << "    \"ssaop_bias\": " << guiManager.ssaopBias << ",\n";
+    f << "    \"ssaop_strength\": " << guiManager.ssaopStrength << ",\n";
+    f << "    \"ssaop_samples\": " << guiManager.ssaopSamples << ",\n";
+    f << "    \"ssaop_power_exponent\": " << guiManager.ssaopPowerExponent << ",\n";
+    f << "    \"ssaop_blur_sharpness\": " << guiManager.ssaopBlurSharpness << ",\n";
+    f << "    \"ssaop_blur_radius\": " << guiManager.ssaopBlurRadius << ",\n";
+    f << "    \"gaussian_ao_enabled\": " << (guiManager.gaussianAOEnabled ? "true" : "false") << ",\n";
+    f << "    \"gaussian_ao_baked\": " << (guiManager.gaussianAOBaked ? "true" : "false") << ",\n";
+    f << "    \"gaussian_ao_strength\": " << guiManager.gaussianAOStrength << ",\n";
+    f << "    \"gaussian_ao_bake_resolution\": " << guiManager.gaussianAOBakeResolution << ",\n";
+    f << "    \"gaussian_ao_bake_views\": " << guiManager.gaussianAOBakeViews << ",\n";
+    f << "    \"gaussian_ao_save_bake_captures\": " << (guiManager.gaussianAOSaveBakeCaptures ? "true" : "false") << "\n";
     f << "  },\n";
     f << "  \"material_lab\": {\n";
     f << "    \"material_preview_mode\": " << guiManager.materialPreviewMode << ",\n";
@@ -8015,7 +8530,11 @@ std::string Renderer::buildCapturePresetJson(const std::string &imagePath)
     f << "    \"preview_roughness_override\": " << guiManager.previewRoughnessOvr << ",\n";
     f << "    \"preview_metallic_override\": " << guiManager.previewMetallicOvr << ",\n";
     f << "    \"preview_diffuse_override\": " << guiManager.previewDiffuseOvr << ",\n";
-    f << "    \"preview_specular_override\": " << guiManager.previewSpecularOvr << "\n";
+    f << "    \"preview_specular_override\": " << guiManager.previewSpecularOvr << ",\n";
+    f << "    \"ml_analytic_light_enabled\": " << (guiManager.mlAnalyticLightEnabled ? "true" : "false") << ",\n";
+    f << "    \"ml_env_map_rotation_x\": " << guiManager.mlEnvMapRotationX << ",\n";
+    f << "    \"ml_env_map_rotation_y\": " << guiManager.mlEnvMapRotationY << ",\n";
+    f << "    \"ml_env_map_rotation_z\": " << guiManager.mlEnvMapRotationZ << "\n";
     f << "  }\n";
     f << "}\n";
     return f.str();

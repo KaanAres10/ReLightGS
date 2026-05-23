@@ -203,6 +203,7 @@ public:
     float depthFilterEpsilon = 0.0001f;
 
     bool litVizEnabled = false;
+    bool directLightEnabled = true;
     int lightType = 0; // 0 = point, 1 = directional
     bool lightGizmoEnabled = true;
     float lightMatrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -224,6 +225,20 @@ public:
     float       envMapIntensity     = 1.0f;
     char        envMapPath[512]     = {};
     std::string pendingEnvMapPath;
+    bool        envMapLoaded        = false;  // set by Renderer after successful HDR load
+
+    float       envMapRotationX        = 90.0f;
+    float       envMapRotationY        = 0.0f;
+    float       envMapRotationZ        = 0.0f;
+    bool        showUndefinedMaterial   = false; // show class-0 Gaussians as undefined material
+    float       undefinedRoughness     = 0.70f;
+    float       undefinedMetallic      = 0.00f;
+    float       undefinedDiffuse       = 0.70f;
+    float       undefinedSpecular      = 0.10f;
+    bool        mlAnalyticLightEnabled = true;  // Material Lab: analytic light on/off
+    float       mlEnvMapRotationX     = 0.0f;
+    float       mlEnvMapRotationY     = 0.0f;
+    float       mlEnvMapRotationZ     = 180.0f;
 
 private:
     float camPos[3] = {};

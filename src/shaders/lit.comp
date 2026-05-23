@@ -39,6 +39,9 @@ layout(std140, set = 4, binding = 0) uniform LitParams {
     uint  envMapEnabled;
     uint  skyboxEnabled;
     uint  shadowDebugMode;   // 0=off 1=factor 2=depths 3=face
+    float envMapRotationX;        // env map rotation in degrees
+    float envMapRotationY;
+    float envMapRotationZ;
 };
 
 // set 5 – swapchain output (per-image binding)
@@ -204,7 +207,8 @@ vec3 getClassAlbedo(uint classId) {
         case 16u: return vec3(0.20, 0.70, 0.20); // foliage
         case 38u: return vec3(0.45, 0.65, 0.95); // sky
         case 39u: return vec3(0.95, 0.97, 1.00); // snow
-        case 100u: return vec3(0.90, 0.60, 0.10); // unlabeled
+        case   0u:
+        case 100u: return vec3(0.90, 0.60, 0.10); // undefined/unlabeled
         default:   return vec3(0.50, 0.50, 0.50);
     }
 }
@@ -325,8 +329,8 @@ bool sampleWorldPos(ivec2 px, mat4 viewInv, out vec3 worldPos) {
 
 // ── normal estimation (world-space, matching reference) ───────────────────────
 
-vec3 crossNormal(ivec2 px, mat4 viewInv) {
-    vec3 p0; if (!sampleWorldPos(px, viewInv, p0)) return vec3(0.0);
+vec3 crossNormal(ivec2 px, mat4 viewInv, vec3 fallback) {
+    vec3 p0; if (!sampleWorldPos(px, viewInv, p0)) return fallback;
     float d0 = filteredDepth(px);
 
     vec3 pR, pL, pU, pD;
@@ -346,25 +350,25 @@ vec3 crossNormal(ivec2 px, mat4 viewInv) {
     if      (hR && hL) T = (length(pR-p0) <= length(pL-p0)) ? pR-p0 : p0-pL;
     else if (hR)       T = pR - p0;
     else if (hL)       T = p0 - pL;
-    else               return vec3(0.0);
+    else               return fallback;
 
     if      (hD && hU) B = (length(pD-p0) <= length(pU-p0)) ? pD-p0 : p0-pU;
     else if (hD)       B = pD - p0;
     else if (hU)       B = p0 - pU;
-    else               return vec3(0.0);
+    else               return fallback;
 
     float tLen = length(T), bLen = length(B);
-    if (tLen < 1e-7 || bLen < 1e-7) return vec3(0.0);
+    if (tLen < 1e-7 || bLen < 1e-7) return fallback;
     return cross(T / tLen, B / bLen);
 }
 
-vec3 planeFitNormal(ivec2 px, mat4 viewInv) {
+vec3 planeFitNormal(ivec2 px, mat4 viewInv, vec3 fallback) {
     vec3 cen = vec3(0.0); float cnt = 0.0;
     for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
         vec3 wp;
         if (sampleWorldPos(px + ivec2(dx, dy), viewInv, wp)) { cen += wp; cnt += 1.0; }
     }
-    if (cnt < 3.0) return vec3(0.0);
+    if (cnt < 3.0) return fallback;
     cen /= cnt;
 
     float cxx=0.0,cxy=0.0,cxz=0.0,cyy=0.0,cyz=0.0,czz=0.0;
@@ -392,21 +396,21 @@ vec3 planeFitNormal(ivec2 px, mat4 viewInv) {
 
 // Σ⁻¹ plane normal: reads accumulated per-splat normals from normal_accum.
 // These are already in model/world space (computed in preprocess.comp).
-vec3 analyticNormalWorld(ivec2 px) {
+vec3 analyticNormalWorld(ivec2 px, vec3 fallback) {
     vec3 n_raw = imageLoad(normal_accum, px).xyz;
     float n_len = length(n_raw);
-    if (n_len < 0.01) return vec3(0.0);
+    if (n_len < 0.01) return fallback;
     return n_raw / n_len;
 }
 
 // RaDe-GS analytical normal in world space.
 // q values (dz/du, dz/dv in screen-pixel space) are stored in depth_accum B/A channels.
 // View-space camera-facing normal: (q_x*fx/d, q_y*fy/d, -1), then rotate to world space.
-vec3 radeNormal(ivec2 px, mat4 viewInv) {
+vec3 radeNormal(ivec2 px, mat4 viewInv, vec3 fallback) {
     vec4 a = imageLoad(depth_accum, px);
-    if (a.g < MIN_WEIGHT) return vec3(0.0);
+    if (a.g < MIN_WEIGHT) return fallback;
     float d = a.r / a.g;
-    if (d <= 0.0) return vec3(0.0);
+    if (d <= 0.0) return fallback;
 
     float focal_x = float(width) / (2.0 * tan_fovx);
     float focal_y = float(height) / (2.0 * tan_fovy);
@@ -651,8 +655,21 @@ float sampleGTAO(ivec2 px) {
 
 // ── IBL helpers ───────────────────────────────────────────────────────────────
 
+vec2 litEquirect(vec3 d) {
+    float rx = envMapRotationX * (PI / 180.0);
+    float ry = envMapRotationY * (PI / 180.0);
+    float rz = envMapRotationZ * (PI / 180.0);
+    float cx = cos(rx), sx = sin(rx);
+    float cy = cos(ry), sy = sin(ry);
+    float cz = cos(rz), sz = sin(rz);
+    vec3 r = vec3(d.x, d.y * cx - d.z * sx, d.y * sx + d.z * cx);
+    r = vec3(r.x * cy + r.z * sy, r.y, -r.x * sy + r.z * cy);
+    r = vec3(r.x * cz - r.y * sz, r.x * sz + r.y * cz, r.z);
+    return dirToEquirect(r);
+}
+
 vec3 sampleEnvMap(vec3 dir, float lod) {
-    return textureLod(prefilteredEnvMap, dirToEquirect(normalize(dir)), lod).rgb;
+    return textureLod(prefilteredEnvMap, litEquirect(normalize(dir)), lod).rgb;
 }
 
 // ── cubemap shadow sampling ───────────────────────────────────────────────────
@@ -779,7 +796,7 @@ void main() {
                 (2.0 * v - 1.0) * tan_fovy,
                 1.0)));
             // Sample full-resolution raw HDR for crisp background; apply Reinhard to match IBL energy
-            vec3 bg = textureLod(envMapRaw, dirToEquirect(rayDir), 0.0).rgb;
+            vec3 bg = textureLod(envMapRaw, litEquirect(rayDir), 0.0).rgb;
             bg = bg / (bg + vec3(1.0));
             bg *= envMapIntensity;
             fallback = vec4(clamp(bg, 0.0, 1.0), 1.0);
@@ -791,20 +808,16 @@ void main() {
     }
 
     // Estimate normal directly in world space (avoids Vulkan view-space handedness)
+    vec3 viewDir = normalize(camera_position.xyz - worldPos);
     vec3 worldNormal;
     if (normalEstMode == 3u)
-        worldNormal = analyticNormalWorld(px);
+        worldNormal = analyticNormalWorld(px, viewDir);
     else if (normalEstMode == 2u)
-        worldNormal = radeNormal(px, viewInv);
+        worldNormal = radeNormal(px, viewInv, viewDir);
     else if (normalEstMode == 1u)
-        worldNormal = planeFitNormal(px, viewInv);
+        worldNormal = planeFitNormal(px, viewInv, viewDir);
     else
-        worldNormal = crossNormal(px, viewInv);
-
-    if (dot(worldNormal, worldNormal) < 0.25) {
-        imageStore(output_image, px, (aoDebugMode != 0u) ? vec4(1.0) : imageLoad(color_accum, px));
-        return;
-    }
+        worldNormal = crossNormal(px, viewInv, viewDir);
     worldNormal = normalize(worldNormal);
 
     // Read per-pixel material properties; use depth_accum.g (=1-T) as normalization weight.
@@ -820,13 +833,12 @@ void main() {
     uint pixSegId = (bestGid != 0xFFFFFFFFu) ? mats[bestGid].segmentId : 0u;
 
     // Label visualization: flat class color overlay
+    // class-0 getClassAlbedo falls through to case 100u → orange, so undefined shows orange automatically
     if (showLabels != 0u) {
         imageStore(output_image, px, vec4(getClassAlbedo(pixSegId), 1.0));
         return;
     }
 
-    vec3 camWorld = camera_position.xyz;
-    vec3 viewDir  = normalize(camWorld - worldPos);
     if (dot(worldNormal, viewDir) < 0.0) worldNormal = -worldNormal;
 
     vec3  albedo    = imageLoad(color_accum, px).rgb;
@@ -948,7 +960,7 @@ void main() {
         vec3  F0     = mix(vec3(dF0), albedo, pixMetallic);
         vec3  kS     = mix(F0, vec3(1.0), pow(1.0 - NdotV, 5.0));
         vec3  kD     = (vec3(1.0) - kS) * (1.0 - pixMetallic);
-        vec3  iblDiff = textureLod(irradianceMap, dirToEquirect(worldNormal), 0.0).rgb * envMapIntensity;
+        vec3  iblDiff = textureLod(irradianceMap, litEquirect(worldNormal), 0.0).rgb * envMapIntensity;
         vec3  R       = reflect(-viewDir, worldNormal);
         float iblLod  = clamp(pixRoughness, 0.25, 1.0) * maxMip;
         vec3  iblSpec = sampleEnvMap(R, iblLod) * envMapIntensity;

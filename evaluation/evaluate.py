@@ -24,20 +24,56 @@ import os
 import re
 import sys
 import warnings
+from math import exp
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from skimage.metrics import peak_signal_noise_ratio, structural_similarity
 
 try:
     import lpips as lpips_lib
     import torch
+    import torch.nn.functional as F
     _LPIPS_AVAILABLE = True
 except ImportError:
     _LPIPS_AVAILABLE = False
     warnings.warn("lpips/torch not found — LPIPS will be skipped. "
                   "Install with: pip install lpips")
+
+
+# ---------------------------------------------------------------------------
+# SSIM — exact copy of external/GS-IR/utils/loss_utils.py
+# Zero-padding, 11×11 Gaussian window, sigma=1.5, C1=0.01², C2=0.03²
+# ---------------------------------------------------------------------------
+def _gaussian_window(window_size: int, sigma: float) -> "torch.Tensor":
+    gauss = torch.Tensor(
+        [exp(-((x - window_size // 2) ** 2) / float(2 * sigma ** 2)) for x in range(window_size)]
+    )
+    return gauss / gauss.sum()
+
+
+def _create_window(window_size: int, channel: int) -> "torch.Tensor":
+    _1d = _gaussian_window(window_size, 1.5).unsqueeze(1)
+    _2d = _1d.mm(_1d.t()).float().unsqueeze(0).unsqueeze(0)
+    return _2d.expand(channel, 1, window_size, window_size).contiguous()
+
+
+def _torch_ssim(img1: "torch.Tensor", img2: "torch.Tensor", window_size: int = 11) -> float:
+    """SSIM identical to GS-IR loss_utils.ssim — zero-padded conv, [C,H,W] or [1,C,H,W] input."""
+    if img1.dim() == 3:
+        img1, img2 = img1.unsqueeze(0), img2.unsqueeze(0)
+    channel = img1.size(1)
+    window = _create_window(window_size, channel).to(img1.device).type_as(img1)
+    pad = window_size // 2
+    mu1 = F.conv2d(img1, window, padding=pad, groups=channel)
+    mu2 = F.conv2d(img2, window, padding=pad, groups=channel)
+    mu1_sq, mu2_sq, mu1_mu2 = mu1 ** 2, mu2 ** 2, mu1 * mu2
+    s1 = F.conv2d(img1 * img1, window, padding=pad, groups=channel) - mu1_sq
+    s2 = F.conv2d(img2 * img2, window, padding=pad, groups=channel) - mu2_sq
+    s12 = F.conv2d(img1 * img2, window, padding=pad, groups=channel) - mu1_mu2
+    C1, C2 = 0.01 ** 2, 0.03 ** 2
+    ssim_map = ((2 * mu1_mu2 + C1) * (2 * s12 + C2)) / ((mu1_sq + mu2_sq + C1) * (s1 + s2 + C2))
+    return float(ssim_map.mean().item())
 
 
 def load_rgb(path: Path) -> np.ndarray:
@@ -110,7 +146,7 @@ def eval_relight(renders_dir: Path, gt_dir: Path, envmap: str) -> dict:
 
     lpips_fn = None
     if _LPIPS_AVAILABLE:
-        lpips_fn = lpips_lib.LPIPS(net="alex").eval()
+        lpips_fn = lpips_lib.LPIPS(net="vgg").cuda().eval()  # vgg matches GS-IR paper protocol
 
     render_files = sorted(renders_dir.glob("*.png"))
     if not render_files:
@@ -141,22 +177,26 @@ def eval_relight(renders_dir: Path, gt_dir: Path, envmap: str) -> dict:
             gt_rgb  = gt_rgba[..., :3]
             gt_mask = gt_rgba[..., 3] > 0.5
 
-        # Apply GT alpha mask to both images: background → black for both.
-        # This ensures our IBL-colored background doesn't penalise the metrics.
-        mask3 = gt_mask[..., np.newaxis]
-        gt   = (gt_rgb  * mask3).clip(0.0, 1.0)
-        pred = (pred    * mask3).clip(0.0, 1.0)
+        # Exact GS-IR protocol: full image comparison, no alpha masking.
+        # Render background must be black (skybox disabled in eval preset).
+        gt   = gt_rgb.clip(0.0, 1.0)
+        pred = pred.clip(0.0, 1.0)
 
-        psnr = peak_signal_noise_ratio(gt, pred, data_range=1.0)
-        ssim = structural_similarity(gt, pred, channel_axis=2, data_range=1.0)
+        # GS-IR computes PSNR per R/G/B channel separately, then averages —
+        # matching utils/image_utils.py: view(C, -1).mean(1) then log10.
+        mse_per_ch = np.mean((pred.transpose(2, 0, 1) - gt.transpose(2, 0, 1)) ** 2, axis=(1, 2))
+        psnr = float(np.mean(20.0 * np.log10(1.0 / np.sqrt(mse_per_ch))))
+        # Exact GS-IR SSIM: torch zero-padded conv, 11×11 Gaussian, C1=0.01², C2=0.03²
+        pred_t = torch.from_numpy(pred).permute(2, 0, 1).cuda()
+        gt_t   = torch.from_numpy(gt).permute(2, 0, 1).cuda()
+        ssim = _torch_ssim(gt_t, pred_t)
         psnr_vals.append(psnr)
         ssim_vals.append(ssim)
 
         if lpips_fn is not None:
-            pred_t = torch.from_numpy(pred).permute(2, 0, 1).unsqueeze(0) * 2 - 1
-            gt_t   = torch.from_numpy(gt).permute(2, 0, 1).unsqueeze(0) * 2 - 1
+            # Pass [3,H,W] without batch dim — matches GS-IR's relight_eval.py exactly
             with torch.no_grad():
-                lp = lpips_fn(pred_t, gt_t).item()
+                lp = lpips_fn(gt_t, pred_t).mean().item()
             lpips_vals.append(lp)
 
     if not psnr_vals:
@@ -173,6 +213,18 @@ def eval_relight(renders_dir: Path, gt_dir: Path, envmap: str) -> dict:
     else:
         result["LPIPS"] = None
     return result
+
+
+_NORMAL_BG = np.array([0.0, 0.0, 1.0])  # float64, matches GS-IR numpy default
+
+
+def _decode_composite_normalize(raw_rgb: np.ndarray, alpha: np.ndarray) -> np.ndarray:
+    """Decode uint8 normal RGB → [-1,1], composite with [0,0,1] bg using continuous alpha,
+    then normalize. Matches GS-IR normal_eval.py order exactly."""
+    n = (raw_rgb / 255.0 - 0.5) * 2.0          # decode, no pre-normalize
+    comp = n * alpha + _NORMAL_BG * (1.0 - alpha)  # composite
+    norm = np.linalg.norm(comp, axis=-1, keepdims=True)
+    return comp / np.where(norm > 1e-6, norm, 1.0)  # normalize after composite
 
 
 def eval_normal(renders_dir: Path, gt_dir: Path) -> dict:
@@ -196,30 +248,27 @@ def eval_normal(renders_dir: Path, gt_dir: Path) -> dict:
             skipped += 1
             continue
 
-        pred_n = load_normal_pred(pred_path)
-        gt_n, gt_mask = load_normal_gt(gt_path)
+        # Load GT RGBA as raw uint8 — continuous alpha, no pre-normalization (GS-IR exact)
+        gt_rgba = np.array(Image.open(gt_path).convert("RGBA"))        # [H,W,4] uint8
+        gt_alpha = gt_rgba[..., 3:4] / 255.0                           # [H,W,1] float64
 
-        if pred_n.shape[:2] != gt_n.shape[:2]:
+        # Load pred RGB as raw uint8
+        pred_rgb = np.array(Image.open(pred_path).convert("RGB"))      # [H,W,3] uint8
+
+        # Resize GT to pred resolution if needed
+        if pred_rgb.shape[:2] != gt_rgba.shape[:2]:
             from PIL import Image as PILImage
             gt_pil = PILImage.open(gt_path).convert("RGBA")
-            gt_pil = gt_pil.resize((pred_n.shape[1], pred_n.shape[0]), PILImage.LANCZOS)
-            gt_rgba = np.array(gt_pil, dtype=np.float32)
-            gt_raw = gt_rgba[..., :3] / 127.5 - 1.0
-            gt_a   = gt_rgba[..., 3] / 255.0
-            gt_norm_v = np.linalg.norm(gt_raw, axis=-1, keepdims=True)
-            gt_n = np.where(gt_norm_v > 1e-6, gt_raw / gt_norm_v, 0.0)
-            gt_mask = gt_a > 0.5
+            gt_pil = gt_pil.resize((pred_rgb.shape[1], pred_rgb.shape[0]), PILImage.LANCZOS)
+            gt_rgba  = np.array(gt_pil)
+            gt_alpha = gt_rgba[..., 3:4] / 255.0
 
-        # Use GT alpha mask as valid region (matches GS-IR evaluation protocol)
-        valid = gt_mask & (np.linalg.norm(pred_n, axis=-1) > 0.5)
+        # Composite with [0,0,1] background then normalize — matches GS-IR normal_eval.py
+        gt_comp   = _decode_composite_normalize(gt_rgba[..., :3],  gt_alpha)
+        pred_comp = _decode_composite_normalize(pred_rgb,           gt_alpha)
 
-        if not valid.any():
-            warnings.warn(f"No valid pixels for {pred_path.name}, skipping")
-            skipped += 1
-            continue
-
-        dot = np.sum(pred_n[valid] * gt_n[valid], axis=-1).clip(-1.0, 1.0)
-        mae_vals.extend(np.degrees(np.arccos(dot)).tolist())
+        dot = np.sum(pred_comp * gt_comp, axis=-1).clip(-1.0, 1.0)
+        mae_vals.append(float(np.mean(np.degrees(np.arccos(dot)))))
 
     if not mae_vals:
         sys.exit("No valid normal pairs — check GT paths.")

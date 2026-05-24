@@ -1,5 +1,5 @@
 {
-  "n_frames": 3,
-  "skipped": 0,
-  "Normal_MAE_deg": 38.090856502118044
+    "n_frames":  200,
+    "skipped":  0,
+    "Normal_MAE_deg":  7.4196536260616854
 }

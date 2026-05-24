@@ -9,6 +9,7 @@ $ENVDIR  = "datasets\TensoIR\high_res_envmaps_1k"
 $ENVMAPS = @("bridge", "city", "fireplace", "forest", "night")
 $WIDTH   = 800
 $HEIGHT  = 800
+$PRESET  = "evaluation\lego_eval_preset.json"   # iso-depth + guided filter + envmap intensity/rotation
 
 # Verify prerequisites
 if (-not (Test-Path $EXE))  { Write-Error "Executable not found: $EXE"; exit 1 }
@@ -24,6 +25,7 @@ Write-Host "=== Rendering normals ===" -ForegroundColor Cyan
 & ".\$EXE" $PLY `
     --eval-json    $JSON `
     --eval-mode    normal `
+    --eval-preset  $PRESET `
     --eval-width   $WIDTH `
     --eval-height  $HEIGHT
 
@@ -37,6 +39,7 @@ foreach ($env in $ENVMAPS) {
         --eval-json    $JSON `
         --eval-envmap  $HDR `
         --eval-mode    relight `
+        --eval-preset  $PRESET `
         --eval-width   $WIDTH `
         --eval-height  $HEIGHT
 }

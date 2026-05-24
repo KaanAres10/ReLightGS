@@ -1986,6 +1986,28 @@ void Renderer::loadScenePresetImage(const std::string &path)
     loadScenePresetFromJson(json, std::filesystem::path(path));
 }
 
+void Renderer::applyRenderSettingsFromJson(const std::string &json)
+{
+    // Render quality settings only — does NOT touch scene path, camera, sceneMatrix, or envmap path.
+    jsonReadBool(json, "iso_depth_enabled",       guiManager.isoDepthEnabled);
+    jsonReadFloat(json, "iso_depth_threshold",    guiManager.isoDepthThreshold);
+    jsonReadInt(json, "normal_est_mode",           guiManager.normalEstMode);
+    jsonReadInt(json, "depth_filter_mode",         guiManager.depthFilterMode);
+    jsonReadFloat(json, "depth_filter_sharpness",  guiManager.depthFilterSharpness);
+    jsonReadFloat(json, "depth_filter_epsilon",    guiManager.depthFilterEpsilon);
+    jsonReadFloat(json, "env_map_intensity",       guiManager.envMapIntensity);
+    jsonReadFloat(json, "env_map_rotation_x",      guiManager.envMapRotationX);
+    jsonReadFloat(json, "env_map_rotation_y",      guiManager.envMapRotationY);
+    jsonReadFloat(json, "env_map_rotation_z",      guiManager.envMapRotationZ);
+    jsonReadFloat(json, "shadow_bias",             guiManager.shadowBias);
+    jsonReadBool(json, "ao_enabled",               guiManager.aoEnabled);
+    jsonReadFloat(json, "ao_strength",             guiManager.aoStrength);
+    jsonReadInt(json, "screen_space_ao_mode",      guiManager.screenSpaceAOMode);
+    jsonReadBool(json, "gaussian_ao_enabled",      guiManager.gaussianAOEnabled);
+    jsonReadFloat(json, "gaussian_ao_strength",    guiManager.gaussianAOStrength);
+    jsonReadFloat(json, "gtao_strength",           guiManager.gtaoStrength);
+}
+
 void Renderer::loadScenePresetFromJson(const std::string &json, const std::filesystem::path &presetPath)
 {
     const std::string presetName = presetPath.string();
@@ -2443,9 +2465,6 @@ void Renderer::runBatchEval()
             guiManager.normalVizEnabled = true;
             guiManager.litVizEnabled    = false;
             guiManager.depthVizEnabled  = false;
-            // Sigma-plane normals + iso-depth: the default high-quality normal mode
-            guiManager.normalEstMode    = 3;
-            guiManager.isoDepthEnabled  = true;
 
             captureReadbackPath = evalRoot + "/normal/" + frame.stemName + ".png";
             guiManager.captureFramePending = true;
@@ -6810,6 +6829,29 @@ void Renderer::run()
             loadEnvironmentMap(configuration.evalEnvmap);
             if (sceneLoaded) createLitPipeline();
             batchEvalEnvmapStem = std::filesystem::path(configuration.evalEnvmap).stem().string();
+        }
+
+        if (!configuration.evalPreset.empty())
+        {
+            namespace fs = std::filesystem;
+            std::string presetJson;
+            const std::string ext = fs::path(configuration.evalPreset).extension().string();
+            if (ext == ".json")
+            {
+                std::ifstream f(configuration.evalPreset);
+                if (f) presetJson.assign(std::istreambuf_iterator<char>(f), {});
+                else   spdlog::warn("runBatchEval: cannot open preset JSON '{}'", configuration.evalPreset);
+            }
+            else
+            {
+                if (!readPngEmbeddedText(configuration.evalPreset, kPresetPngKeyword, presetJson))
+                    spdlog::warn("runBatchEval: preset '{}' has no embedded JSON – ignored", configuration.evalPreset);
+            }
+            if (!presetJson.empty())
+            {
+                applyRenderSettingsFromJson(presetJson);
+                spdlog::info("runBatchEval: applied render settings from preset '{}'", configuration.evalPreset);
+            }
         }
 
         if (!batchEvalFrames.empty()) runBatchEval();

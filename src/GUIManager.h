@@ -221,7 +221,7 @@ public:
     float spotOuterAngle = 30.0f;
 
     bool        envMapEnabled       = false;
-    bool        envMapSkyboxEnabled = true;
+    bool        envMapSkyboxEnabled = false;
     float       envMapIntensity     = 1.0f;
     char        envMapPath[512]     = {};
     std::string pendingEnvMapPath;

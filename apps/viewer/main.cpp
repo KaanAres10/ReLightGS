@@ -32,6 +32,7 @@ int main(int argc, char** argv) {
     args::ValueFlag<std::string> evalModeFlag{parser, "eval-mode", "Comma-separated eval modes: relight,normal [default: relight]", {"eval-mode"}};
     args::ValueFlag<uint32_t> evalWidthFlag{parser, "eval-width", "Render width for batch eval [default: 800]", {"eval-width"}};
     args::ValueFlag<uint32_t> evalHeightFlag{parser, "eval-height", "Render height for batch eval [default: 800]", {"eval-height"}};
+    args::ValueFlag<std::string> evalPresetFlag{parser, "eval-preset", "Path to preset PNG – applies render settings (iso-depth, filter, env intensity/rotation, AO) without overriding scene/camera/envmap", {"eval-preset"}};
     args::Positional<std::string> scenePath{parser, "scene", "Path to scene file"};
 
     try {
@@ -100,8 +101,9 @@ int main(int argc, char** argv) {
     }
     if (evalEnvmapFlag) config.evalEnvmap = args::get(evalEnvmapFlag);
     if (evalModeFlag)   config.evalModes  = args::get(evalModeFlag);
-    if (evalWidthFlag)  config.evalWidth  = args::get(evalWidthFlag);
-    if (evalHeightFlag) config.evalHeight = args::get(evalHeightFlag);
+    if (evalWidthFlag)   config.evalWidth   = args::get(evalWidthFlag);
+    if (evalHeightFlag)  config.evalHeight  = args::get(evalHeightFlag);
+    if (evalPresetFlag)  config.evalPreset  = args::get(evalPresetFlag);
 
     uint32_t width  = widthFlag  ? args::get(widthFlag)  : 1600;
     uint32_t height = heightFlag ? args::get(heightFlag) : 1000;

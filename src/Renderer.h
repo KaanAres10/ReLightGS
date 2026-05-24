@@ -719,6 +719,8 @@ private:
 
     void loadScenePresetFromJson(const std::string& json, const std::filesystem::path& presetPath);
 
+    void applyRenderSettingsFromJson(const std::string& json);
+
     void createPreprocessPipeline();
 
     void createPrefixSumPipeline();

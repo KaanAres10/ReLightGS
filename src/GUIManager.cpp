@@ -1649,7 +1649,7 @@ void GUIManager::buildGui()
             ImGui::Spacing();
             ImGui::Text("Intensity");
             ImGui::SetNextItemWidth(-1.0f);
-            ImGui::SliderFloat("##mlenvint", &envMapIntensity, 0.0f, 5.0f, "%.2f");
+            ImGui::SliderFloat("##mlenvint", &envMapIntensity, 0.0f, 20.0f, "%.2f");
 
             ImGui::Spacing();
             ImGui::Text("Rotation");
@@ -2254,7 +2254,7 @@ void GUIManager::buildGui()
                 ImGui::Spacing();
                 ImGui::Text("Intensity");
                 ImGui::SetNextItemWidth(-1.0f);
-                ImGui::SliderFloat("##envint", &envMapIntensity, 0.0f, 5.0f, "%.2f");
+                ImGui::SliderFloat("##envint", &envMapIntensity, 0.0f, 20.0f, "%.2f");
 
                 ImGui::Spacing();
                 ImGui::Text("Rotation");

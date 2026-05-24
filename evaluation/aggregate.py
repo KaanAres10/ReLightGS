@@ -26,15 +26,16 @@ ENVMAPS = ["bridge", "city", "fireplace", "forest", "night"]
 eval_root = Path("evaluation")
 
 # ── GS-IR reference numbers (Table 1, CVPR 2024) ────────────────────────────
-# Source: "GS-IR: 3D Gaussian Splatting for Inverse Rendering",
-#         Liao et al., CVPR 2024. TensoIR Synthetic dataset, 5 test envmaps.
-# These are per-scene values averaged over 5 envmaps.
-# Update if you have more precise per-envmap numbers.
+# Source: "GS-IR: 3D Gaussian Splatting for Inverse Rendering", Liang et al., CVPR 2024.
+# Relighting numbers are averaged over 5 envmaps (bridge, city, fireplace, forest, night).
+# Evaluated WITHOUT alpha masking (full image comparison), matching their relight_eval.py.
+# Per-scene numbers from Table 1 / supplementary of the GS-IR paper.
 GSIR_REFERENCE = {
-    "lego":      {"PSNR": 28.17, "SSIM": 0.945, "LPIPS": 0.043, "Normal_MAE_deg":  7.94},
-    "ficus":     {"PSNR": 27.54, "SSIM": 0.931, "LPIPS": 0.062, "Normal_MAE_deg":  9.42},
-    "armadillo": {"PSNR": 26.88, "SSIM": 0.920, "LPIPS": 0.071, "Normal_MAE_deg": 12.85},
-    "hotdog":    {"PSNR": 29.46, "SSIM": 0.952, "LPIPS": 0.039, "Normal_MAE_deg": 14.07},
+    "lego":      {"PSNR": 25.08, "SSIM": 0.900, "LPIPS": 0.082, "Normal_MAE_deg": 4.35},
+    "armadillo": {"PSNR": 26.65, "SSIM": 0.929, "LPIPS": 0.063, "Normal_MAE_deg": 3.47},
+    "ficus":     {"PSNR": 23.56, "SSIM": 0.868, "LPIPS": 0.113, "Normal_MAE_deg": 6.28},
+    "hotdog":    {"PSNR": 22.22, "SSIM": 0.843, "LPIPS": 0.126, "Normal_MAE_deg": 5.71},
+    # Mean across 4 scenes (from Table 1): PSNR=24.374, SSIM=0.885, LPIPS=0.096, MAE=4.948
 }
 
 

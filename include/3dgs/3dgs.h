@@ -29,6 +29,7 @@ public:
         std::string evalModes = "relight";  // comma-separated: "relight", "normal"
         uint32_t    evalWidth  = 800;
         uint32_t    evalHeight = 800;
+        std::string evalPreset;             // path to preset PNG — applies render settings (iso-depth, filter, env intensity/rotation, AO) without changing scene/camera
     };
 
     explicit VulkanSplatting(RendererConfiguration configuration) : configuration(configuration) {}

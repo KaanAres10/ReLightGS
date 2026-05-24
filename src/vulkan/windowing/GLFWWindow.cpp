@@ -3,11 +3,12 @@
 #include <GLFW/glfw3.h>
 #include <glm/ext/matrix_transform.hpp>
 
-GLFWWindow::GLFWWindow(std::string name, int width, int height) {
+GLFWWindow::GLFWWindow(std::string name, int width, int height, bool headless) {
     glfwInit();
 
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
+    glfwWindowHint(GLFW_VISIBLE, headless ? GLFW_FALSE : GLFW_TRUE);
 
     window = glfwCreateWindow(width, height, name.c_str(), nullptr, nullptr);
 

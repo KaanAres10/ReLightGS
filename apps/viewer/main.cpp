@@ -112,7 +112,7 @@ int main(int argc, char** argv) {
         height = config.evalHeight;
     }
 
-    config.window = VulkanSplatting::createGlfwWindow("Vulkan Splatting", width, height);
+    config.window = VulkanSplatting::createGlfwWindow("Vulkan Splatting", width, height, !config.evalJson.empty());
 
 #ifndef DEBUG
     try {

@@ -1,6 +1,7 @@
 {
-  "iso_depth_enabled": false,
-  "normal_est_mode": 1,
+  "iso_depth_enabled": true,
+  "iso_depth_threshold": 0.700000,
+  "normal_est_mode": 3,
   "depth_filter_mode": 2,
   "depth_filter_sharpness": 10.000000,
   "depth_filter_epsilon": 0.000100,
@@ -15,5 +16,10 @@
   "screen_space_ao_mode": 0,
   "gaussian_ao_enabled": false,
   "gaussian_ao_strength": 1.000000,
-  "gtao_strength": 1.000000
+  "gtao_strength": 1.000000,
+  "show_undefined_material": true,
+  "undefined_roughness": 0.700000,
+  "undefined_metallic": 0.000000,
+  "undefined_diffuse": 0.700000,
+  "undefined_specular": 0.100000
 }

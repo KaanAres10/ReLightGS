@@ -35,7 +35,7 @@ public:
     explicit VulkanSplatting(RendererConfiguration configuration) : configuration(configuration) {}
 
 #ifdef VKGS_ENABLE_GLFW
-    static std::shared_ptr<Window> createGlfwWindow(std::string name, int width, int height);
+    static std::shared_ptr<Window> createGlfwWindow(std::string name, int width, int height, bool headless = false);
 #endif
 
 #ifdef VKGS_ENABLE_METAL

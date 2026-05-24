@@ -3,8 +3,8 @@
 
 #ifdef VKGS_ENABLE_GLFW
 #include "vulkan/windowing/GLFWWindow.h"
-std::shared_ptr<Window> VulkanSplatting::createGlfwWindow(std::string name, int width, int height) {
-    return std::make_shared<GLFWWindow>(name, width, height);
+std::shared_ptr<Window> VulkanSplatting::createGlfwWindow(std::string name, int width, int height, bool headless) {
+    return std::make_shared<GLFWWindow>(name, width, height, headless);
 }
 #endif
 

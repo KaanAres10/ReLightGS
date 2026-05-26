@@ -2006,6 +2006,11 @@ void Renderer::applyRenderSettingsFromJson(const std::string &json)
     jsonReadBool(json, "gaussian_ao_enabled",      guiManager.gaussianAOEnabled);
     jsonReadFloat(json, "gaussian_ao_strength",    guiManager.gaussianAOStrength);
     jsonReadFloat(json, "gtao_strength",           guiManager.gtaoStrength);
+    jsonReadBool(json, "show_undefined_material",  guiManager.showUndefinedMaterial);
+    jsonReadFloat(json, "undefined_roughness",     guiManager.undefinedRoughness);
+    jsonReadFloat(json, "undefined_metallic",      guiManager.undefinedMetallic);
+    jsonReadFloat(json, "undefined_diffuse",       guiManager.undefinedDiffuse);
+    jsonReadFloat(json, "undefined_specular",      guiManager.undefinedSpecular);
 }
 
 void Renderer::loadScenePresetFromJson(const std::string &json, const std::filesystem::path &presetPath)
@@ -6660,13 +6665,10 @@ void Renderer::draw()
                 std::vector<GaussianMaterial> effective = gaussianMaterials;
                 for (auto& mat : effective)
                 {
-                    if (mat.segmentId == 0u || mat.segmentId == 100u)
-                    {
-                        mat.diffuse   = diff;
-                        mat.specular  = spec;
-                        mat.roughness = rough;
-                        mat.metallic  = meta;
-                    }
+                    mat.diffuse   = diff;
+                    mat.specular  = spec;
+                    mat.roughness = rough;
+                    mat.metallic  = meta;
                 }
                 gaussianMaterialBuffer->upload(
                     effective.data(), effective.size() * sizeof(GaussianMaterial), 0);
@@ -6852,6 +6854,25 @@ void Renderer::run()
                 applyRenderSettingsFromJson(presetJson);
                 spdlog::info("runBatchEval: applied render settings from preset '{}'", configuration.evalPreset);
             }
+        }
+
+        // Uniform eval mode: override ALL Gaussians with the same material so that
+        // labeled scenes (segmentId 1–56) also get the fallback values, not just
+        // unlabeled (segmentId 0/100) ones. Clear raw labels so the draw loop won't
+        // re-upload them on top.
+        if (sceneLoaded && gaussianMaterialBuffer && guiManager.showUndefinedMaterial) {
+            const float diff  = guiManager.undefinedDiffuse,  spec  = guiManager.undefinedSpecular;
+            const float rough = guiManager.undefinedRoughness, meta  = guiManager.undefinedMetallic;
+            spdlog::info("eval: uniform material override — diff={:.3f} spec={:.3f} rough={:.3f} meta={:.3f} ({} gaussians)",
+                         diff, spec, rough, meta, gaussianMaterials.size());
+            for (auto& mat : gaussianMaterials) {
+                mat.diffuse   = diff;
+                mat.specular  = spec;
+                mat.roughness = rough;
+                mat.metallic  = meta;
+            }
+            uploadGaussianMaterials();
+            rawGaussianLabelMaterials.clear();
         }
 
         if (!batchEvalFrames.empty()) runBatchEval();

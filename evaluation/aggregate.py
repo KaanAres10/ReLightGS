@@ -31,11 +31,11 @@ eval_root = Path("evaluation")
 # Evaluated WITHOUT alpha masking (full image comparison), matching their relight_eval.py.
 # Per-scene numbers from Table 1 / supplementary of the GS-IR paper.
 GSIR_REFERENCE = {
-    "lego":      {"PSNR": 25.08, "SSIM": 0.900, "LPIPS": 0.082, "Normal_MAE_deg": 4.35},
-    "armadillo": {"PSNR": 26.65, "SSIM": 0.929, "LPIPS": 0.063, "Normal_MAE_deg": 3.47},
-    "ficus":     {"PSNR": 23.56, "SSIM": 0.868, "LPIPS": 0.113, "Normal_MAE_deg": 6.28},
-    "hotdog":    {"PSNR": 22.22, "SSIM": 0.843, "LPIPS": 0.126, "Normal_MAE_deg": 5.71},
-    # Mean across 4 scenes (from Table 1): PSNR=24.374, SSIM=0.885, LPIPS=0.096, MAE=4.948
+    "lego":      {"PSNR": 23.256, "SSIM": 0.842, "LPIPS": 0.117, "Normal_MAE_deg": 8.078},
+    "armadillo": {"PSNR": 27.737, "SSIM": 0.918, "LPIPS": 0.091, "Normal_MAE_deg": 2.176},
+    "ficus":     {"PSNR": 24.932, "SSIM": 0.893, "LPIPS": 0.081, "Normal_MAE_deg": 4.762},
+    "hotdog":    {"PSNR": 21.572, "SSIM": 0.888, "LPIPS": 0.140, "Normal_MAE_deg": 4.771},
+    # Mean across 4 scenes: PSNR=24.374, SSIM=0.885, LPIPS=0.107, MAE=4.947
 }
 
 
@@ -125,7 +125,7 @@ def main():
 
     if len(scenes) > 1:
         def avg(lst): return sum(lst) / len(lst) if lst else None
-        print(f"\n  {'─'*87}")
+        print(f"\n  {'-'*87}")
         print(f"\n  Scene: MEAN ({len(scenes)} scenes)")
         print_row("ReLightGS-Vulkan",
                   avg(ours_psnr), avg(ours_ssim), avg(ours_lpips), avg(ours_mae))

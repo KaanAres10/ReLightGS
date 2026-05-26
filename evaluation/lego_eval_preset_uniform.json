@@ -18,8 +18,8 @@
   "gaussian_ao_strength": 1.000000,
   "gtao_strength": 1.000000,
   "show_undefined_material": true,
-  "undefined_roughness": 0.700000,
+  "undefined_roughness": 0.500000,
   "undefined_metallic": 0.000000,
   "undefined_diffuse": 0.700000,
-  "undefined_specular": 0.100000
+  "undefined_specular": 0.500000
 }

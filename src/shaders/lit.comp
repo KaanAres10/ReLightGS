@@ -800,6 +800,8 @@ void main() {
             bg = bg / (bg + vec3(1.0));
             bg *= envMapIntensity;
             fallback = vec4(clamp(bg, 0.0, 1.0), 1.0);
+        } else {
+            fallback.a = 0.0; // transparent background for white-bg compositing
         }
         if (aoDebugMode != 0u && imageLoad(depth_accum, px).g > 1.0 / 255.0)
             fallback = vec4(1.0);

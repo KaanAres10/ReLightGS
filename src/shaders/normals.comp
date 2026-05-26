@@ -210,7 +210,7 @@ vec3 radeNormal(ivec2 px) {
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
     if (px.x >= int(width) || px.y >= int(height)) return;
-    if (imageLoad(depth_accum, px).g < MIN_WEIGHT) return;
+    if (imageLoad(depth_accum, px).g < MIN_WEIGHT) { imageStore(output_image, px, vec4(0.0)); return; }
 
     vec3 n;
     if (normalEstMode == 3u) {

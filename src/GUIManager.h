@@ -222,7 +222,7 @@ public:
 
     bool        envMapEnabled       = false;
     bool        envMapSkyboxEnabled = false;
-    float       envMapIntensity     = 1.0f;
+    float       envMapIntensity     = 5.0f;
     char        envMapPath[512]     = {};
     std::string pendingEnvMapPath;
     bool        envMapLoaded        = false;  // set by Renderer after successful HDR load

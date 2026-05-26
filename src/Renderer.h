@@ -841,6 +841,8 @@ private:
     float captureCameraNearPlane = 0.0f;
     float captureCameraFarPlane = 0.0f;
     bool captureFrameInFlight = false;
+    bool captureReadbackAlpha = false;
+    std::string captureReadbackWhiteBgPath;
     uint32_t captureFrameCounter = 0;
 
     // Batch evaluation

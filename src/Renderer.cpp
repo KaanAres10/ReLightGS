@@ -57,7 +57,7 @@ namespace
 
     const SceneViewPreset *findSceneViewPreset(const std::string &path)
     {
-        static const std::array<SceneViewPreset, 11> presets = {{
+        static const std::array<SceneViewPreset, 12> presets = {{
             {"truck.ply",
              {-5.69f, 0.00f, 1.44f},
              {-8.5f, -77.0f, -180.0f},
@@ -113,6 +113,11 @@ namespace
              {90.0f, -0.0f, 67.0f},
              {-0.52f, 0.67f, -0.20f},
              {177.6f, -88.3f, 180.0f}},
+            {"counter.ply",
+             {-0.18f, 1.46f, -1.69f},
+             {-90.0f, -90.0f, -120.0f},
+             {1.985f, 1.654f, -0.405f},
+             {-53.92f, 58.54f, 0.0f}},
         }};
 
         const std::string filename = lowercaseFilename(path);
@@ -489,7 +494,8 @@ namespace
 
     void saveSwapchainPng(const uint8_t *pixels, uint32_t width, uint32_t height,
                           vk::Format format, const std::string &path,
-                          std::string_view embeddedPresetJson = {})
+                          std::string_view embeddedPresetJson = {},
+                          bool withAlpha = false, bool whiteBg = false)
     {
         if (!isCaptureFormatSupported(format))
         {
@@ -500,18 +506,32 @@ namespace
         const int rIndex = bgra ? 2 : 0;
         const int gIndex = 1;
         const int bIndex = bgra ? 0 : 2;
+        const int aIndex = 3;
 
+        const uint32_t channels = withAlpha ? 4u : 3u;
         std::vector<uint8_t> raw;
-        raw.reserve(static_cast<size_t>(height) * (static_cast<size_t>(width) * 3u + 1u));
+        raw.reserve(static_cast<size_t>(height) * (static_cast<size_t>(width) * channels + 1u));
         for (uint32_t y = 0; y < height; y++)
         {
             raw.push_back(0u);
             for (uint32_t x = 0; x < width; x++)
             {
                 const uint8_t *src = pixels + (static_cast<size_t>(y) * width + x) * 4;
-                raw.push_back(src[rIndex]);
-                raw.push_back(src[gIndex]);
-                raw.push_back(src[bIndex]);
+                if (whiteBg)
+                {
+                    const float a = src[aIndex] / 255.0f;
+                    raw.push_back(static_cast<uint8_t>(std::round(src[rIndex] * a + 255.0f * (1.0f - a))));
+                    raw.push_back(static_cast<uint8_t>(std::round(src[gIndex] * a + 255.0f * (1.0f - a))));
+                    raw.push_back(static_cast<uint8_t>(std::round(src[bIndex] * a + 255.0f * (1.0f - a))));
+                }
+                else
+                {
+                    raw.push_back(src[rIndex]);
+                    raw.push_back(src[gIndex]);
+                    raw.push_back(src[bIndex]);
+                    if (withAlpha)
+                        raw.push_back(src[aIndex]);
+                }
             }
         }
 
@@ -521,8 +541,8 @@ namespace
         ihdr.reserve(13);
         appendBigEndian32(ihdr, width);
         appendBigEndian32(ihdr, height);
-        ihdr.push_back(8u); // bit depth
-        ihdr.push_back(2u); // truecolor RGB
+        ihdr.push_back(8u);                    // bit depth
+        ihdr.push_back(withAlpha ? 6u : 2u);   // 6=RGBA, 2=RGB
         ihdr.push_back(0u); // deflate compression
         ihdr.push_back(0u); // adaptive filtering
         ihdr.push_back(0u); // no interlace
@@ -2385,12 +2405,14 @@ void Renderer::runBatchEval()
     if (doRelight && !batchEvalEnvmapStem.empty())
     {
         fs::create_directories(evalRoot + "/relight/" + batchEvalEnvmapStem);
-        spdlog::info("runBatchEval: relight -> {}/relight/{}/", evalRoot, batchEvalEnvmapStem);
+        fs::create_directories(evalRoot + "/relight_white_bg/" + batchEvalEnvmapStem);
+        spdlog::info("runBatchEval: relight -> {}/relight/{}/  + relight_white_bg/{}/", evalRoot, batchEvalEnvmapStem, batchEvalEnvmapStem);
     }
     if (doNormal)
     {
         fs::create_directories(evalRoot + "/normal");
-        spdlog::info("runBatchEval: normal  -> {}/normal/", evalRoot);
+        fs::create_directories(evalRoot + "/normal_nobg");
+        spdlog::info("runBatchEval: normal  -> {}/normal/ + normal_nobg/", evalRoot);
     }
 
     // IBL-only eval: enable envmap, disable direct light and shadows.
@@ -2451,6 +2473,8 @@ void Renderer::runBatchEval()
 
             captureReadbackPath = evalRoot + "/relight/" + batchEvalEnvmapStem +
                                   "/" + frame.stemName + ".png";
+            captureReadbackWhiteBgPath = evalRoot + "/relight_white_bg/" + batchEvalEnvmapStem +
+                                         "/" + frame.stemName + ".png";
             guiManager.captureFramePending = true;
             draw();
         }
@@ -2472,6 +2496,12 @@ void Renderer::runBatchEval()
             guiManager.depthVizEnabled  = false;
 
             captureReadbackPath = evalRoot + "/normal/" + frame.stemName + ".png";
+            guiManager.captureFramePending = true;
+            draw();
+
+            if (!window->tick()) break;
+            captureReadbackPath  = evalRoot + "/normal_nobg/" + frame.stemName + ".png";
+            captureReadbackAlpha = true;
             guiManager.captureFramePending = true;
             draw();
         }
@@ -8413,9 +8443,19 @@ void Renderer::saveCapturedFrame()
     {
         captureReadbackBuffer->invalidate(0, VK_WHOLE_SIZE);
         const std::string presetJson = buildCapturePresetJson(captureReadbackPath);
-        saveSwapchainPng(static_cast<const uint8_t *>(captureReadbackBuffer->allocation_info.pMappedData),
-                         captureReadbackExtent.width, captureReadbackExtent.height,
-                         captureReadbackFormat, captureReadbackPath, presetJson);
+        const auto *pPixels = static_cast<const uint8_t *>(captureReadbackBuffer->allocation_info.pMappedData);
+        saveSwapchainPng(pPixels, captureReadbackExtent.width, captureReadbackExtent.height,
+                         captureReadbackFormat, captureReadbackPath, presetJson,
+                         captureReadbackAlpha);
+
+        if (!captureReadbackWhiteBgPath.empty())
+        {
+            saveSwapchainPng(pPixels, captureReadbackExtent.width, captureReadbackExtent.height,
+                             captureReadbackFormat, captureReadbackWhiteBgPath, {},
+                             false, true);
+            spdlog::info("Captured frame to {}", captureReadbackWhiteBgPath);
+            captureReadbackWhiteBgPath.clear();
+        }
 
         const std::string filename = std::filesystem::path(captureReadbackPath).filename().string();
         guiManager.captureFrameStatus = "Saved " + filename;
@@ -8429,6 +8469,7 @@ void Renderer::saveCapturedFrame()
 
     captureReadbackBuffer.reset();
     captureReadbackPath.clear();
+    captureReadbackAlpha = false;
     captureFrameInFlight = false;
     guiManager.captureFrameInProgress = false;
 }

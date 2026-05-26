@@ -1649,19 +1649,19 @@ void GUIManager::buildGui()
             ImGui::Spacing();
             ImGui::Text("Intensity");
             ImGui::SetNextItemWidth(-1.0f);
-            ImGui::SliderFloat("##mlenvint", &envMapIntensity, 0.0f, 20.0f, "%.2f");
+            ImGui::DragFloat("##mlenvint", &envMapIntensity, 0.05f, 0.0f, 100.0f, "%.2f");
 
             ImGui::Spacing();
             ImGui::Text("Rotation");
             float colW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
             ImGui::SetNextItemWidth(colW);
-            ImGui::SliderFloat("##mlenvrotX", &mlEnvMapRotationX, -180.0f, 180.0f, "X%.0f");
+            ImGui::DragFloat("##mlenvrotX", &mlEnvMapRotationX, 1.0f, -360.0f, 360.0f, "X%.0f");
             ImGui::SameLine();
             ImGui::SetNextItemWidth(colW);
-            ImGui::SliderFloat("##mlenvrotY", &mlEnvMapRotationY, -180.0f, 180.0f, "Y%.0f");
+            ImGui::DragFloat("##mlenvrotY", &mlEnvMapRotationY, 1.0f, -360.0f, 360.0f, "Y%.0f");
             ImGui::SameLine();
             ImGui::SetNextItemWidth(colW);
-            ImGui::SliderFloat("##mlenvrotZ", &mlEnvMapRotationZ, -180.0f, 180.0f, "Z%.0f");
+            ImGui::DragFloat("##mlenvrotZ", &mlEnvMapRotationZ, 1.0f, -360.0f, 360.0f, "Z%.0f");
             ImGui::Spacing();
         }
 
@@ -2254,19 +2254,19 @@ void GUIManager::buildGui()
                 ImGui::Spacing();
                 ImGui::Text("Intensity");
                 ImGui::SetNextItemWidth(-1.0f);
-                ImGui::SliderFloat("##envint", &envMapIntensity, 0.0f, 20.0f, "%.2f");
+                ImGui::DragFloat("##envint", &envMapIntensity, 0.05f, 0.0f, 100.0f, "%.2f");
 
                 ImGui::Spacing();
                 ImGui::Text("Rotation");
                 float envColW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
                 ImGui::SetNextItemWidth(envColW);
-                ImGui::SliderFloat("##envrotX", &envMapRotationX, -180.0f, 180.0f, "X%.0f");
+                ImGui::DragFloat("##envrotX", &envMapRotationX, 1.0f, -360.0f, 360.0f, "X%.0f");
                 ImGui::SameLine();
                 ImGui::SetNextItemWidth(envColW);
-                ImGui::SliderFloat("##envrotY", &envMapRotationY, -180.0f, 180.0f, "Y%.0f");
+                ImGui::DragFloat("##envrotY", &envMapRotationY, 1.0f, -360.0f, 360.0f, "Y%.0f");
                 ImGui::SameLine();
                 ImGui::SetNextItemWidth(envColW);
-                ImGui::SliderFloat("##envrotZ", &envMapRotationZ, -180.0f, 180.0f, "Z%.0f");
+                ImGui::DragFloat("##envrotZ", &envMapRotationZ, 1.0f, -360.0f, 360.0f, "Z%.0f");
                 ImGui::Spacing();
             }
 

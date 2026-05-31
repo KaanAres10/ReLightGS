@@ -67,8 +67,19 @@ external/Grounded-SAM-2/gdino_checkpoints/
 *.splat
 *.ksplat
 
-#.png
+# Image files
 *.png
+*.jpg 
+*.jpeg
+*.bmp
+*.gif
+
+# Video files
+*.mp4
+*.avi
+*.mov
+*.mkv
+
 
 #.pt
 *.pt

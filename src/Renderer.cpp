@@ -2406,7 +2406,9 @@ void Renderer::runBatchEval()
     {
         fs::create_directories(evalRoot + "/relight/" + batchEvalEnvmapStem);
         fs::create_directories(evalRoot + "/relight_white_bg/" + batchEvalEnvmapStem);
-        spdlog::info("runBatchEval: relight -> {}/relight/{}/  + relight_white_bg/{}/", evalRoot, batchEvalEnvmapStem, batchEvalEnvmapStem);
+        fs::create_directories(evalRoot + "/relight_sky/" + batchEvalEnvmapStem);
+        spdlog::info("runBatchEval: relight -> {}/relight/{}/  + relight_white_bg/{}/ + relight_sky/{}/",
+                     evalRoot, batchEvalEnvmapStem, batchEvalEnvmapStem, batchEvalEnvmapStem);
     }
     if (doNormal)
     {
@@ -2416,11 +2418,13 @@ void Renderer::runBatchEval()
     }
 
     // IBL-only eval: enable envmap, disable direct light and shadows.
-    const float savedLightIntensity = guiManager.lightIntensity;
-    const bool  savedShadowsEnabled = guiManager.shadowsEnabled;
-    const bool  savedEnvMapEnabled  = guiManager.envMapEnabled;
+    const float savedLightIntensity    = guiManager.lightIntensity;
+    const bool  savedShadowsEnabled    = guiManager.shadowsEnabled;
+    const bool  savedEnvMapEnabled     = guiManager.envMapEnabled;
+    const bool  savedEnvMapSkyboxEnabled = guiManager.envMapSkyboxEnabled;
     guiManager.lightIntensity = 0.0f;
     guiManager.shadowsEnabled = false;
+    guiManager.envMapSkyboxEnabled = false;
     // Force envMapEnabled ON so IBL is active — it defaults to false and
     // loadEnvironmentMap() does not flip it automatically.
     if (!envMapLoadedPath.empty())
@@ -2471,12 +2475,26 @@ void Renderer::runBatchEval()
             guiManager.normalVizEnabled = false;
             guiManager.depthVizEnabled  = false;
 
+            // Pass 1: transparent bg + white-bg composite
             captureReadbackPath = evalRoot + "/relight/" + batchEvalEnvmapStem +
                                   "/" + frame.stemName + ".png";
             captureReadbackWhiteBgPath = evalRoot + "/relight_white_bg/" + batchEvalEnvmapStem +
                                          "/" + frame.stemName + ".png";
             guiManager.captureFramePending = true;
             draw();
+
+            // Pass 2: sky/environment map as background
+            if (!window->tick())
+            {
+                spdlog::info("runBatchEval: window closed at frame {}/{} (sky pass)", i, batchEvalFrames.size());
+                break;
+            }
+            guiManager.envMapSkyboxEnabled = true;
+            captureReadbackPath = evalRoot + "/relight_sky/" + batchEvalEnvmapStem +
+                                  "/" + frame.stemName + ".png";
+            guiManager.captureFramePending = true;
+            draw();
+            guiManager.envMapSkyboxEnabled = false;
         }
 
         if (doNormal)
@@ -2513,10 +2531,11 @@ void Renderer::runBatchEval()
     guiManager.normalVizEnabled = false;
     guiManager.isoDepthEnabled  = false;
     guiManager.normalEstMode    = 1;   // restore default (plane fit)
-    guiManager.lightIntensity   = savedLightIntensity;
-    guiManager.shadowsEnabled   = savedShadowsEnabled;
-    guiManager.envMapEnabled    = savedEnvMapEnabled;
-    guiManager.cameraMode       = savedCameraMode;
+    guiManager.lightIntensity      = savedLightIntensity;
+    guiManager.shadowsEnabled      = savedShadowsEnabled;
+    guiManager.envMapEnabled       = savedEnvMapEnabled;
+    guiManager.envMapSkyboxEnabled = savedEnvMapSkyboxEnabled;
+    guiManager.cameraMode          = savedCameraMode;
     memcpy(guiManager.sceneMatrix, savedSceneMatrix, sizeof(savedSceneMatrix));
     spdlog::info("runBatchEval: complete ({} frames)", batchEvalFrames.size());
 }

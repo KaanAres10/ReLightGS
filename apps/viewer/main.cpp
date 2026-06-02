@@ -33,6 +33,11 @@ int main(int argc, char** argv) {
     args::ValueFlag<uint32_t> evalWidthFlag{parser, "eval-width", "Render width for batch eval [default: 800]", {"eval-width"}};
     args::ValueFlag<uint32_t> evalHeightFlag{parser, "eval-height", "Render height for batch eval [default: 800]", {"eval-height"}};
     args::ValueFlag<std::string> evalPresetFlag{parser, "eval-preset", "Path to preset PNG – applies render settings (iso-depth, filter, env intensity/rotation, AO) without overriding scene/camera/envmap", {"eval-preset"}};
+    args::ValueFlag<std::string> videoCaptureFlag{parser, "video-capture", "Output directory for pipeline demo video (captures 6 pipeline stages as an orbit sweep then assembles MP4)", {"video-capture"}};
+    args::ValueFlag<std::string> videoPresetFlag{parser, "video-preset", "Preset PNG to load camera/scene/render settings from for video capture", {"video-preset"}};
+    args::ValueFlag<uint32_t>    videoFramesFlag{parser, "video-frames", "Frames per pipeline stage for video capture [default: 60]", {"video-frames"}};
+    args::ValueFlag<std::string> lightDemoFlag{parser, "light-demo", "Output directory for the multi-light experiment video (4 colored lights build up one-by-one with on-screen light markers)", {"light-demo"}};
+    args::ValueFlag<std::string> compareDemoFlag{parser, "compare-demo", "Output directory for the original-vs-relit comparison capture (matched orbit: orig/ raw 3DGS + relit/)", {"compare-demo"}};
     args::Positional<std::string> scenePath{parser, "scene", "Path to scene file"};
 
     try {
@@ -104,6 +109,20 @@ int main(int argc, char** argv) {
     if (evalWidthFlag)   config.evalWidth   = args::get(evalWidthFlag);
     if (evalHeightFlag)  config.evalHeight  = args::get(evalHeightFlag);
     if (evalPresetFlag)  config.evalPreset  = args::get(evalPresetFlag);
+    if (videoCaptureFlag) {
+        config.videoCapture = args::get(videoCaptureFlag);
+        config.enableGui = false;
+    }
+    if (videoPresetFlag)  config.videoPreset  = args::get(videoPresetFlag);
+    if (videoFramesFlag)  config.videoFramesPerStage = args::get(videoFramesFlag);
+    if (lightDemoFlag) {
+        config.lightDemo = args::get(lightDemoFlag);
+        config.enableGui = false;
+    }
+    if (compareDemoFlag) {
+        config.compareDemo = args::get(compareDemoFlag);
+        config.enableGui = false;
+    }
 
     uint32_t width  = widthFlag  ? args::get(widthFlag)  : 1600;
     uint32_t height = heightFlag ? args::get(heightFlag) : 1000;
@@ -112,7 +131,8 @@ int main(int argc, char** argv) {
         height = config.evalHeight;
     }
 
-    config.window = VulkanSplatting::createGlfwWindow("Vulkan Splatting", width, height, !config.evalJson.empty());
+    const bool headless = !config.evalJson.empty() || !config.videoCapture.empty() || !config.lightDemo.empty() || !config.compareDemo.empty();
+    config.window = VulkanSplatting::createGlfwWindow("Vulkan Splatting", width, height, headless);
 
 #ifndef DEBUG
     try {

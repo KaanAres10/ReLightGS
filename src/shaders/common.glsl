@@ -2,6 +2,7 @@
 #define TILE_HEIGHT 16
 #define SHADOW_MAP_SIZE 1024
 #define SH_MAX_COEFFS 48
+#define MAX_LIGHTS 8
 
 #ifdef DEBUG
 #extension GL_EXT_debug_printf : enable

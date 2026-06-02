@@ -30,6 +30,18 @@ public:
         uint32_t    evalWidth  = 800;
         uint32_t    evalHeight = 800;
         std::string evalPreset;             // path to preset PNG — applies render settings (iso-depth, filter, env intensity/rotation, AO) without changing scene/camera
+
+        // Video capture mode (activated when videoCapture is non-empty)
+        std::string videoCapture;             // output directory for pipeline demo video frames
+        std::string videoPreset;              // optional preset PNG — loads camera/scene/render settings
+        uint32_t    videoFramesPerStage = 60; // frames per pipeline stage (6 stages total)
+
+        // Multi-light experiment video (activated when lightDemo is non-empty)
+        std::string lightDemo;                // output directory for the light-experiment video frames
+
+        // Original-vs-relit comparison capture (activated when compareDemo is non-empty):
+        // orbits once and writes matched orig/ (raw 3DGS) + relit/ frame pairs for a wipe.
+        std::string compareDemo;
     };
 
     explicit VulkanSplatting(RendererConfiguration configuration) : configuration(configuration) {}

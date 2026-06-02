@@ -909,159 +909,207 @@ void GUIManager::buildGui()
                         true};
             };
 
-            const ImU32 baseCol = IM_COL32(255, 210, 80, 220);
-            const ImU32 selCol = IM_COL32(100, 180, 255, 220);
-            const ImU32 col = lightGizmoEnabled ? selCol : baseCol;
+            const ImU32 selCol = IM_COL32(100, 180, 255, 220);  // selected light
+            const ImU32 dimCol = IM_COL32(255, 210, 80, 110);   // non-selected lights
 
-            if (lightType == 0)
+            // Draws a single light's wireframe (no gizmo/matrix side effects).
+            auto drawLightWire = [&](int type, const glm::vec3 &lp, const glm::vec3 &dirN,
+                                     float range, float spotInner, float spotOuter,
+                                     ImU32 c, ImU32 cInner)
             {
-                // Point light: 3D wireframe sphere (3 great circles) + center dot
-                const glm::vec3 lp(lightPositionWorld[0], lightPositionWorld[1], lightPositionWorld[2]);
-                constexpr float R = 0.35f;
                 constexpr int SEGS = 32;
                 constexpr float TWO_PI = 6.28318530f;
-
-                for (int i = 0; i < SEGS; i++)
+                if (type == 0)
                 {
-                    float a0 = i * TWO_PI / SEGS, a1 = (i + 1) * TWO_PI / SEGS;
-                    float cs0 = cosf(a0) * R, sn0 = sinf(a0) * R;
-                    float cs1 = cosf(a1) * R, sn1 = sinf(a1) * R;
-                    // XY equator
-                    auto [pa, oka] = project(lp.x + cs0, lp.y + sn0, lp.z);
-                    auto [pb, okb] = project(lp.x + cs1, lp.y + sn1, lp.z);
-                    if (oka && okb)
-                        bgList->AddLine(pa, pb, col, 1.5f);
-                    // XZ meridian
-                    auto [qa, qka] = project(lp.x + cs0, lp.y, lp.z + sn0);
-                    auto [qb, qkb] = project(lp.x + cs1, lp.y, lp.z + sn1);
-                    if (qka && qkb)
-                        bgList->AddLine(qa, qb, col, 1.5f);
-                    // YZ meridian
-                    auto [ra, rka] = project(lp.x, lp.y + cs0, lp.z + sn0);
-                    auto [rb, rkb] = project(lp.x, lp.y + cs1, lp.z + sn1);
-                    if (rka && rkb)
-                        bgList->AddLine(ra, rb, col, 1.5f);
+                    // Point light: 3D wireframe sphere (3 great circles) + center dot
+                    constexpr float R = 0.35f;
+                    for (int i = 0; i < SEGS; i++)
+                    {
+                        float a0 = i * TWO_PI / SEGS, a1 = (i + 1) * TWO_PI / SEGS;
+                        float cs0 = cosf(a0) * R, sn0 = sinf(a0) * R;
+                        float cs1 = cosf(a1) * R, sn1 = sinf(a1) * R;
+                        auto [pa, oka] = project(lp.x + cs0, lp.y + sn0, lp.z);
+                        auto [pb, okb] = project(lp.x + cs1, lp.y + sn1, lp.z);
+                        if (oka && okb) bgList->AddLine(pa, pb, c, 1.5f);
+                        auto [qa, qka] = project(lp.x + cs0, lp.y, lp.z + sn0);
+                        auto [qb, qkb] = project(lp.x + cs1, lp.y, lp.z + sn1);
+                        if (qka && qkb) bgList->AddLine(qa, qb, c, 1.5f);
+                        auto [ra, rka] = project(lp.x, lp.y + cs0, lp.z + sn0);
+                        auto [rb, rkb] = project(lp.x, lp.y + cs1, lp.z + sn1);
+                        if (rka && rkb) bgList->AddLine(ra, rb, c, 1.5f);
+                    }
+                    auto [ctr, ctrOk] = project(lp.x, lp.y, lp.z);
+                    if (ctrOk) bgList->AddCircleFilled(ctr, 3.5f, c);
                 }
-                auto [ctr, ctrOk] = project(lp.x, lp.y, lp.z);
-                if (ctrOk)
-                    bgList->AddCircleFilled(ctr, 3.5f, col);
-
-                if (!ImGuizmo::IsUsing())
+                else if (type == 2)
                 {
-                    float lt[3] = {lightPositionWorld[0], lightPositionWorld[1], lightPositionWorld[2]};
-                    float lr[3] = {}, ls[3] = {1, 1, 1};
-                    ImGuizmo::RecomposeMatrixFromComponents(lt, lr, ls, lightMatrix);
+                    // Spot light: cone visual (apex + outer/inner ring + spokes)
+                    glm::vec3 dir = glm::normalize(dirN);
+                    glm::vec3 side = glm::normalize(glm::cross(
+                        std::fabs(dir.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0), dir));
+                    glm::vec3 up3 = glm::cross(dir, side);
+                    const float coneLen  = glm::clamp(range * 0.4f, 0.5f, 3.0f);
+                    const float outerRad = coneLen * std::tan(glm::radians(spotOuter));
+                    const float innerRad = coneLen * std::tan(glm::radians(spotInner));
+                    const glm::vec3 coneBase = lp + dir * coneLen;
+                    for (int i = 0; i < SEGS; i++)
+                    {
+                        float a0 = i * TWO_PI / SEGS, a1 = (i + 1) * TWO_PI / SEGS;
+                        glm::vec3 p0 = coneBase + side * cosf(a0) * outerRad + up3 * sinf(a0) * outerRad;
+                        glm::vec3 p1 = coneBase + side * cosf(a1) * outerRad + up3 * sinf(a1) * outerRad;
+                        auto [pa, oka] = project(p0.x, p0.y, p0.z);
+                        auto [pb, okb] = project(p1.x, p1.y, p1.z);
+                        if (oka && okb) bgList->AddLine(pa, pb, c, 1.5f);
+                    }
+                    for (int i = 0; i < SEGS; i++)
+                    {
+                        float a0 = i * TWO_PI / SEGS, a1 = (i + 1) * TWO_PI / SEGS;
+                        glm::vec3 p0 = coneBase + side * cosf(a0) * innerRad + up3 * sinf(a0) * innerRad;
+                        glm::vec3 p1 = coneBase + side * cosf(a1) * innerRad + up3 * sinf(a1) * innerRad;
+                        auto [pa, oka] = project(p0.x, p0.y, p0.z);
+                        auto [pb, okb] = project(p1.x, p1.y, p1.z);
+                        if (oka && okb) bgList->AddLine(pa, pb, cInner, 1.0f);
+                    }
+                    for (int i = 0; i < 4; i++)
+                    {
+                        float a = i * TWO_PI / 4.0f;
+                        glm::vec3 rim = coneBase + side * cosf(a) * outerRad + up3 * sinf(a) * outerRad;
+                        auto [pa, oka] = project(lp.x, lp.y, lp.z);
+                        auto [pb, okb] = project(rim.x, rim.y, rim.z);
+                        if (oka && okb) bgList->AddLine(pa, pb, c, 1.5f);
+                    }
+                    auto [ctr, ctrOk] = project(lp.x, lp.y, lp.z);
+                    if (ctrOk) bgList->AddCircleFilled(ctr, 3.5f, c);
                 }
-            }
-            else if (lightType == 2)
+                else
+                {
+                    // Directional light: arrow visual (anchored near the light position)
+                    glm::vec3 dir = glm::normalize(dirN);
+                    glm::vec3 perp = glm::normalize(glm::cross(
+                        dir, std::fabs(dir.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0)));
+                    const float arrowLen = 2.0f;
+                    for (int i = -1; i <= 1; i++)
+                    {
+                        glm::vec3 tail = lp + perp * (float)i - dir * (arrowLen * 0.5f);
+                        glm::vec3 head = tail + dir * arrowLen;
+                        auto [ps, os] = project(tail.x, tail.y, tail.z);
+                        auto [pe, oe] = project(head.x, head.y, head.z);
+                        if (!os || !oe) continue;
+                        bgList->AddLine(ps, pe, c, 2.0f);
+                        float dx = pe.x - ps.x, dy = pe.y - ps.y;
+                        float l2d = sqrtf(dx * dx + dy * dy);
+                        if (l2d < 1.0f) continue;
+                        dx /= l2d; dy /= l2d;
+                        const float hs = 8.0f;
+                        bgList->AddTriangleFilled(pe,
+                            ImVec2(pe.x - dx * hs + (-dy) * hs * 0.45f, pe.y - dy * hs + dx * hs * 0.45f),
+                            ImVec2(pe.x - dx * hs - (-dy) * hs * 0.45f, pe.y - dy * hs - dx * hs * 0.45f), c);
+                    }
+                }
+            };
+
+            // Alternative visualization: a point_light.png billboard tinted by the
+            // light's color, instead of the wireframe shapes.
+            const bool useIcon = lightIconMode && lightIconTexId != nullptr;
+            auto colorTint = [](const float c[3], int alpha) -> ImU32 {
+                return IM_COL32(int(glm::clamp(c[0], 0.0f, 1.0f) * 255.0f),
+                                int(glm::clamp(c[1], 0.0f, 1.0f) * 255.0f),
+                                int(glm::clamp(c[2], 0.0f, 1.0f) * 255.0f), alpha);
+            };
+            // Camera basis (world space) from the view matrix (column-major): the
+            // first/second rows of the rotation are the camera right / up vectors.
+            const glm::vec3 camRight = glm::normalize(glm::vec3(gizmoView[0], gizmoView[4], gizmoView[8]));
+            const glm::vec3 camUp    = glm::normalize(glm::vec3(gizmoView[1], gizmoView[5], gizmoView[9]));
+
+            // A camera-facing quad sized in WORLD units, so it scales with perspective
+            // (3D feel) instead of being a fixed-size 2D overlay.
+            auto drawLightIcon = [&](const glm::vec3 &pos, ImU32 tint, float worldR, bool selected)
             {
-                // Spot light: cone visual (apex + outer/inner ring + spokes)
-                const glm::vec3 lp(lightPositionWorld[0], lightPositionWorld[1], lightPositionWorld[2]);
-                glm::vec3 dir = glm::normalize(glm::vec3(lightDirection[0], lightDirection[1], lightDirection[2]));
-                glm::vec3 side = glm::normalize(glm::cross(
-                    std::fabs(dir.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0), dir));
-                glm::vec3 up3 = glm::cross(dir, side);
+                const glm::vec3 r = camRight * worldR;
+                const glm::vec3 u = camUp * worldR;
+                auto [pTL, okTL] = project(pos.x - r.x + u.x, pos.y - r.y + u.y, pos.z - r.z + u.z);
+                auto [pTR, okTR] = project(pos.x + r.x + u.x, pos.y + r.y + u.y, pos.z + r.z + u.z);
+                auto [pBR, okBR] = project(pos.x + r.x - u.x, pos.y + r.y - u.y, pos.z + r.z - u.z);
+                auto [pBL, okBL] = project(pos.x - r.x - u.x, pos.y - r.y - u.y, pos.z - r.z - u.z);
+                if (!(okTL && okTR && okBR && okBL)) return;
+                bgList->AddImageQuad((ImTextureID)lightIconTexId, pTL, pTR, pBR, pBL,
+                                     ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1), tint);
+                if (selected)
+                {
+                    auto [pc, okc] = project(pos.x, pos.y, pos.z);
+                    if (okc)
+                    {
+                        float dx = pTR.x - pTL.x, dy = pTR.y - pTL.y;
+                        float radPx = 0.5f * sqrtf(dx * dx + dy * dy);
+                        bgList->AddCircle(pc, radPx + 4.0f, selCol, 0, 2.0f);
+                    }
+                }
+            };
 
-                const float coneLen  = glm::clamp(lightRange * 0.4f, 0.5f, 3.0f);
-                const float outerRad = coneLen * std::tan(glm::radians(spotOuterAngle));
-                const float innerRad = coneLen * std::tan(glm::radians(spotInnerAngle));
-                const glm::vec3 coneBase = lp + dir * coneLen;
-                constexpr int SEGS = 32;
-                constexpr float TWO_PI = 6.28318530f;
-                const ImU32 innerCol = IM_COL32(255, 210, 80, 110);
-
-                // Outer ring
-                for (int i = 0; i < SEGS; i++)
-                {
-                    float a0 = i * TWO_PI / SEGS, a1 = (i + 1) * TWO_PI / SEGS;
-                    glm::vec3 p0 = coneBase + side * cosf(a0) * outerRad + up3 * sinf(a0) * outerRad;
-                    glm::vec3 p1 = coneBase + side * cosf(a1) * outerRad + up3 * sinf(a1) * outerRad;
-                    auto [pa, oka] = project(p0.x, p0.y, p0.z);
-                    auto [pb, okb] = project(p1.x, p1.y, p1.z);
-                    if (oka && okb) bgList->AddLine(pa, pb, col, 1.5f);
-                }
-                // Inner ring (softer)
-                for (int i = 0; i < SEGS; i++)
-                {
-                    float a0 = i * TWO_PI / SEGS, a1 = (i + 1) * TWO_PI / SEGS;
-                    glm::vec3 p0 = coneBase + side * cosf(a0) * innerRad + up3 * sinf(a0) * innerRad;
-                    glm::vec3 p1 = coneBase + side * cosf(a1) * innerRad + up3 * sinf(a1) * innerRad;
-                    auto [pa, oka] = project(p0.x, p0.y, p0.z);
-                    auto [pb, okb] = project(p1.x, p1.y, p1.z);
-                    if (oka && okb) bgList->AddLine(pa, pb, innerCol, 1.0f);
-                }
-                // 4 spokes from apex to outer ring
-                for (int i = 0; i < 4; i++)
-                {
-                    float a = i * TWO_PI / 4.0f;
-                    glm::vec3 rim = coneBase + side * cosf(a) * outerRad + up3 * sinf(a) * outerRad;
-                    auto [pa, oka] = project(lp.x, lp.y, lp.z);
-                    auto [pb, okb] = project(rim.x, rim.y, rim.z);
-                    if (oka && okb) bgList->AddLine(pa, pb, col, 1.5f);
-                }
-                // Apex dot
-                auto [ctr, ctrOk] = project(lp.x, lp.y, lp.z);
-                if (ctrOk) bgList->AddCircleFilled(ctr, 3.5f, col);
-
-                // Rebuild matrix from position + direction when gizmo is idle
-                if (!ImGuizmo::IsUsing())
-                {
-                    glm::vec3 zA = dir;
-                    glm::vec3 upV = std::fabs(zA.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
-                    glm::vec3 xA = glm::normalize(glm::cross(upV, zA));
-                    glm::vec3 yA = glm::cross(zA, xA);
-                    glm::mat4 m(1.0f);
-                    m[0] = glm::vec4(xA, 0);
-                    m[1] = glm::vec4(yA, 0);
-                    m[2] = glm::vec4(zA, 0);
-                    m[3] = glm::vec4(lp, 1);   // position encoded here
-                    memcpy(lightMatrix, glm::value_ptr(m), sizeof(lightMatrix));
-                }
-            }
-            else
-            {
-                // Directional light: arrow visual
-                glm::vec3 dir = glm::normalize(glm::vec3(lightDirection[0], lightDirection[1], lightDirection[2]));
-                glm::vec3 perp = glm::normalize(glm::cross(
-                    dir, std::fabs(dir.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0)));
-                const float arrowLen = 2.0f;
-                for (int i = -1; i <= 1; i++)
-                {
-                    glm::vec3 tail = perp * (float)i - dir * (arrowLen * 0.5f);
-                    glm::vec3 head = tail + dir * arrowLen;
-                    auto [ps, os] = project(tail.x, tail.y, tail.z);
-                    auto [pe, oe] = project(head.x, head.y, head.z);
-                    if (!os || !oe)
-                        continue;
-                    bgList->AddLine(ps, pe, col, 2.0f);
-                    float dx = pe.x - ps.x, dy = pe.y - ps.y;
-                    float l2d = sqrtf(dx * dx + dy * dy);
-                    if (l2d < 1.0f)
-                        continue;
-                    dx /= l2d;
-                    dy /= l2d;
-                    const float hs = 8.0f;
-                    bgList->AddTriangleFilled(pe,
-                                              ImVec2(pe.x - dx * hs + (-dy) * hs * 0.45f, pe.y - dy * hs + dx * hs * 0.45f),
-                                              ImVec2(pe.x - dx * hs - (-dy) * hs * 0.45f, pe.y - dy * hs - dx * hs * 0.45f), col);
-                }
-                if (!ImGuizmo::IsUsing())
-                {
-                    glm::vec3 zA = dir;
-                    glm::vec3 upV = std::fabs(zA.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
-                    glm::vec3 xA = glm::normalize(glm::cross(upV, zA));
-                    glm::vec3 yA = glm::cross(zA, xA);
-                    glm::mat4 m(1.0f);
-                    m[0] = glm::vec4(xA, 0);
-                    m[1] = glm::vec4(yA, 0);
-                    m[2] = glm::vec4(zA, 0);
-                    m[3] = glm::vec4(0, 0, 0, 1);
-                    memcpy(lightMatrix, glm::value_ptr(m), sizeof(lightMatrix));
-                }
-            }
-
+            // The Light Gizmo toggle is a master switch: when off, hide both the
+            // debug wireframes (sphere/cone/arrow) and the manipulation gizmo.
             if (lightGizmoEnabled)
             {
+                // Draw all non-selected enabled lights dimmed (skip in Material Lab,
+                // which previews a single light via the scalar mirror only).
+                if (litVizEnabled && sceneLoaded)
+                {
+                    for (int li = 0; li < static_cast<int>(lights.size()); li++)
+                    {
+                        if (li == selectedLight || !lights[li].enabled) continue;
+                        const Light &L = lights[li];
+                        glm::vec3 lpos(L.position[0], L.position[1], L.position[2]);
+                        if (useIcon)
+                            drawLightIcon(lpos, colorTint(L.color, 200), 0.42f, false);
+                        else
+                            drawLightWire(L.type, lpos,
+                                          glm::vec3(L.direction[0], L.direction[1], L.direction[2]),
+                                          L.range, L.spotInnerAngle, L.spotOuterAngle, dimCol, dimCol);
+                    }
+                }
+
+                // Selected light (scalar mirror) — drawn highlighted, drives the gizmo.
+                // Only shown/active when a light is actually selected (selectedLight >= 0).
+                if (selectedLight >= 0)
+                {
+                const glm::vec3 lp(lightPositionWorld[0], lightPositionWorld[1], lightPositionWorld[2]);
+                const glm::vec3 dir(lightDirection[0], lightDirection[1], lightDirection[2]);
+                if (useIcon)
+                    drawLightIcon(lp, colorTint(lightColor, 255), 0.55f, true);
+                else
+                    drawLightWire(lightType, lp, dir, lightRange, spotInnerAngle, spotOuterAngle,
+                                  selCol, IM_COL32(255, 210, 80, 110));
+                } // selectedLight >= 0
+
+                // Rebuild the gizmo matrix from the selected light when the gizmo is idle.
+                if (selectedLight >= 0 && !ImGuizmo::IsUsing())
+                {
+                    const glm::vec3 _lp(lightPositionWorld[0], lightPositionWorld[1], lightPositionWorld[2]);
+                    const glm::vec3 _dir(lightDirection[0], lightDirection[1], lightDirection[2]);
+                    if (lightType == 0)
+                    {
+                        float lt[3] = {lightPositionWorld[0], lightPositionWorld[1], lightPositionWorld[2]};
+                        float lr[3] = {}, ls[3] = {1, 1, 1};
+                        ImGuizmo::RecomposeMatrixFromComponents(lt, lr, ls, lightMatrix);
+                    }
+                    else
+                    {
+                        glm::vec3 zA = glm::normalize(_dir);
+                        glm::vec3 upV = std::fabs(zA.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+                        glm::vec3 xA = glm::normalize(glm::cross(upV, zA));
+                        glm::vec3 yA = glm::cross(zA, xA);
+                        glm::mat4 m(1.0f);
+                        m[0] = glm::vec4(xA, 0);
+                        m[1] = glm::vec4(yA, 0);
+                        m[2] = glm::vec4(zA, 0);
+                        m[3] = (lightType == 2) ? glm::vec4(_lp, 1) : glm::vec4(0, 0, 0, 1);
+                        memcpy(lightMatrix, glm::value_ptr(m), sizeof(lightMatrix));
+                    }
+                }
+
+                // Manipulation gizmo — only when a light is selected.
+                if (selectedLight >= 0)
+                {
                 ImGuizmo::SetID(LIGHT_GIZMO_ID);
                 ImGuizmo::SetDrawlist(bgList);
                 ImGuizmo::OPERATION lop;
@@ -1086,6 +1134,7 @@ void GUIManager::buildGui()
                         lightDirection[2] = dz / len;
                     }
                 }
+                } // selectedLight >= 0 (gizmo)
             }
         }
 
@@ -2118,6 +2167,63 @@ void GUIManager::buildGui()
                 if (ImGui::Button(directLightEnabled ? "Direct Light  [ON]" : "Direct Light [OFF]", ImVec2(-1.0f, 0.0f)))
                     directLightEnabled = !directLightEnabled;
                 ImGui::PopStyleColor(2);
+
+                // ── light list (select / add / remove) ───────────────────────
+                ImGui::Spacing();
+                ImGui::Text("Lights (%d/%d)", static_cast<int>(lights.size()), MAX_LIGHTS);
+                auto typeName = [](int t) { return t == 0 ? "Point" : (t == 1 ? "Directional" : "Spot"); };
+                ImGui::BeginChild("##lightlist", ImVec2(-1.0f, 96.0f), true);
+                for (int li = 0; li < static_cast<int>(lights.size()); li++)
+                {
+                    ImGui::PushID(li);
+                    bool en = lights[li].enabled;
+                    if (ImGui::Checkbox("##en", &en))
+                        lights[li].enabled = en;
+                    ImGui::SameLine();
+                    char rowLabel[64];
+                    snprintf(rowLabel, sizeof(rowLabel), "%d: %s%s", li + 1, typeName(lights[li].type),
+                             lights[li].castsShadow ? "  [S]" : "");
+                    if (ImGui::Selectable(rowLabel, selectedLight == li))
+                    {
+                        if (selectedLight == li)
+                        {
+                            syncScalarsToSelected();
+                            selectedLight = -1;          // deselect: no gizmo
+                        }
+                        else
+                        {
+                            syncScalarsToSelected();
+                            selectedLight = li;
+                            syncSelectedToScalars();
+                        }
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndChild();
+
+                const float lbW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
+                ImGui::BeginDisabled(static_cast<int>(lights.size()) >= MAX_LIGHTS);
+                if (ImGui::Button("+ Add##addlight", ImVec2(lbW, 0.0f)))
+                {
+                    syncScalarsToSelected();
+                    // Clone the selected light if one is selected, otherwise clone the first.
+                    int src = (selectedLight >= 0) ? selectedLight : 0;
+                    Light nl = lights[src];
+                    nl.position[0] += 1.0f;             // offset so it's visible
+                    lights.push_back(nl);
+                    selectedLight = static_cast<int>(lights.size()) - 1;
+                    syncSelectedToScalars();
+                }
+                ImGui::EndDisabled();
+                ImGui::SameLine(0, 4);
+                ImGui::BeginDisabled(lights.size() <= 1 || selectedLight < 0);
+                if (ImGui::Button("Remove##rmlight", ImVec2(-1.0f, 0.0f)))
+                {
+                    lights.erase(lights.begin() + selectedLight);
+                    selectedLight = -1;   // deselect after remove
+                }
+                ImGui::EndDisabled();
+
                 ImGui::Spacing();
                 ImGui::Text("Type");
                 const float typeW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
@@ -2146,6 +2252,38 @@ void GUIManager::buildGui()
                 if (ImGui::Button(lightGizmoEnabled ? "Light Gizmo  [ON]" : "Light Gizmo [OFF]", ImVec2(-1.0f, 0.0f)))
                     lightGizmoEnabled = !lightGizmoEnabled;
                 ImGui::PopStyleColor(2);
+
+                // Light visualization style: icon billboard vs. wireframe shapes.
+                if (lightIconTexId != nullptr)
+                {
+                    ImGui::Spacing();
+                    ImGui::Text("Light Markers");
+                    const float halfW = (ImGui::GetContentRegionAvail().x - 4.0f) * 0.5f;
+                    ImGui::PushStyleColor(ImGuiCol_Button,
+                        lightIconMode ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                    if (ImGui::Button("Icon##lvis", ImVec2(halfW, 0.0f)))
+                        lightIconMode = true;
+                    ImGui::PopStyleColor();
+                    ImGui::SameLine(0, 4);
+                    ImGui::PushStyleColor(ImGuiCol_Button,
+                        !lightIconMode ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                    if (ImGui::Button("Wireframe##lvis", ImVec2(-1.0f, 0.0f)))
+                        lightIconMode = false;
+                    ImGui::PopStyleColor();
+                }
+
+                // Per-light shadow toggle (selected light).
+                if (selectedLight >= 0) {
+                ImGui::Spacing();
+                {
+                    bool &cast = lights[selectedLight].castsShadow;
+                    ImGui::PushStyleColor(ImGuiCol_Button,
+                        cast ? ImVec4(0.22f, 0.44f, 0.72f, 1.0f) : ImVec4(0.18f, 0.18f, 0.20f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.50f, 0.80f, 1.0f));
+                    if (ImGui::Button(cast ? "Cast Shadow  [ON]" : "Cast Shadow [OFF]", ImVec2(-1.0f, 0.0f)))
+                        cast = !cast;
+                    ImGui::PopStyleColor(2);
+                }
 
                 ImGui::Spacing();
                 if (lightType == 0)
@@ -2193,6 +2331,7 @@ void GUIManager::buildGui()
                 ImGui::SetNextItemWidth(-1.0f);
                 ImGui::SliderFloat("##lint", &lightIntensity, 0.0f, 20.0f, "%.2f");
                 ImGui::Spacing();
+                } // selectedLight >= 0
             }
 
             if (ImGui::CollapsingHeader("AMBIENT"))
@@ -2914,6 +3053,10 @@ void GUIManager::buildGui()
         materialTestMenuItem(materialPreviewMode);
         ImGui::EndMainMenuBar();
     }
+
+    // Persist this frame's scalar-mirror edits (gizmo + per-light controls)
+    // back into the selected light so updateLitUniforms() sees them next frame.
+    syncScalarsToSelected();
 }
 
 // ── metric helpers ────────────────────────────────────────────────────────────

@@ -93,7 +93,7 @@ public:
     bool  shadowBaked          = false;
     bool  shadowDeletePending  = false;
     int   shadowDepthMode     = 0;    // 0=weighted mean, 1=RaDe-GS, 2=iso-opacity
-    float shadowIsoThreshold  = 0.7f;
+    float shadowIsoThreshold  = 0.1f;
     int   shadowDebugMode     = 0;    // 0=off 1=factor 2=depths 3=face
 
     // Ambient Occlusion
@@ -203,9 +203,34 @@ public:
     float depthFilterEpsilon = 0.0001f;
 
     bool litVizEnabled = false;
-    bool directLightEnabled = true;
-    int lightType = 0; // 0 = point, 1 = directional
+    bool directLightEnabled = true;   // global master toggle for all direct lights
     bool lightGizmoEnabled = true;
+    bool lightIconMode = true;        // true = point_light.png billboard, false = wireframe shapes
+    void* lightIconTexId = nullptr;   // ImTextureID for point_light.png (set by Renderer)
+
+    // ── Multiple lights ──────────────────────────────────────────────────────
+    // Up to MAX_LIGHTS placeable lights. The scalar fields below
+    // (lightType/lightPositionWorld/...) mirror lights[selectedLight] so the
+    // gizmo, material lab and preset code can keep reading them unchanged;
+    // syncSelectedToScalars()/syncScalarsToSelected() keep the two in sync.
+    static constexpr int MAX_LIGHTS = 8;
+    struct Light {
+        int   type           = 0;     // 0 = point, 1 = directional, 2 = spot
+        bool  enabled        = true;  // per-light on/off
+        bool  castsShadow    = true;  // per-light shadow toggle
+        float position[3]    = {0.11f, 1.49f, -0.90f};
+        float direction[3]   = {0.0f, -1.0f, -1.0f};
+        float range          = 20.0f;
+        float color[3]       = {1.0f, 1.0f, 1.0f};
+        float intensity      = 2.0f;
+        float spotInnerAngle = 20.0f;
+        float spotOuterAngle = 30.0f;
+    };
+    std::vector<Light> lights { Light{} };  // start with one default light
+    int  selectedLight = 0;
+
+    // Selected-light mirror (edited by gizmo / per-light UI controls)
+    int lightType = 0; // 0 = point, 1 = directional, 2 = spot
     float lightMatrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     float lightPositionWorld[3] = {0.11f, 1.49f, -0.90f};
     float lightDirection[3] = {0.0f, -1.0f, -1.0f};
@@ -219,6 +244,37 @@ public:
 
     float spotInnerAngle = 20.0f;
     float spotOuterAngle = 30.0f;
+
+    // Load the selected light into the scalar mirror (call when selection changes).
+    void syncSelectedToScalars() {
+        if (selectedLight < 0 || selectedLight >= static_cast<int>(lights.size())) return;
+        const Light& L = lights[selectedLight];
+        lightType = L.type;
+        for (int i = 0; i < 3; i++) {
+            lightPositionWorld[i] = L.position[i];
+            lightDirection[i]     = L.direction[i];
+            lightColor[i]         = L.color[i];
+        }
+        lightRange      = L.range;
+        lightIntensity  = L.intensity;
+        spotInnerAngle  = L.spotInnerAngle;
+        spotOuterAngle  = L.spotOuterAngle;
+    }
+    // Write the scalar mirror back into the selected light (call after UI/gizmo edits).
+    void syncScalarsToSelected() {
+        if (selectedLight < 0 || selectedLight >= static_cast<int>(lights.size())) return;
+        Light& L = lights[selectedLight];
+        L.type = lightType;
+        for (int i = 0; i < 3; i++) {
+            L.position[i]  = lightPositionWorld[i];
+            L.direction[i] = lightDirection[i];
+            L.color[i]     = lightColor[i];
+        }
+        L.range          = lightRange;
+        L.intensity      = lightIntensity;
+        L.spotInnerAngle = spotInnerAngle;
+        L.spotOuterAngle = spotOuterAngle;
+    }
 
     bool        envMapEnabled       = false;
     bool        envMapSkyboxEnabled = false;

@@ -22,9 +22,13 @@
 
 class Renderer {
 public:
-    static constexpr uint32_t SHADOW_MAP_SIZE = 1024;
-    static constexpr uint32_t TILE_WIDTH      = 16;
-    static constexpr uint32_t TILE_HEIGHT     = 16;
+    static constexpr uint32_t SHADOW_MAP_SIZE    = 1024;
+    static constexpr uint32_t TILE_WIDTH         = 16;
+    static constexpr uint32_t TILE_HEIGHT        = 16;
+    static constexpr uint32_t MAX_LIGHTS         = 8;   // multi-light cap (matches lit.comp)
+    // Shadow atlas layer budget: each spot/directional light uses 1 layer, each
+    // point light uses 6 (cube faces). Lights past the budget render unshadowed.
+    static constexpr uint32_t SHADOW_ATLAS_LAYERS = 16;
 
     struct alignas(16) UniformBuffer {
         glm::vec4 camera_position;
@@ -309,17 +313,26 @@ public:
         float     _pad;               // align to 80 bytes (std140 boundary)
     };
 
+    // One entry per placed light (std140-friendly: four vec4s = 64 bytes).
+    struct GpuLight {
+        glm::vec4 posRange;      // xyz = model-space position, w = range
+        glm::vec4 colorInt;      // xyz = color,               w = intensity (0 if off)
+        glm::vec4 dirSpotOuter;  // xyz = model-space direction (toward scene), w = cos(outerAngle)
+        glm::vec4 typeSpotInner; // x = type, y = cos(innerAngle), z = castsShadow, w = shadowSlot
+    };
+    static_assert(sizeof(GpuLight) == 64, "GpuLight size mismatch");
+
     struct alignas(16) LitUniformBuffer {
-        glm::mat4 lightViewMatrix;
+        glm::mat4 lightViewMatrix;       // primary (shadow-debug) light
         glm::mat4 lightProjectionMatrix;
-        glm::vec4 lightPositionWorld;    // xyz=pos,   w=range
-        glm::vec4 lightColorIntensity;   // xyz=color, w=intensity
-        glm::vec4 ambientColorStrength;  // xyz=color, w=strength
-        glm::vec4 lightDirection;        // xyz=ray direction toward scene, w=spotOuterAngleCos
+        glm::vec4 lightPositionWorld;    // xyz=pos,   w=range   (primary)
+        glm::vec4 lightColorIntensity;   // xyz=color, w=intensity (primary)
+        glm::vec4 ambientColorStrength;  // xyz=color, w=strength  (global)
+        glm::vec4 lightDirection;        // xyz=ray direction toward scene, w=spotOuterAngleCos (primary)
         float     specularStrength;
-        uint32_t  lightType;             // 0=point, 1=directional, 2=spot
+        uint32_t  lightType;             // primary: 0=point, 1=directional, 2=spot
         float     shadowBias;
-        float     spotInnerAngleCos;
+        float     spotInnerAngleCos;     // primary
         float     envMapIntensity;
         uint32_t  envMapEnabled;
         uint32_t  skyboxEnabled;
@@ -327,8 +340,16 @@ public:
         float     envMapRotationX;       // env map rotation in degrees
         float     envMapRotationY;
         float     envMapRotationZ;
+        uint32_t  numLights;             // active entries in lights[]
+        GpuLight  lights[MAX_LIGHTS];
     };
-    static_assert(sizeof(LitUniformBuffer) == 240, "LitUniformBuffer size mismatch");
+    static_assert(sizeof(LitUniformBuffer) == 240 + 64 * MAX_LIGHTS, "LitUniformBuffer size mismatch");
+
+    // One shadow-atlas layer's view/projection (matches lit.comp ShadowLayer, std430).
+    struct alignas(16) ShadowLayerGPU {
+        glm::mat4 view;
+        glm::mat4 proj;
+    };
 
     struct alignas(16) CubeShadowMatrices {
         glm::mat4 faceViewProj[6];
@@ -550,6 +571,16 @@ private:
     std::shared_ptr<Image> shadowDepthAccumImage;
     VmaAllocation shadowDepthAccumAllocation = VK_NULL_HANDLE;
 
+    // Per-light shadow atlas: one array image (SHADOW_ATLAS_LAYERS layers), read by
+    // lit.comp (set 3) as image2DArray, written one layer at a time by the shadow
+    // render pass. shadowAtlasLayerViews hold per-layer 2D views of the same image.
+    std::shared_ptr<Image>              shadowAtlasImage;          // e2DArray view (lit set 3)
+    VmaAllocation                       shadowAtlasAllocation = VK_NULL_HANDLE;
+    std::vector<std::shared_ptr<Image>> shadowAtlasLayerViews;     // per-layer e2D views
+    std::shared_ptr<Buffer>             shadowMatricesBuffer;      // ShadowLayerGPU[ATLAS_LAYERS] SSBO (lit set 16)
+    std::vector<ShadowLayerGPU>         shadowLayerMatrices;       // CPU mirror, persists across frames
+    std::vector<int>                    lightShadowSlot;           // per-light base atlas layer (-1 = none)
+
     std::shared_ptr<Image> propertyAccumImage;
     VmaAllocation propertyAccumAllocation = VK_NULL_HANDLE;
 
@@ -640,6 +671,17 @@ private:
     VmaAllocation          probeAtlasAlloc = VK_NULL_HANDLE;
     void*                  probeAtlasTexId = nullptr; // ImTextureID
 
+    // point_light.png billboard icon for the icon-based light visualization.
+    std::shared_ptr<Image> lightIconImage;
+    vk::UniqueSampler      lightIconSampler;
+    VmaAllocation          lightIconAlloc = VK_NULL_HANDLE;
+    void*                  lightIconTexId = nullptr;  // ImTextureID
+    // CPU copy of the processed point_light.png RGBA (bulb=black, glass/sparks=white,
+    // alpha=coverage) so the light-experiment video can composite the real icon.
+    std::vector<uint8_t>   lightIconRGBA;
+    int                    lightIconW = 0, lightIconH = 0;
+    void createLightIcon();
+
     std::shared_ptr<DescriptorSet> inputSet;
 
     std::atomic<bool> running = true;
@@ -657,11 +699,13 @@ private:
         float    shadowIsoThreshold = -1.0f;
         float    lightRange         = -1.0f;
         float    spotOuterAngle     = -1.0f;
+        int      atlasSlot          = -2;   // re-render when the light's atlas layer moves
         bool operator==(const ShadowCacheKey& o) const {
             return std::memcmp(this, &o, sizeof(*this)) == 0;
         }
     };
     ShadowCacheKey lastShadowKey{};
+    std::vector<ShadowCacheKey> lastShadowKeys;   // per-light shadow cache (Phase 2)
     uint64_t sceneShadowGeneration = 0;
     bool shadowCacheValid      = false;
     bool shadowRenderThisFrame_ = false;
@@ -752,10 +796,15 @@ private:
     bool loadIblCache(const std::string& hdrPath);
     void saveIblCache(const std::string& hdrPath);
     void createCubeShadowImages();
-    void renderPointLightCubeShadow();
-    void dispatchShadowFaceRender(int faceIdx, uint32_t shadowNumInstances,
-                                  int shadowDepthMode, float shadowIsoThreshold,
-                                  uint32_t iters);
+    // Per-light shadow atlas (Phase 2): synchronous pre-pass renders each
+    // shadow-casting light's depth map(s) into its atlas layer(s).
+    void createShadowAtlas();
+    void renderAllShadows();                       // loops shadow-casting lights, refreshes changed ones
+    void renderShadowForLight(int lightIdx, int baseLayer);
+    void dispatchShadowRender(std::shared_ptr<Image> target, uint32_t atlasLayer,
+                              uint32_t shadowNumInstances,
+                              int shadowDepthMode, float shadowIsoThreshold,
+                              uint32_t iters);
 
     void updateMatLabUniforms();
 
@@ -829,7 +878,22 @@ private:
     bool loadTransformsJson(const std::string& path);
     void runBatchEval();
 
+    void runVideoCapture();
+    void runLightExperimentCapture();
+    void runComparisonCapture();
+
     void runAutoLabeling();
+
+    // Light-icon markers drawn into the captured frame (light-experiment video only;
+    // empty for every other capture, so the normal capture path is unaffected).
+    struct CaptureMarker { float cx, cy; int radius; uint8_t r, g, b; float alpha; };
+    std::vector<CaptureMarker> captureMarkers;
+    // Simulated-interaction overlays for the light-experiment video (drawn into frames).
+    glm::vec2 captureCursorPos{};
+    bool      captureCursorVisible = false;
+    float     capturePickerAlpha = 0.0f;        // 0 = hidden; the colour-picker panel
+    float     capturePickerHue   = 0.0f;        // current hue [0,1] (SV square + hue marker)
+    glm::vec3 capturePickerOriginal{0, 0, 0};   // "Original" preview swatch colour
 
     std::shared_ptr<Buffer> captureReadbackBuffer;
     vk::Extent2D captureReadbackExtent{};

@@ -36,6 +36,12 @@ data/
 datasets/
 external/
 outputs/
+video_output/
+light_output/
+compare_output/
+
+tools/gifsicle195
+tools/gifsicle.zip
 
 apps/apple/VulkanSplatting/shaders.h
 apps/apple/MoltenVK

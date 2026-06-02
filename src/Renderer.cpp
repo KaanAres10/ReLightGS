@@ -28,6 +28,7 @@
 #include <sstream>
 #include <string_view>
 #include <system_error>
+#include <cstdlib>
 
 #include "vulkan/Utils.h"
 #include "imgui.h"
@@ -1365,6 +1366,7 @@ void Renderer::initialize()
         createLabelScratchImage();
         createGaussianMaterialBuffer();
         createShadowDepthAccumImage();
+        createShadowAtlas();
         createRenderPipeline();
         createDepthVisualizePipeline();
         createNormalsPipeline();
@@ -1964,6 +1966,7 @@ void Renderer::loadScene(const std::string &path)
     createLabelScratchImage();
     createGaussianMaterialBuffer();
     createShadowDepthAccumImage();
+    createShadowAtlas();
     createRenderPipeline();
     createDepthVisualizePipeline();
     createNormalsPipeline();
@@ -2143,6 +2146,70 @@ void Renderer::loadScenePresetFromJson(const std::string &json, const std::files
     jsonReadFloat(json, "spot_inner_angle", guiManager.spotInnerAngle);
     jsonReadFloat(json, "spot_outer_angle", guiManager.spotOuterAngle);
     jsonReadInt(json, "shadow_debug_mode", guiManager.shadowDebugMode);
+
+    // Multi-light array (overrides single-light legacy fields when present).
+    {
+        int lc = 0;
+        if (jsonReadInt(json, "lights_count", lc) && lc > 0)
+        {
+            lc = std::min(lc, GUIManager::MAX_LIGHTS);
+            std::vector<float> typ(lc, 0), en(lc, 1), cs(lc, 1), rng(lc, 20), inten(lc, 2), si(lc, 20), so(lc, 30);
+            std::vector<float> pos(lc * 3, 0), dir(lc * 3, 0), col(lc * 3, 1);
+            jsonReadFloatArray(json, "lights_type", typ.data(), lc);
+            jsonReadFloatArray(json, "lights_enabled", en.data(), lc);
+            jsonReadFloatArray(json, "lights_cast_shadow", cs.data(), lc);
+            jsonReadFloatArray(json, "lights_range", rng.data(), lc);
+            jsonReadFloatArray(json, "lights_intensity", inten.data(), lc);
+            jsonReadFloatArray(json, "lights_spot_inner", si.data(), lc);
+            jsonReadFloatArray(json, "lights_spot_outer", so.data(), lc);
+            jsonReadFloatArray(json, "lights_position", pos.data(), lc * 3);
+            jsonReadFloatArray(json, "lights_direction", dir.data(), lc * 3);
+            jsonReadFloatArray(json, "lights_color", col.data(), lc * 3);
+
+            guiManager.lights.clear();
+            for (int i = 0; i < lc; i++)
+            {
+                GUIManager::Light L;
+                L.type = static_cast<int>(typ[i]);
+                L.enabled = en[i] != 0.0f;
+                L.castsShadow = cs[i] != 0.0f;
+                L.range = rng[i];
+                L.intensity = inten[i];
+                L.spotInnerAngle = si[i];
+                L.spotOuterAngle = so[i];
+                for (int k = 0; k < 3; k++)
+                {
+                    L.position[k]  = pos[i * 3 + k];
+                    L.direction[k] = dir[i * 3 + k];
+                    L.color[k]     = col[i * 3 + k];
+                }
+                guiManager.lights.push_back(L);
+            }
+            int sel = 0;
+            jsonReadInt(json, "selected_light", sel);
+            guiManager.selectedLight = std::clamp(sel, 0, static_cast<int>(guiManager.lights.size()) - 1);
+        }
+        else
+        {
+            // Legacy single-light preset: build one light from the scalar fields above.
+            guiManager.lights.clear();
+            GUIManager::Light L;
+            L.type = guiManager.lightType;
+            L.range = guiManager.lightRange;
+            L.intensity = guiManager.lightIntensity;
+            L.spotInnerAngle = guiManager.spotInnerAngle;
+            L.spotOuterAngle = guiManager.spotOuterAngle;
+            for (int k = 0; k < 3; k++)
+            {
+                L.position[k]  = guiManager.lightPositionWorld[k];
+                L.direction[k] = guiManager.lightDirection[k];
+                L.color[k]     = guiManager.lightColor[k];
+            }
+            guiManager.lights.push_back(L);
+            guiManager.selectedLight = 0;
+        }
+        guiManager.syncSelectedToScalars();
+    }
 
     // Environment map
     jsonReadBool(json, "env_map_enabled", guiManager.envMapEnabled);
@@ -2553,6 +2620,7 @@ void Renderer::createGui()
     imguiManager->init();
     guiManager.init();
     createProbeAtlas();
+    createLightIcon();
 }
 
 void Renderer::createPrefixSumPipeline()
@@ -3192,10 +3260,10 @@ void Renderer::createLitPipeline()
     colorSet->build();
     litPipeline->addDescriptorSet(2, colorSet);
 
-    // set 3: shadow depth accum
+    // set 3: per-light shadow atlas (image2DArray)
     auto shadowDepthSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
     shadowDepthSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
-                                             vk::ShaderStageFlagBits::eCompute, shadowDepthAccumImage);
+                                             vk::ShaderStageFlagBits::eCompute, shadowAtlasImage);
     shadowDepthSet->build();
     litPipeline->addDescriptorSet(3, shadowDepthSet);
 
@@ -3290,20 +3358,17 @@ void Renderer::createLitPipeline()
         litPipeline->addDescriptorSet(15, s);
     }
 
-    // set 16 – cubemap shadow face images (6 bindings)
+    // set 16 – per-layer shadow atlas view/projection matrices (SSBO)
     {
         auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
-        for (int i = 0; i < 6; i++)
-        {
-            auto face = shadowCubeFaceImages[i] ? shadowCubeFaceImages[i] : shadowDummyFaceImage;
-            s->bindImageToDescriptorSet(i, vk::DescriptorType::eStorageImage,
-                                        vk::ShaderStageFlagBits::eCompute, face);
-        }
+        s->bindBufferToDescriptorSet(0, vk::DescriptorType::eStorageBuffer,
+                                     vk::ShaderStageFlagBits::eCompute, shadowMatricesBuffer);
         s->build();
         litPipeline->addDescriptorSet(16, s);
     }
 
-    // set 17 – cube shadow view-projection matrices UBO
+    // set 17 – legacy cube shadow matrices UBO; unused by lit.comp now but kept
+    // bound so descriptor-set indices stay contiguous (see Pipeline::bind).
     {
         auto s = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         s->bindBufferToDescriptorSet(0, vk::DescriptorType::eUniformBuffer,
@@ -3553,122 +3618,207 @@ void Renderer::createCubeShadowImages()
     cubeShadowMatricesBuffer->upload(&identity, sizeof(CubeShadowMatrices), 0);
 }
 
-// ── renderPointLightCubeShadow / dispatchShadowFaceRender ─────────────────────
+// ── per-light shadow atlas rendering ──────────────────────────────────────────
 
-void Renderer::renderPointLightCubeShadow()
+// Renders one light's shadow map(s) into atlas layers [baseLayer ..]. A spot or
+// directional light uses one layer; a point light uses six (cube faces). Each
+// layer is rendered exactly like a 2D perspective/ortho shadow map, and its
+// view/proj is recorded in shadowLayerMatrices so lit.comp can sample it.
+void Renderer::renderShadowForLight(int lightIdx, int baseLayer)
 {
     constexpr float shadowNear = 0.1f;
+    const auto& L = guiManager.lights[lightIdx];
 
-    const glm::vec3 lightPosWorld(
-        guiManager.lightPositionWorld[0],
-        guiManager.lightPositionWorld[1],
-        guiManager.lightPositionWorld[2]);
     const glm::mat4 modelMat = glm::make_mat4(guiManager.sceneMatrix);
     const glm::mat4 modelInv = glm::inverse(modelMat);
+    const glm::vec3 sceneOriginWorld = glm::vec3(modelMat * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+    const glm::vec3 targetWorld = sceneOriginWorld + glm::vec3(0.0f, 1.0f, 0.0f);
 
-    // Build entirely in model space so cubeFaceIdx() in lit.comp (which works in model space)
-    // selects the correct face. The face directions are model-space ±X/±Y/±Z axes.
-    const glm::vec3 lightPosModel = glm::vec3(modelInv * glm::vec4(lightPosWorld, 1.0f));
+    const glm::vec3 lightPosWorld(L.position[0], L.position[1], L.position[2]);
+    const glm::vec3 lightDirWorld = glm::normalize(glm::vec3(L.direction[0], L.direction[1], L.direction[2]));
 
     const float sx = glm::length(glm::vec3(modelMat[0]));
     const float sy = glm::length(glm::vec3(modelMat[1]));
     const float sz = glm::length(glm::vec3(modelMat[2]));
     const float avgScale = std::max((sx + sy + sz) / 3.0f, 1e-6f);
-    const float shadowFar = std::max(10.0f, guiManager.lightRange / avgScale + 4.0f);
-
-    constexpr glm::vec3 faceDirs[6] = {
-        {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
-    constexpr glm::vec3 faceUps[6] = {
-        {0, -1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, -1, 0}};
 
     const auto iters = static_cast<uint32_t>(
         std::ceil(std::log2(static_cast<float>(scene->getNumVertices()))));
 
-    CubeShadowMatrices cubeMats{};
-    cubeMats.lightNear = shadowNear;
-    cubeMats.lightFar = shadowFar;
+    // Per-layer camera setup. view = model→light view (Vulkan Y/Z-flipped),
+    // proj = light projection (Vulkan Y-flipped); render uses proj_mat = proj*view.
+    struct LayerCam { glm::mat4 view, proj; glm::vec3 camPosModel; float tanFov; uint32_t ortho; };
+    std::vector<LayerCam> cams;
 
-    for (int fi = 0; fi < 6; fi++)
+    if (L.type == 0)
     {
-        // Pure model-space face camera — no modelMat multiplication
-        glm::mat4 faceViewOrig = glm::lookAt(lightPosModel, lightPosModel + faceDirs[fi], faceUps[fi]);
-        glm::mat4 faceProj = glm::perspective(glm::radians(90.0f), 1.0f, shadowNear, shadowFar);
-
-        // Match main camera convention: multiply BEFORE flip, then Y-flip combined only.
-        glm::mat4 faceProjView = faceProj * faceViewOrig;
-        for (int c = 0; c < 4; c++)
-            faceProjView[c][1] *= -1.0f;
-
-        // view_mat for preprocess: Y/Z flip so in-front objects get positive view-space Z
-        glm::mat4 faceViewFlip = faceViewOrig;
-        for (int c = 0; c < 4; c++)
+        // Point light: six 90° cube faces, built entirely in model space.
+        const glm::vec3 lightPosModel = glm::vec3(modelInv * glm::vec4(lightPosWorld, 1.0f));
+        const float shadowFar = std::max(10.0f, L.range / avgScale + 4.0f);
+        const glm::vec3 faceDirs[6] = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+        const glm::vec3 faceUps[6]  = {{0,-1,0},{0,-1,0},{0,0,1},{0,0,-1},{0,-1,0},{0,-1,0}};
+        for (int fi = 0; fi < 6; fi++)
         {
-            faceViewFlip[c][1] *= -1.0f;
-            faceViewFlip[c][2] *= -1.0f;
+            glm::mat4 v = glm::lookAt(lightPosModel, lightPosModel + faceDirs[fi], faceUps[fi]);
+            glm::mat4 p = glm::perspective(glm::radians(90.0f), 1.0f, shadowNear, shadowFar);
+            for (int c = 0; c < 4; c++) { v[c][1] *= -1.0f; v[c][2] *= -1.0f; p[c][1] *= -1.0f; }
+            cams.push_back({v, p, lightPosModel, 1.0f, 0u});  // tan(45°) = 1
         }
+    }
+    else
+    {
+        // Spot / directional: single 2D layer (same math as updateLitUniforms).
+        glm::vec3 lightPosW;
+        float fovDeg, shadowFar, tanFov;
+        if (L.type == 2) {
+            lightPosW = lightPosWorld;
+            fovDeg    = glm::clamp(L.spotOuterAngle * 2.0f, 1.0f, 170.0f);
+            shadowFar = std::max(10.0f, L.range + 4.0f);
+        } else {
+            lightPosW = targetWorld - lightDirWorld * 20.0f;
+            fovDeg    = 0.0f;
+            shadowFar = 70.0f;
+        }
+        glm::vec3 up(0.0f, 1.0f, 0.0f);
+        glm::vec3 lookTarget = (L.type == 2) ? lightPosW + lightDirWorld : targetWorld;
+        glm::vec3 toTarget = glm::normalize(lookTarget - lightPosW);
+        if (std::abs(glm::dot(toTarget, up)) > 0.99f) up = glm::vec3(0.0f, 0.0f, 1.0f);
 
-        cubeMats.faceViewProj[fi] = faceProjView;
+        glm::mat4 v = glm::lookAt(lightPosW, lookTarget, up) * modelMat;  // model→view
+        glm::mat4 p;
+        if (L.type == 1) {
+            constexpr float r = 6.5f;
+            p = glm::ortho(-r, r, -r, r, shadowNear, shadowFar);
+            tanFov = r;            // ortho half-width
+        } else {
+            p = glm::perspective(glm::radians(fovDeg), 1.0f, shadowNear, shadowFar);
+            tanFov = std::tan(glm::radians(fovDeg) * 0.5f);
+        }
+        for (int c = 0; c < 4; c++) { v[c][1] *= -1.0f; v[c][2] *= -1.0f; p[c][1] *= -1.0f; }
+        cams.push_back({v, p, glm::vec3(modelInv * glm::vec4(lightPosW, 1.0f)), tanFov,
+                        (L.type == 1) ? 1u : 0u});
+    }
+
+    for (size_t vi = 0; vi < cams.size(); vi++)
+    {
+        const int layer = baseLayer + static_cast<int>(vi);
+        if (layer >= static_cast<int>(SHADOW_ATLAS_LAYERS)) break;
+        const LayerCam& c = cams[vi];
 
         UniformBuffer shadowData{};
-        shadowData.width = SHADOW_MAP_SIZE;
+        shadowData.width  = SHADOW_MAP_SIZE;
         shadowData.height = SHADOW_MAP_SIZE;
-        shadowData.camera_position = glm::vec4(lightPosModel, 1.0f);
-        shadowData.view_mat = faceViewFlip;
-        shadowData.proj_mat = faceProjView;
-        shadowData.tan_fovx = 1.0f; // tan(45°)
-        shadowData.tan_fovy = 1.0f;
+        shadowData.camera_position = glm::vec4(c.camPosModel, 1.0f);
+        shadowData.view_mat = c.view;
+        shadowData.proj_mat = c.proj * c.view;
+        shadowData.tan_fovx = c.tanFov;
+        shadowData.tan_fovy = c.tanFov;
+        shadowData.isOrthographic = c.ortho;
         shadowUniformBuffer->upload(&shadowData, sizeof(UniformBuffer), 0);
 
         auto shadowSubmitInfo = vk::SubmitInfo{}.setCommandBuffers(shadowPreprocessCommandBuffer.get());
         context->queues[VulkanContext::Queue::COMPUTE].queue.submit(shadowSubmitInfo, inflightFences[0].get());
-
-        auto ret = context->device->waitForFences(inflightFences[0].get(), VK_TRUE, UINT64_MAX);
-        if (ret != vk::Result::eSuccess)
-            throw std::runtime_error("Failed to wait for cube shadow preprocess fence");
+        if (context->device->waitForFences(inflightFences[0].get(), VK_TRUE, UINT64_MAX) != vk::Result::eSuccess)
+            throw std::runtime_error("Failed to wait for shadow preprocess fence");
         context->device->resetFences(inflightFences[0].get());
 
         uint32_t shadowNumInstances = shadowTotalSumBufferHost->readOne<uint32_t>();
-        dispatchShadowFaceRender(fi, shadowNumInstances,
-                                 guiManager.shadowDepthMode, guiManager.shadowIsoThreshold,
-                                 iters);
-    }
+        dispatchShadowRender(shadowAtlasLayerViews[layer], static_cast<uint32_t>(layer),
+                             shadowNumInstances, guiManager.shadowDepthMode,
+                             guiManager.shadowIsoThreshold, iters);
 
-    cubeShadowMatricesBuffer->upload(&cubeMats, sizeof(CubeShadowMatrices), 0);
+        // Record this layer's view/proj for lit.comp sampling.
+        shadowLayerMatrices[layer].view = c.view;
+        shadowLayerMatrices[layer].proj = c.proj;
+    }
 }
 
-void Renderer::dispatchShadowFaceRender(
-    int faceIdx, uint32_t shadowNumInstances,
+// Synchronous pre-pass: refreshes the shadow atlas for every shadow-casting light
+// whose parameters changed (or every frame in real-time mode). Layer assignment is
+// done in updateLitUniforms() (lightShadowSlot). Returns true if anything rendered.
+void Renderer::renderAllShadows()
+{
+    if (!guiManager.shadowsEnabled) return;
+
+    const glm::mat4 modelMat = glm::make_mat4(guiManager.sceneMatrix);
+    const bool realtime = (guiManager.shadowUpdateMode == 0);
+
+    if (lastShadowKeys.size() != guiManager.lights.size())
+        lastShadowKeys.assign(guiManager.lights.size(), ShadowCacheKey{});
+
+    bool anyRendered = false;
+    for (size_t i = 0; i < guiManager.lights.size(); i++)
+    {
+        const auto& L = guiManager.lights[i];
+        const int slot = (i < lightShadowSlot.size()) ? lightShadowSlot[i] : -1;
+        if (!L.castsShadow || slot < 0) continue;
+
+        // Build a cache key from this light's shadow-affecting parameters.
+        ShadowCacheKey key{};
+        key.sceneGeneration = sceneShadowGeneration;
+        key.numGaussians    = scene ? scene->getNumVertices() : 0u;
+        key.lightPos[0] = L.position[0]; key.lightPos[1] = L.position[1]; key.lightPos[2] = L.position[2];
+        key.lightDir[0] = L.direction[0]; key.lightDir[1] = L.direction[1]; key.lightDir[2] = L.direction[2];
+        key.lightType   = L.type;
+        std::memcpy(key.sceneMatrix, guiManager.sceneMatrix, sizeof(key.sceneMatrix));
+        key.shadowDepthMode    = guiManager.shadowDepthMode;
+        key.shadowIsoThreshold = guiManager.shadowIsoThreshold;
+        key.lightRange         = L.range;
+        key.spotOuterAngle     = L.spotOuterAngle;
+        key.atlasSlot          = slot;
+
+        const bool changed = realtime || shadowRefreshPending || !(key == lastShadowKeys[i]);
+        if (!changed) continue;
+
+        renderShadowForLight(static_cast<int>(i), slot);
+        lastShadowKeys[i] = key;
+        anyRendered = true;
+    }
+
+    if (anyRendered)
+        shadowMatricesBuffer->upload(shadowLayerMatrices.data(),
+                                     shadowLayerMatrices.size() * sizeof(ShadowLayerGPU), 0);
+    shadowCacheValid = true;
+    shadowRenderThisFrame_ = anyRendered;
+    shadowRefreshPending = false;
+}
+
+void Renderer::dispatchShadowRender(
+    std::shared_ptr<Image> target, uint32_t atlasLayer, uint32_t shadowNumInstances,
     int shadowDepthMode, float shadowIsoThreshold,
     uint32_t iters)
 {
     const auto numGroups = (scene->getNumVertices() + 255) / 256;
+    // target->imageView is a single-layer 2D view of the atlas (shadow render output);
+    // target->image is the whole array image — clears/barriers index layer atlasLayer.
+    const vk::ImageSubresourceRange layerRange{vk::ImageAspectFlagBits::eColor, 0, 1, atlasLayer, 1};
 
-    // Rebind shadow render pipeline set 1 to this face's output image
+    // Rebind shadow render pipeline set 1 to this layer's 2D view
     {
         auto faceOutSet = std::make_shared<DescriptorSet>(context, FRAMES_IN_FLIGHT);
         faceOutSet->bindImageToDescriptorSet(0, vk::DescriptorType::eStorageImage,
-                                             vk::ShaderStageFlagBits::eCompute, shadowCubeFaceImages[faceIdx]);
+                                             vk::ShaderStageFlagBits::eCompute, target);
         faceOutSet->build();
         shadowRenderPipeline->addDescriptorSet(1, faceOutSet);
     }
 
     auto cmd = context->beginOneTimeCommandBuffer();
 
-    // Clear face image: eGeneral → eTransferDstOptimal → eGeneral
+    // Clear target layer: eGeneral → eTransferDstOptimal → eGeneral
     vk::ImageMemoryBarrier cb{};
     cb.srcQueueFamilyIndex = cb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    cb.image = shadowCubeFaceImages[faceIdx]->image;
-    cb.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    cb.image = target->image;
+    cb.subresourceRange = layerRange;
     cb.srcAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
     cb.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
     cb.oldLayout = vk::ImageLayout::eGeneral;
     cb.newLayout = vk::ImageLayout::eTransferDstOptimal;
     cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
                          vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, cb);
-    cmd->clearColorImage(shadowCubeFaceImages[faceIdx]->image,
+    cmd->clearColorImage(target->image,
                          vk::ImageLayout::eTransferDstOptimal,
                          vk::ClearColorValue(std::array<float, 4>{0.f, 0.f, 0.f, 0.f}),
-                         vk::ImageSubresourceRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1});
+                         layerRange);
     cb.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
     cb.dstAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
     cb.oldLayout = vk::ImageLayout::eTransferDstOptimal;
@@ -3746,12 +3896,12 @@ void Renderer::dispatchShadowFaceRender(
                        vk::ShaderStageFlagBits::eCompute, 0, sizeof(ShadowRenderPushConstants), &srpc);
     cmd->dispatch(SHADOW_MAP_SIZE / TILE_WIDTH, SHADOW_MAP_SIZE / TILE_HEIGHT, 1);
 
-    // Barrier: face write → lit read
+    // Barrier: atlas layer write → lit read
     vk::ImageMemoryBarrier shadowBarrier{};
     shadowBarrier.oldLayout = vk::ImageLayout::eGeneral;
     shadowBarrier.newLayout = vk::ImageLayout::eGeneral;
-    shadowBarrier.image = shadowCubeFaceImages[faceIdx]->image;
-    shadowBarrier.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    shadowBarrier.image = target->image;
+    shadowBarrier.subresourceRange = layerRange;
     shadowBarrier.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
     shadowBarrier.dstAccessMask = vk::AccessFlagBits::eShaderRead;
     shadowBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -4513,6 +4663,89 @@ void Renderer::createShadowDepthAccumImage()
                          vk::PipelineStageFlagBits::eComputeShader,
                          {}, nullptr, nullptr, barrier);
     context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+}
+
+void Renderer::createShadowAtlas()
+{
+    if (shadowAtlasAllocation != VK_NULL_HANDLE)
+    {
+        auto rawImage = static_cast<VkImage>(shadowAtlasImage->image);
+        shadowAtlasLayerViews.clear();
+        shadowAtlasImage.reset();
+        vmaDestroyImage(context->allocator, rawImage, shadowAtlasAllocation);
+        shadowAtlasAllocation = VK_NULL_HANDLE;
+    }
+
+    VkImageCreateInfo imageInfo{};
+    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    imageInfo.extent = {SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 1};
+    imageInfo.mipLevels = 1;
+    imageInfo.arrayLayers = SHADOW_ATLAS_LAYERS;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    VmaAllocationCreateInfo allocInfo{};
+    allocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+
+    VkImage vkImage = VK_NULL_HANDLE;
+    if (vmaCreateImage(context->allocator, &imageInfo, &allocInfo,
+                       &vkImage, &shadowAtlasAllocation, nullptr) != VK_SUCCESS)
+        throw std::runtime_error("Failed to create shadow atlas image");
+
+    // Array view (all layers) for lit.comp set 3.
+    auto arrayView = context->device->createImageViewUnique(vk::ImageViewCreateInfo{
+        {}, vk::Image(vkImage), vk::ImageViewType::e2DArray, vk::Format::eR32G32B32A32Sfloat, {},
+        {vk::ImageAspectFlagBits::eColor, 0, 1, 0, SHADOW_ATLAS_LAYERS}});
+    shadowAtlasImage = std::make_shared<Image>(
+        vk::Image(vkImage), std::move(arrayView),
+        vk::Format::eR32G32B32A32Sfloat, vk::Extent2D{SHADOW_MAP_SIZE, SHADOW_MAP_SIZE});
+
+    // Per-layer 2D views (shadow render output target), sharing the same VkImage.
+    shadowAtlasLayerViews.clear();
+    for (uint32_t l = 0; l < SHADOW_ATLAS_LAYERS; l++)
+    {
+        auto layerView = context->device->createImageViewUnique(vk::ImageViewCreateInfo{
+            {}, vk::Image(vkImage), vk::ImageViewType::e2D, vk::Format::eR32G32B32A32Sfloat, {},
+            {vk::ImageAspectFlagBits::eColor, 0, 1, l, 1}});
+        shadowAtlasLayerViews.push_back(std::make_shared<Image>(
+            vk::Image(vkImage), std::move(layerView),
+            vk::Format::eR32G32B32A32Sfloat, vk::Extent2D{SHADOW_MAP_SIZE, SHADOW_MAP_SIZE}));
+    }
+
+    // Clear all layers to 0 (g==0 → "lit" in lit.comp) and transition to eGeneral.
+    auto cmd = context->beginOneTimeCommandBuffer();
+    vk::ImageMemoryBarrier barrier{};
+    vk::ImageSubresourceRange fullRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, SHADOW_ATLAS_LAYERS};
+    barrier.oldLayout = vk::ImageLayout::eUndefined;
+    barrier.newLayout = vk::ImageLayout::eTransferDstOptimal;
+    barrier.image = vk::Image(vkImage);
+    barrier.subresourceRange = fullRange;
+    barrier.srcAccessMask = vk::AccessFlagBits::eNoneKHR;
+    barrier.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
+    barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe, vk::PipelineStageFlagBits::eTransfer,
+                         {}, nullptr, nullptr, barrier);
+    cmd->clearColorImage(vk::Image(vkImage), vk::ImageLayout::eTransferDstOptimal,
+                         vk::ClearColorValue(std::array<float, 4>{0.0f, 0.0f, 0.0f, 0.0f}), fullRange);
+    barrier.oldLayout = vk::ImageLayout::eTransferDstOptimal;
+    barrier.newLayout = vk::ImageLayout::eGeneral;
+    barrier.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
+    barrier.dstAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader,
+                         {}, nullptr, nullptr, barrier);
+    context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
+
+    // CPU mirror + SSBO of per-layer matrices (identity until each layer renders).
+    shadowLayerMatrices.assign(SHADOW_ATLAS_LAYERS, ShadowLayerGPU{glm::mat4(1.0f), glm::mat4(1.0f)});
+    if (!shadowMatricesBuffer)
+        shadowMatricesBuffer = Buffer::storage(context, SHADOW_ATLAS_LAYERS * sizeof(ShadowLayerGPU), false);
+    shadowMatricesBuffer->upload(shadowLayerMatrices.data(),
+                                 shadowLayerMatrices.size() * sizeof(ShadowLayerGPU), 0);
 }
 
 void Renderer::createShadowPipelines()
@@ -5722,6 +5955,266 @@ void Renderer::createProbeAtlas()
     guiManager.probeAtlasTexId = probeAtlasTexId;
 }
 
+void Renderer::createLightIcon()
+{
+    // Resolve point_light.png by walking up from the working directory, so it is
+    // found whether launched from the repo root or any build subdirectory under it.
+    std::string iconPath;
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        fs::path dir = fs::current_path(ec);
+        for (int up = 0; up < 12 && !dir.empty(); up++)
+        {
+            fs::path cand = dir / "point_light.png";
+            if (fs::exists(cand, ec)) { iconPath = cand.string(); break; }
+            if (dir.parent_path() == dir) break;
+            dir = dir.parent_path();
+        }
+    }
+    if (iconPath.empty())
+    {
+        spdlog::warn("point_light.png not found (searched up from '{}'); light icon disabled",
+                     std::filesystem::current_path().string());
+        return;
+    }
+    int w = 0, h = 0, ch = 0;
+    stbi_uc *pixels = stbi_load(iconPath.c_str(), &w, &h, &ch, 4);
+    if (!pixels)
+    {
+        spdlog::warn("Failed to decode '{}'; light icon disabled", iconPath);
+        return;
+    }
+    spdlog::info("Light icon resolved to '{}'", iconPath);
+
+    // The icon is black line-art (bulb outline + base + separate spark strokes,
+    // hollow interior). Build a single texture that, when multiplied by a light's
+    // color at draw time, shows: black bulb outline/base, light-colored glass fill,
+    // and light-colored sparks. White texels tint to the color; black texels stay black.
+    //   • bulb body  = the largest connected ink blob  → kept BLACK
+    //   • sparks     = the other (small) ink strokes    → WHITE (→ color)
+    //   • glass fill = large enclosed empty region       → WHITE (→ color)
+    {
+        const int N = w * h;
+        std::vector<float> ink(N);          // 0 = background, 1 = solid ink
+        for (int i = 0; i < N; i++)
+        {
+            float a   = pixels[i * 4 + 3] / 255.0f;
+            float lum = (0.299f * pixels[i * 4 + 0] + 0.587f * pixels[i * 4 + 1] +
+                         0.114f * pixels[i * 4 + 2]) / 255.0f;
+            ink[i] = a * (1.0f - lum);       // handles black-on-transparent and black-on-white
+        }
+        const float BARRIER = 0.35f;        // interior flood barrier
+        const float INKMIN  = 0.12f;        // stroke membership (includes antialiased edges)
+
+        auto bfsLabel = [&](std::vector<int> &comp, std::vector<int> &sizes,
+                            const std::function<bool(int)> &member) {
+            for (int i = 0; i < N; i++)
+            {
+                if (comp[i] != -1 || !member(i)) continue;
+                int label = static_cast<int>(sizes.size());
+                int size = 0;
+                std::vector<int> st{i};
+                comp[i] = label;
+                while (!st.empty())
+                {
+                    int idx = st.back(); st.pop_back(); size++;
+                    int x = idx % w, y = idx / w;
+                    auto nb = [&](int nx, int ny) {
+                        if (nx < 0 || ny < 0 || nx >= w || ny >= h) return;
+                        int j = ny * w + nx;
+                        if (comp[j] != -1 || !member(j)) return;
+                        comp[j] = label; st.push_back(j);
+                    };
+                    nb(x + 1, y); nb(x - 1, y); nb(x, y + 1); nb(x, y - 1);
+                }
+                sizes.push_back(size);
+            }
+        };
+
+        // Background = empty pixels reachable from the border (blocked by ink).
+        std::vector<uint8_t> bg(N, 0);
+        {
+            std::vector<int> stack;
+            auto tryPush = [&](int x, int y) {
+                if (x < 0 || y < 0 || x >= w || y >= h) return;
+                int idx = y * w + x;
+                if (bg[idx] || ink[idx] > BARRIER) return;
+                bg[idx] = 1; stack.push_back(idx);
+            };
+            for (int x = 0; x < w; x++) { tryPush(x, 0); tryPush(x, h - 1); }
+            for (int y = 0; y < h; y++) { tryPush(0, y); tryPush(w - 1, y); }
+            while (!stack.empty())
+            {
+                int idx = stack.back(); stack.pop_back();
+                int x = idx % w, y = idx / w;
+                tryPush(x + 1, y); tryPush(x - 1, y); tryPush(x, y + 1); tryPush(x, y - 1);
+            }
+        }
+
+        // Enclosed empty regions (glass interior); fill only sizeable ones.
+        std::vector<int> ecomp(N, -1), esize;
+        bfsLabel(ecomp, esize, [&](int i) { return !bg[i] && ink[i] <= BARRIER; });
+        int eLargest = 0;
+        for (int s : esize) eLargest = std::max(eLargest, s);
+        const int fillMin = std::max(1, static_cast<int>(0.2f * eLargest));
+
+        // Ink strokes (outline / base / filament / sparks).
+        std::vector<int> icomp(N, -1), isize;
+        bfsLabel(icomp, isize, [&](int i) { return ink[i] > INKMIN; });
+        const int numInk = static_cast<int>(isize.size());
+
+        // Glass-fill bounding box + per-stroke centroids (for the "is bulb" tests).
+        int gMinX = w, gMinY = h, gMaxX = -1, gMaxY = -1;
+        std::vector<double> cx(numInk, 0.0), cy(numInk, 0.0);
+        auto isFillPix = [&](int j) { return ecomp[j] >= 0 && esize[ecomp[j]] >= fillMin; };
+        for (int i = 0; i < N; i++)
+        {
+            int x = i % w, y = i / w;
+            if (isFillPix(i)) { gMinX = std::min(gMinX, x); gMaxX = std::max(gMaxX, x);
+                                gMinY = std::min(gMinY, y); gMaxY = std::max(gMaxY, y); }
+            if (icomp[i] >= 0) { cx[icomp[i]] += x; cy[icomp[i]] += y; }
+        }
+
+        // A stroke is part of the bulb (kept BLACK) if it is the largest blob, touches
+        // the glass fill, or lies in the bulb's horizontal span at/below it (the base).
+        // The remaining detached strokes are sparks → take the light color.
+        std::vector<uint8_t> bulbComp(numInk, 0);
+        int bulbLabel = -1, bulbSize = -1;
+        for (int k = 0; k < numInk; k++)
+            if (isize[k] > bulbSize) { bulbSize = isize[k]; bulbLabel = k; }
+        if (bulbLabel >= 0) bulbComp[bulbLabel] = 1;
+
+        for (int i = 0; i < N; i++)   // mark strokes adjacent to the glass fill
+        {
+            if (!isFillPix(i)) continue;
+            int x = i % w, y = i / w;
+            const int nb[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            for (auto &d : nb)
+            {
+                int nx = x + d[0], ny = y + d[1];
+                if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                if (icomp[ny * w + nx] >= 0) bulbComp[icomp[ny * w + nx]] = 1;
+            }
+        }
+        if (gMaxX >= 0)               // strokes in the bulb's column at/below it (base)
+        {
+            const float gH = static_cast<float>(gMaxY - gMinY + 1);
+            for (int k = 0; k < numInk; k++)
+            {
+                if (isize[k] <= 0) continue;
+                float ccx = static_cast<float>(cx[k] / isize[k]);
+                float ccy = static_cast<float>(cy[k] / isize[k]);
+                if (ccx >= gMinX && ccx <= gMaxX && ccy >= gMinY && ccy <= gMaxY + 0.45f * gH)
+                    bulbComp[k] = 1;
+            }
+        }
+
+        for (int i = 0; i < N; i++)
+        {
+            if (ink[i] > INKMIN)
+            {
+                float a = glm::clamp(ink[i], 0.0f, 1.0f);
+                bool isBulb = (icomp[i] >= 0 && bulbComp[icomp[i]]);
+                stbi_uc v = isBulb ? 0 : 255;     // bulb outline/base black; sparks white (→ color)
+                pixels[i * 4 + 0] = v; pixels[i * 4 + 1] = v; pixels[i * 4 + 2] = v;
+                pixels[i * 4 + 3] = static_cast<stbi_uc>(a * 255.0f);
+            }
+            else if (isFillPix(i))
+            {
+                pixels[i * 4 + 0] = 255; pixels[i * 4 + 1] = 255; pixels[i * 4 + 2] = 255; // glass → color
+                pixels[i * 4 + 3] = 255;
+            }
+            else
+            {
+                pixels[i * 4 + 3] = 0;            // transparent background
+            }
+        }
+    }
+
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(w) * h * 4;
+
+    VkImageCreateInfo imgInfo{};
+    imgInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imgInfo.imageType = VK_IMAGE_TYPE_2D;
+    imgInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
+    imgInfo.extent = {static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1};
+    imgInfo.mipLevels = 1;
+    imgInfo.arrayLayers = 1;
+    imgInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imgInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imgInfo.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    imgInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imgInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    VmaAllocationCreateInfo allocInfo{};
+    allocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+
+    VkImage vkImg = VK_NULL_HANDLE;
+    if (vmaCreateImage(context->allocator, &imgInfo, &allocInfo, &vkImg, &lightIconAlloc, nullptr) != VK_SUCCESS)
+    {
+        stbi_image_free(pixels);
+        spdlog::warn("Failed to create light icon image; light icon disabled");
+        return;
+    }
+
+    auto imgView = context->device->createImageViewUnique(vk::ImageViewCreateInfo{
+        {}, vk::Image(vkImg), vk::ImageViewType::e2D, vk::Format::eR8G8B8A8Unorm, {},
+        {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}});
+    lightIconImage = std::make_shared<Image>(
+        vk::Image(vkImg), std::move(imgView),
+        vk::Format::eR8G8B8A8Unorm, vk::Extent2D{static_cast<uint32_t>(w), static_cast<uint32_t>(h)});
+
+    auto stg = Buffer::staging(context, bytes);
+    stg->upload(pixels, static_cast<uint32_t>(bytes));
+    // Keep a CPU copy for the light-experiment video (composited onto frames).
+    lightIconW = w; lightIconH = h;
+    lightIconRGBA.assign(pixels, pixels + (size_t)w * h * 4);
+    stbi_image_free(pixels);
+
+    auto cmd = context->beginOneTimeCommandBuffer();
+    vk::ImageMemoryBarrier b{};
+    b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.image = vk::Image(vkImg);
+    b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    b.oldLayout = vk::ImageLayout::eUndefined;
+    b.newLayout = vk::ImageLayout::eTransferDstOptimal;
+    b.srcAccessMask = {};
+    b.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe, vk::PipelineStageFlagBits::eTransfer,
+                         {}, nullptr, nullptr, b);
+    vk::BufferImageCopy region{};
+    region.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
+    region.imageExtent = vk::Extent3D{static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1};
+    cmd->copyBufferToImage(stg->buffer, vk::Image(vkImg), vk::ImageLayout::eTransferDstOptimal, region);
+    b.oldLayout = vk::ImageLayout::eTransferDstOptimal;
+    b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+    b.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
+    b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+    cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eFragmentShader,
+                         {}, nullptr, nullptr, b);
+    context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::GRAPHICS);
+
+    vk::SamplerCreateInfo sampInfo{};
+    sampInfo.magFilter = vk::Filter::eLinear;
+    sampInfo.minFilter = vk::Filter::eLinear;
+    sampInfo.mipmapMode = vk::SamplerMipmapMode::eLinear;
+    sampInfo.addressModeU = vk::SamplerAddressMode::eClampToEdge;
+    sampInfo.addressModeV = vk::SamplerAddressMode::eClampToEdge;
+    sampInfo.addressModeW = vk::SamplerAddressMode::eClampToEdge;
+    lightIconSampler = context->device->createSamplerUnique(sampInfo);
+
+    if (imguiManager)   // GUI-only: register the texture with ImGui (skipped in headless)
+    {
+        lightIconTexId = ImGui_ImplVulkan_AddTexture(
+            static_cast<VkSampler>(*lightIconSampler),
+            static_cast<VkImageView>(lightIconImage->imageView.get()),
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        guiManager.lightIconTexId = lightIconTexId;
+    }
+    spdlog::info("Loaded light icon point_light.png ({}x{})", w, h);
+}
+
 void Renderer::updateProbeAtlas(const float *coeffs, uint32_t numProbes)
 {
     // SH constants matching common.glsl
@@ -6407,137 +6900,68 @@ void Renderer::updateLitUniforms()
     glm::mat4 modelMat = glm::make_mat4(guiManager.sceneMatrix);
     glm::mat4 modelInv = glm::inverse(modelMat);
 
-    // JS: splat.getWorldPosition(tempSplatWorldPosition)
-    //     shadowTarget = tempSplatWorldPosition + vec3(0, 1, 0)
-    glm::vec3 sceneOriginWorld = glm::vec3(modelMat * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
-    glm::vec3 targetWorld = sceneOriginWorld + glm::vec3(0.0f, 1.0f, 0.0f);
+    // Average model scale, used to convert light ranges into model space.
+    const float sx = glm::length(glm::vec3(modelMat[0]));
+    const float sy = glm::length(glm::vec3(modelMat[1]));
+    const float sz = glm::length(glm::vec3(modelMat[2]));
+    const float avgScale = std::max((sx + sy + sz) / 3.0f, 1e-6f);
 
-    constexpr float shadowFocusRadius = 6.5f;
-    constexpr float shadowNear = 0.1f;
+    LitUniformBuffer litData{};   // zero-inits the (now unused) primary-shadow legacy fields
 
-    glm::vec3 lightDirWorld = glm::normalize(glm::vec3(
-        guiManager.lightDirection[0],
-        guiManager.lightDirection[1],
-        guiManager.lightDirection[2]));
-
-    glm::vec3 lightPosWorld;
-    float shadowFovDeg;
-    float shadowFar;
-
-    if (guiManager.lightType == 0)
-    {
-        lightPosWorld = glm::vec3(
-            guiManager.lightPositionWorld[0],
-            guiManager.lightPositionWorld[1],
-            guiManager.lightPositionWorld[2]);
-
-        float distanceToTarget = glm::length(lightPosWorld - targetWorld);
-        shadowFovDeg = glm::clamp(
-            glm::degrees(2.0f * std::atan(shadowFocusRadius / std::max(distanceToTarget, 0.25f))),
-            35.0f, 140.0f);
-        shadowFar = std::max(10.0f, distanceToTarget + shadowFocusRadius + 4.0f);
-    }
-    else if (guiManager.lightType == 2)
-    {
-        // Spot: position-based, FOV = 2 × outer angle, far = range + margin
-        lightPosWorld = glm::vec3(
-            guiManager.lightPositionWorld[0],
-            guiManager.lightPositionWorld[1],
-            guiManager.lightPositionWorld[2]);
-        shadowFovDeg = glm::clamp(guiManager.spotOuterAngle * 2.0f, 1.0f, 170.0f);
-        shadowFar = std::max(10.0f, guiManager.lightRange + 4.0f);
-    }
-    else
-    {
-        // Directional: orthographic shadow anchored behind scene center
-        lightPosWorld = targetWorld - lightDirWorld * 20.0f;
-        shadowFovDeg = 0.0f; // unused; orthographic path selected below
-        shadowFar = 70.0f;
-    }
-
-    glm::vec3 up = glm::vec3(0.0f, 1.0f, 0.0f);
-    // Spot aims along its cone axis; point/directional aim at scene center
-    glm::vec3 lookTarget = (guiManager.lightType == 2)
-                               ? lightPosWorld + lightDirWorld
-                               : targetWorld;
-    glm::vec3 toTarget = glm::normalize(lookTarget - lightPosWorld);
-    if (std::abs(glm::dot(toTarget, up)) > 0.99f)
-        up = glm::vec3(0.0f, 0.0f, 1.0f);
-
-    glm::mat4 lightCamView = glm::lookAt(lightPosWorld, lookTarget, up);
-    glm::mat4 lightViewWorld = lightCamView * modelMat;
-    float shadowTanFov;
-    glm::mat4 lightProj;
-    if (guiManager.lightType == 1)
-    {
-        // Directional light: orthographic projection covering the scene focus volume
-        constexpr float r = shadowFocusRadius;
-        lightProj = glm::ortho(-r, r, -r, r, shadowNear, shadowFar);
-        shadowTanFov = r; // ortho half-width; focal = width/(2r) gives correct px/world-unit
-    }
-    else
-    {
-        shadowTanFov = std::tan(glm::radians(shadowFovDeg) * 0.5f);
-        lightProj = glm::perspective(glm::radians(shadowFovDeg), 1.0f, shadowNear, shadowFar);
-    }
-
-    // Vulkan Y/Z flip (same convention as main camera)
-    for (int c = 0; c < 4; c++)
-    {
-        lightViewWorld[c][1] *= -1.0f;
-        lightViewWorld[c][2] *= -1.0f;
-        lightProj[c][1] *= -1.0f;
-    }
-
-    // Shadow pass camera data
-    UniformBuffer shadowData{};
-    shadowData.width = SHADOW_MAP_SIZE;
-    shadowData.height = SHADOW_MAP_SIZE;
-    shadowData.camera_position = modelInv * glm::vec4(lightPosWorld, 1.0f);
-    shadowData.view_mat = lightViewWorld;
-    shadowData.proj_mat = lightProj * lightViewWorld;
-    shadowData.tan_fovx = shadowTanFov;
-    shadowData.tan_fovy = shadowTanFov;
-    shadowData.isOrthographic = (guiManager.lightType == 1) ? 1u : 0u;
-    shadowUniformBuffer->upload(&shadowData, sizeof(UniformBuffer), 0);
-
-    // lit.comp reconstructs model-space positions, so convert light data to model space
-    glm::vec3 lightPosModel = glm::vec3(modelInv * glm::vec4(lightPosWorld, 1.0f));
-    glm::vec3 lightDirModel = glm::normalize(glm::mat3(modelInv) * lightDirWorld);
-
-    // Scale light range by average model scale so attenuation is correct in model space
-    float sx = glm::length(glm::vec3(modelMat[0]));
-    float sy = glm::length(glm::vec3(modelMat[1]));
-    float sz = glm::length(glm::vec3(modelMat[2]));
-    float lightRangeModel = guiManager.lightRange / std::max((sx + sy + sz) / 3.0f, 1e-6f);
-
-    LitUniformBuffer litData{};
-    litData.lightViewMatrix = lightViewWorld;
-    litData.lightProjectionMatrix = lightProj;
-    litData.lightPositionWorld = glm::vec4(lightPosModel, lightRangeModel);
-    const float effectiveLightIntensity = guiManager.directLightEnabled ? guiManager.lightIntensity : 0.0f;
-    litData.lightColorIntensity = glm::vec4(
-        guiManager.lightColor[0], guiManager.lightColor[1],
-        guiManager.lightColor[2], effectiveLightIntensity);
+    // Global / ambient / environment parameters.
     litData.ambientColorStrength = glm::vec4(
         guiManager.lightAmbientColor[0], guiManager.lightAmbientColor[1],
         guiManager.lightAmbientColor[2], guiManager.lightAmbientStrength);
+    litData.specularStrength = guiManager.lightSpecularStrength;
+    litData.shadowBias       = guiManager.shadowBias;
+    litData.envMapEnabled    = (guiManager.envMapEnabled && !envMapLoadedPath.empty()) ? 1u : 0u;
+    litData.skyboxEnabled    = (!envMapLoadedPath.empty() && guiManager.envMapSkyboxEnabled) ? 1u : 0u;
+    litData.envMapIntensity  = guiManager.envMapIntensity;
+    litData.shadowDebugMode  = static_cast<uint32_t>(guiManager.shadowDebugMode);
+    litData.envMapRotationX  = guiManager.envMapRotationX;
+    litData.envMapRotationY  = guiManager.envMapRotationY;
+    litData.envMapRotationZ  = guiManager.envMapRotationZ;
+
+    // ── multi-light array + shadow-atlas layer allocation ────────────────────
+    const uint32_t numLights = std::min<uint32_t>(
+        static_cast<uint32_t>(guiManager.lights.size()), MAX_LIGHTS);
+    litData.numLights = numLights;
+
+    lightShadowSlot.assign(guiManager.lights.size(), -1);
+    uint32_t nextLayer = 0;
+
+    for (uint32_t i = 0; i < numLights; i++)
     {
-        float outerRad = glm::radians(guiManager.spotOuterAngle);
-        float innerRad = glm::radians(guiManager.spotInnerAngle);
-        litData.lightDirection = glm::vec4(lightDirModel, std::cos(outerRad));
-        litData.specularStrength = guiManager.lightSpecularStrength;
-        litData.lightType = static_cast<uint32_t>(guiManager.lightType);
-        litData.shadowBias = guiManager.shadowBias;
-        litData.spotInnerAngleCos = std::cos(innerRad);
-        litData.envMapEnabled = (guiManager.envMapEnabled && !envMapLoadedPath.empty()) ? 1u : 0u;
-        litData.skyboxEnabled = (!envMapLoadedPath.empty() && guiManager.envMapSkyboxEnabled) ? 1u : 0u;
-        litData.envMapIntensity = guiManager.envMapIntensity;
-        litData.shadowDebugMode = static_cast<uint32_t>(guiManager.shadowDebugMode);
-        litData.envMapRotationX = guiManager.envMapRotationX;
-        litData.envMapRotationY = guiManager.envMapRotationY;
-        litData.envMapRotationZ = guiManager.envMapRotationZ;
+        const auto& L = guiManager.lights[i];
+
+        glm::vec3 posWorld(L.position[0], L.position[1], L.position[2]);
+        glm::vec3 dirWorld = glm::normalize(glm::vec3(L.direction[0], L.direction[1], L.direction[2]));
+        glm::vec3 posModel = glm::vec3(modelInv * glm::vec4(posWorld, 1.0f));
+        glm::vec3 dirModel = glm::normalize(glm::mat3(modelInv) * dirWorld);
+        float     rangeModel = L.range / avgScale;
+
+        // Allocate atlas layers: spot/dir = 1 layer, point = 6 (cube faces).
+        int slot = -1;
+        if (guiManager.shadowsEnabled && L.castsShadow && L.enabled)
+        {
+            uint32_t need = (L.type == 0) ? 6u : 1u;
+            if (nextLayer + need <= SHADOW_ATLAS_LAYERS)
+            {
+                slot = static_cast<int>(nextLayer);
+                nextLayer += need;
+            }
+        }
+        lightShadowSlot[i] = slot;
+
+        const float effInt = (guiManager.directLightEnabled && L.enabled) ? L.intensity : 0.0f;
+        litData.lights[i].posRange     = glm::vec4(posModel, rangeModel);
+        litData.lights[i].colorInt     = glm::vec4(L.color[0], L.color[1], L.color[2], effInt);
+        litData.lights[i].dirSpotOuter = glm::vec4(dirModel, std::cos(glm::radians(L.spotOuterAngle)));
+        litData.lights[i].typeSpotInner = glm::vec4(
+            static_cast<float>(L.type), std::cos(glm::radians(L.spotInnerAngle)),
+            L.castsShadow ? 1.0f : 0.0f, static_cast<float>(slot));
     }
+
     litUniformBuffer->upload(&litData, sizeof(LitUniformBuffer), 0);
 
     updateAOUniforms();
@@ -6760,51 +7184,8 @@ startOfRenderLoop:
         if (guiManager.litVizEnabled)
         {
             updateLitUniforms();
-
-            // Build cache key from light + scene state
-            ShadowCacheKey key{};
-            key.sceneGeneration = sceneShadowGeneration;
-            key.numGaussians = scene ? scene->getNumVertices() : 0u;
-            std::memcpy(key.lightPos, guiManager.lightPositionWorld, sizeof(key.lightPos));
-            std::memcpy(key.lightDir, guiManager.lightDirection, sizeof(key.lightDir));
-            key.lightType = guiManager.lightType;
-            std::memcpy(key.sceneMatrix, guiManager.sceneMatrix, sizeof(key.sceneMatrix));
-            key.shadowDepthMode = guiManager.shadowDepthMode;
-            key.shadowIsoThreshold = guiManager.shadowIsoThreshold;
-            key.lightRange = guiManager.lightRange;
-            key.spotOuterAngle = guiManager.spotOuterAngle;
-
-            bool lightChanged = !shadowCacheValid || !(key == lastShadowKey);
-            int mode = guiManager.shadowUpdateMode;
-
-            shadowRenderThisFrame_ =
-                guiManager.shadowsEnabled &&
-                (shadowRefreshPending ||
-                 mode == 0 ||
-                 (mode == 1 && lightChanged) ||
-                 (mode == 2 && guiManager.shadowBakePending));
-
-            if (shadowRenderThisFrame_)
-            {
-                if (guiManager.lightType == 0)
-                {
-                    // Point light: render 6 cube faces before the main render command buffer
-                    renderPointLightCubeShadow();
-                }
-                else
-                {
-                    auto shadowSubmitInfo = vk::SubmitInfo{}.setCommandBuffers(shadowPreprocessCommandBuffer.get());
-                    context->queues[VulkanContext::Queue::COMPUTE].queue.submit(shadowSubmitInfo, inflightFences[0].get());
-
-                    ret = context->device->waitForFences(inflightFences[0].get(), VK_TRUE, UINT64_MAX);
-                    if (ret != vk::Result::eSuccess)
-                        throw std::runtime_error("Failed to wait for shadow preprocess fence");
-                    context->device->resetFences(inflightFences[0].get());
-                }
-
-                lastShadowKey = key;
-                shadowCacheValid = true;
-            }
+            // Per-light shadow atlas pre-pass (synchronous, cached per light).
+            renderAllShadows();
         }
         else
         {
@@ -6927,6 +7308,24 @@ void Renderer::run()
         if (!batchEvalFrames.empty()) runBatchEval();
 
         // Skip destructors — the OS reclaims GPU resources on process exit.
+        std::exit(0);
+    }
+
+    if (!configuration.videoCapture.empty())
+    {
+        runVideoCapture();
+        std::exit(0);
+    }
+
+    if (!configuration.lightDemo.empty())
+    {
+        runLightExperimentCapture();
+        std::exit(0);
+    }
+
+    if (!configuration.compareDemo.empty())
+    {
+        runComparisonCapture();
         std::exit(0);
     }
 
@@ -7242,118 +7641,8 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
     const auto iters = static_cast<uint32_t>(std::ceil(std::log2(static_cast<float>(scene->getNumVertices()))));
     auto numGroups = (scene->getNumVertices() + 255) / 256;
 
-    // ── shadow pass (runs first, uses shared sort buffers) ───────────────────
-    if (guiManager.litVizEnabled && !guiManager.depthVizEnabled && shadowRenderThisFrame_)
-    {
-        // Point light: 6-face cubemap shadows rendered pre-frame in renderPointLightCubeShadow()
-        if (guiManager.lightType != 0)
-        {
-            uint32_t shadowNumInstances = shadowTotalSumBufferHost->readOne<uint32_t>();
-
-            // Ensure shadow vertex attributes (written by shadowPreprocessCommandBuffer) are visible
-            shadowVertexAttributeBuffer->computeWriteReadBarrier(renderCommandBuffer.get());
-
-            // Shadow preprocess sort → sortKBufferEven / sortVBufferEven
-            shadowPreprocessSortPipeline->bind(renderCommandBuffer, 0, iters % 2 == 0 ? 0 : 1);
-            const uint32_t shadowTileX = SHADOW_MAP_SIZE / 16;
-            renderCommandBuffer->pushConstants(shadowPreprocessSortPipeline->pipelineLayout.get(),
-                                               vk::ShaderStageFlagBits::eCompute, 0,
-                                               sizeof(uint32_t), &shadowTileX);
-            renderCommandBuffer->dispatch(numGroups, 1, 1);
-            sortKBufferEven->computeWriteReadBarrier(renderCommandBuffer.get());
-
-            // Shadow radix sort
-            for (int i = 0; i < 8; i++)
-            {
-                sortHistPipeline->bind(renderCommandBuffer, 0, i % 2 == 0 ? 0 : 1);
-                auto invSize = (shadowNumInstances + numRadixSortBlocksPerWorkgroup - 1) / numRadixSortBlocksPerWorkgroup;
-                invSize = (invSize + 255) / 256;
-                if (invSize == 0)
-                    invSize = 1;
-
-                RadixSortPushConstants spc{};
-                spc.g_num_elements = shadowNumInstances;
-                spc.g_num_blocks_per_workgroup = numRadixSortBlocksPerWorkgroup;
-                spc.g_shift = static_cast<uint32_t>(i) * 8;
-                spc.g_num_workgroups = invSize;
-
-                renderCommandBuffer->pushConstants(sortHistPipeline->pipelineLayout.get(),
-                                                   vk::ShaderStageFlagBits::eCompute, 0,
-                                                   sizeof(RadixSortPushConstants), &spc);
-                renderCommandBuffer->dispatch(invSize, 1, 1);
-                sortHistBuffer->computeWriteReadBarrier(renderCommandBuffer.get());
-
-                sortPipeline->bind(renderCommandBuffer, 0, i % 2 == 0 ? 0 : 1);
-                renderCommandBuffer->pushConstants(sortPipeline->pipelineLayout.get(),
-                                                   vk::ShaderStageFlagBits::eCompute, 0,
-                                                   sizeof(RadixSortPushConstants), &spc);
-                renderCommandBuffer->dispatch(invSize, 1, 1);
-
-                if (i % 2 == 0)
-                {
-                    sortKBufferOdd->computeWriteReadBarrier(renderCommandBuffer.get());
-                    sortVBufferOdd->computeWriteReadBarrier(renderCommandBuffer.get());
-                }
-                else
-                {
-                    sortKBufferEven->computeWriteReadBarrier(renderCommandBuffer.get());
-                    sortVBufferEven->computeWriteReadBarrier(renderCommandBuffer.get());
-                }
-            }
-
-            // Shadow tile boundary
-            renderCommandBuffer->fillBuffer(shadowTileBoundaryBuffer->buffer, 0, VK_WHOLE_SIZE, 0);
-            Utils::BarrierBuilder()
-                .queueFamilyIndex(context->queues[VulkanContext::Queue::COMPUTE].queueFamily)
-                .addBufferBarrier(shadowTileBoundaryBuffer, vk::AccessFlagBits::eTransferWrite,
-                                  vk::AccessFlagBits::eShaderWrite)
-                .build(renderCommandBuffer.get(), vk::PipelineStageFlagBits::eTransfer,
-                       vk::PipelineStageFlagBits::eComputeShader);
-
-            shadowTileBoundaryPipeline->bind(renderCommandBuffer, 0, 0);
-            renderCommandBuffer->pushConstants(shadowTileBoundaryPipeline->pipelineLayout.get(),
-                                               vk::ShaderStageFlagBits::eCompute, 0,
-                                               sizeof(uint32_t), &shadowNumInstances);
-            renderCommandBuffer->dispatch((shadowNumInstances + 255) / 256, 1, 1);
-            shadowTileBoundaryBuffer->computeWriteReadBarrier(renderCommandBuffer.get());
-
-            // Restore set 1 to shadowDepthAccumImage (may have been replaced by a cube face)
-            shadowRenderPipeline->addDescriptorSet(1, shadowDepthAccumOutputSet);
-
-            // Shadow render → shadowDepthAccumImage
-            shadowRenderPipeline->bind(renderCommandBuffer, 0, std::vector<uint32_t>{0, 0});
-            ShadowRenderPushConstants srpc{
-                static_cast<uint32_t>(guiManager.shadowDepthMode),
-                guiManager.shadowIsoThreshold};
-            renderCommandBuffer->pushConstants(shadowRenderPipeline->pipelineLayout.get(),
-                                               vk::ShaderStageFlagBits::eCompute, 0,
-                                               sizeof(ShadowRenderPushConstants), &srpc);
-            renderCommandBuffer->dispatch(SHADOW_MAP_SIZE / TILE_WIDTH, SHADOW_MAP_SIZE / TILE_HEIGHT, 1);
-
-            // Barrier: shadow render write → lit pass read
-            vk::ImageMemoryBarrier shadowBarrier{};
-            shadowBarrier.oldLayout = vk::ImageLayout::eGeneral;
-            shadowBarrier.newLayout = vk::ImageLayout::eGeneral;
-            shadowBarrier.image = shadowDepthAccumImage->image;
-            shadowBarrier.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-            shadowBarrier.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
-            shadowBarrier.dstAccessMask = vk::AccessFlagBits::eShaderRead;
-            shadowBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            shadowBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            renderCommandBuffer->pipelineBarrier(
-                vk::PipelineStageFlagBits::eComputeShader,
-                vk::PipelineStageFlagBits::eComputeShader,
-                {}, nullptr, nullptr, shadowBarrier);
-        }
-
-        // Shadow map is now populated; mark bake complete so the GUI status updates.
-        if (guiManager.shadowUpdateMode == 2 && (guiManager.shadowBakePending || shadowRefreshPending))
-        {
-            guiManager.shadowBakePending = false;
-            guiManager.shadowBaked = true;
-        }
-        shadowRefreshPending = false;
-    }
+    // Per-light shadow maps are rendered synchronously in renderAllShadows()
+    // (called from draw()) before this command buffer is recorded.
 
     preprocessSortPipeline->bind(renderCommandBuffer, 0, iters % 2 == 0 ? 0 : 1);
     renderCommandBuffer->writeTimestamp(vk::PipelineStageFlagBits::eComputeShader, context->queryPool.get(),
@@ -8463,6 +8752,184 @@ void Renderer::saveCapturedFrame()
         captureReadbackBuffer->invalidate(0, VK_WHOLE_SIZE);
         const std::string presetJson = buildCapturePresetJson(captureReadbackPath);
         const auto *pPixels = static_cast<const uint8_t *>(captureReadbackBuffer->allocation_info.pMappedData);
+
+        // Light-experiment markers: composite the real point_light.png icon (tinted by
+        // the light's colour) at each light's screen position, straight into the
+        // readback pixels. Only set by the light demo, so other captures are unaffected.
+        if (!captureMarkers.empty() || captureCursorVisible || capturePickerAlpha > 0.003f)
+        {
+            const int W = (int)captureReadbackExtent.width, H = (int)captureReadbackExtent.height;
+            const bool bgra = captureReadbackFormat == vk::Format::eB8G8R8A8Unorm ||
+                              captureReadbackFormat == vk::Format::eB8G8R8A8Srgb;
+            const int rI = bgra ? 2 : 0, bI = bgra ? 0 : 2;
+            auto *px = static_cast<uint8_t *>(captureReadbackBuffer->allocation_info.pMappedData);
+            const bool haveIcon = !lightIconRGBA.empty() && lightIconW > 0 && lightIconH > 0;
+            auto blendPx = [&](int xx, int yy, float cr, float cg, float cb, float a) {
+                if (xx < 0 || yy < 0 || xx >= W || yy >= H || a <= 0.0f) return;
+                uint8_t *p = px + ((size_t)yy * W + xx) * 4u;
+                p[rI] = (uint8_t)std::clamp(p[rI] * (1.0f - a) + cr * a, 0.0f, 255.0f);
+                p[1]  = (uint8_t)std::clamp(p[1]  * (1.0f - a) + cg * a, 0.0f, 255.0f);
+                p[bI] = (uint8_t)std::clamp(p[bI] * (1.0f - a) + cb * a, 0.0f, 255.0f);
+            };
+            auto fillRect = [&](int rx, int ry, int rw, int rh, float cr, float cg, float cb, float a) {
+                for (int yy = ry; yy < ry + rh; yy++)
+                for (int xx = rx; xx < rx + rw; xx++) blendPx(xx, yy, cr, cg, cb, a);
+            };
+            auto fillTri = [&](glm::vec2 va, glm::vec2 vb, glm::vec2 vc, float cr, float cg, float cb, float al) {
+                const int minx = (int)std::floor(std::min({va.x, vb.x, vc.x})), maxx = (int)std::ceil(std::max({va.x, vb.x, vc.x}));
+                const int miny = (int)std::floor(std::min({va.y, vb.y, vc.y})), maxy = (int)std::ceil(std::max({va.y, vb.y, vc.y}));
+                auto edge = [](glm::vec2 p, glm::vec2 u, glm::vec2 v) {
+                    return (p.x - v.x) * (u.y - v.y) - (u.x - v.x) * (p.y - v.y); };
+                for (int yy = miny; yy <= maxy; yy++)
+                for (int xx = minx; xx <= maxx; xx++) {
+                    glm::vec2 pt(xx + 0.5f, yy + 0.5f);
+                    const float d1 = edge(pt, va, vb), d2 = edge(pt, vb, vc), d3 = edge(pt, vc, va);
+                    if (!(((d1 < 0) || (d2 < 0) || (d3 < 0)) && ((d1 > 0) || (d2 > 0) || (d3 > 0))))
+                        blendPx(xx, yy, cr, cg, cb, al);
+                }
+            };
+            for (const auto &m : captureMarkers)
+            {
+                if (haveIcon)
+                {
+                    // Upright, bilinearly-sampled, sub-pixel-positioned composite — the
+                    // icon stays crisp and does not crawl/"tilt" as the camera moves.
+                    const int   dh = m.radius * 2;                                     // drawn icon height
+                    const int   dw = std::max(1, (int)std::round(dh * (float)lightIconW / (float)lightIconH));
+                    const float left = m.cx - dw * 0.5f, top = m.cy - dh * 0.5f;
+                    const int x0 = (int)std::floor(left), x1 = (int)std::ceil(left + dw);
+                    const int y0 = (int)std::floor(top),  y1 = (int)std::ceil(top + dh);
+                    auto S = [&](int sx, int sy, int c) -> float {
+                        return (float)lightIconRGBA[((size_t)sy * lightIconW + sx) * 4 + c]; };
+                    for (int yy = y0; yy < y1; yy++)
+                    for (int xx = x0; xx < x1; xx++)
+                    {
+                        if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+                        float fsx = (xx + 0.5f - left) / (float)dw * lightIconW - 0.5f;
+                        float fsy = (yy + 0.5f - top)  / (float)dh * lightIconH - 0.5f;
+                        fsx = glm::clamp(fsx, 0.0f, (float)(lightIconW - 1));
+                        fsy = glm::clamp(fsy, 0.0f, (float)(lightIconH - 1));
+                        const int ix = (int)fsx, iy = (int)fsy;
+                        const int ix1 = std::min(lightIconW - 1, ix + 1), iy1 = std::min(lightIconH - 1, iy + 1);
+                        const float fx = fsx - ix, fy = fsy - iy;
+                        auto bil = [&](int c) {
+                            return (S(ix,iy,c)*(1-fx)+S(ix1,iy,c)*fx)*(1-fy) +
+                                   (S(ix,iy1,c)*(1-fx)+S(ix1,iy1,c)*fx)*fy; };
+                        const float ia = bil(3) / 255.0f * m.alpha;
+                        if (ia <= 0.003f) continue;
+                        // White glass/sparks → light colour; black bulb stays black.
+                        const float tr = bil(0) / 255.0f * m.r;
+                        const float tg = bil(1) / 255.0f * m.g;
+                        const float tb = bil(2) / 255.0f * m.b;
+                        uint8_t *p = px + ((size_t)yy * W + xx) * 4u;
+                        p[rI] = (uint8_t)std::clamp(p[rI] * (1.0f - ia) + tr * ia, 0.0f, 255.0f);
+                        p[1]  = (uint8_t)std::clamp(p[1]  * (1.0f - ia) + tg * ia, 0.0f, 255.0f);
+                        p[bI] = (uint8_t)std::clamp(p[bI] * (1.0f - ia) + tb * ia, 0.0f, 255.0f);
+                    }
+                }
+                else   // fallback: simple glow dot
+                {
+                    const int cx = (int)std::lround(m.cx), cy = (int)std::lround(m.cy);
+                    const int r2 = m.radius * m.radius;
+                    for (int dy = -m.radius; dy <= m.radius; dy++)
+                    for (int dx = -m.radius; dx <= m.radius; dx++)
+                    {
+                        const int d2 = dx * dx + dy * dy; if (d2 > r2) continue;
+                        const int xx = cx + dx, yy = cy + dy;
+                        if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+                        const float a = std::clamp(1.0f - std::sqrt((float)d2) / (float)std::max(1, m.radius), 0.0f, 1.0f) * m.alpha;
+                        if (a <= 0.0f) continue;
+                        uint8_t *p = px + ((size_t)yy * W + xx) * 4u;
+                        p[rI] = (uint8_t)std::clamp(p[rI] * (1.0f - a) + m.r * a, 0.0f, 255.0f);
+                        p[1]  = (uint8_t)std::clamp(p[1]  * (1.0f - a) + m.g * a, 0.0f, 255.0f);
+                        p[bI] = (uint8_t)std::clamp(p[bI] * (1.0f - a) + m.b * a, 0.0f, 255.0f);
+                    }
+                }
+            }
+
+            auto hsv2rgb = [](float h, float s, float v) -> glm::vec3 {
+                h -= std::floor(h);
+                const float i = std::floor(h * 6.0f), f = h * 6.0f - i;
+                const float p = v*(1-s), q = v*(1-f*s), t = v*(1-(1-f)*s);
+                switch (((int)i) % 6) {
+                    case 0: return {v,t,p}; case 1: return {q,v,p}; case 2: return {p,v,t};
+                    case 3: return {p,q,v}; case 4: return {t,p,v}; default: return {v,p,q};
+                }
+            };
+            auto ring = [&](float cx, float cy, float r, float cr, float cg, float cb, float a) {
+                const int ri = (int)std::ceil(r + 2.0f);
+                for (int dy = -ri; dy <= ri; dy++) for (int dx = -ri; dx <= ri; dx++)
+                    if (std::abs(std::sqrt((float)(dx*dx + dy*dy)) - r) <= 1.6f)
+                        blendPx((int)cx + dx, (int)cy + dy, cr, cg, cb, a);
+            };
+
+            // Colour-picker panel (SV square + hue bar + Current/Original) like the app UI
+            if (capturePickerAlpha > 0.003f)
+            {
+                const float pa = glm::clamp(capturePickerAlpha, 0.0f, 1.0f);
+                const int sq = (int)(H * 0.34f);
+                const int px0 = 48, py0 = H - sq - 64;
+                const int hueX = px0 + sq + 18, hueW = std::max(14, (int)(H * 0.035f));
+                const int swX = hueX + hueW + 26, swW = (int)(sq * 0.34f), swH = (int)(sq * 0.34f);
+                const int curY = py0, origY = py0 + swH + 26, pad = 16;
+                fillRect(px0 - pad, py0 - pad, (swX + swW + pad) - (px0 - pad), sq + 2 * pad, 22, 22, 26, pa * 0.92f);
+                for (int j = 0; j < sq; j++) for (int i = 0; i < sq; i++) {     // SV square
+                    const glm::vec3 c = hsv2rgb(capturePickerHue, (float)i / sq, 1.0f - (float)j / sq);
+                    blendPx(px0 + i, py0 + j, c.x * 255, c.y * 255, c.z * 255, pa);
+                }
+                for (int j = 0; j < sq; j++) {                                  // hue bar
+                    const glm::vec3 c = hsv2rgb((float)j / sq, 1.0f, 1.0f);
+                    for (int i = 0; i < hueW; i++) blendPx(hueX + i, py0 + j, c.x * 255, c.y * 255, c.z * 255, pa);
+                }
+                ring(px0 + sq - 3.0f, py0 + 3.0f, sq * 0.028f + 2.0f, 0, 0, 0, pa * 0.6f);  // SV marker (s=1,v=1)
+                ring(px0 + sq - 3.0f, py0 + 3.0f, sq * 0.028f, 255, 255, 255, pa);
+                const float hy = (float)py0 + capturePickerHue * sq;            // hue marker
+                fillTri({(float)hueX - 9, hy - 7}, {(float)hueX - 9, hy + 7}, {(float)hueX, hy}, 255, 255, 255, pa);
+                fillTri({(float)hueX + hueW + 9, hy - 7}, {(float)hueX + hueW + 9, hy + 7}, {(float)hueX + hueW, hy}, 255, 255, 255, pa);
+                const glm::vec3 cur = hsv2rgb(capturePickerHue, 1.0f, 1.0f);     // Current / Original swatches
+                fillRect(swX, curY,  swW, swH, cur.x * 255, cur.y * 255, cur.z * 255, pa);
+                fillRect(swX, origY, swW, swH, capturePickerOriginal.x * 255, capturePickerOriginal.y * 255, capturePickerOriginal.z * 255, pa);
+            }
+            // Mouse cursor — Windows arrow pointer (filled white, black outline)
+            if (captureCursorVisible)
+            {
+                const float s = H * 0.033f / 16.0f;   // ~3.3% of frame height (real Windows-cursor size)
+                const glm::vec2 t = captureCursorPos;
+                const glm::vec2 P[7] = {
+                    t + glm::vec2(0.0f,  0.0f) * s, t + glm::vec2(0.0f, 16.0f) * s, t + glm::vec2(3.6f, 12.0f) * s,
+                    t + glm::vec2(6.0f, 17.0f) * s, t + glm::vec2(7.7f, 16.2f) * s, t + glm::vec2(5.2f, 11.2f) * s,
+                    t + glm::vec2(9.6f, 11.2f) * s };
+                auto inPoly = [&](float qx, float qy) {
+                    bool in = false;
+                    for (int i = 0, j = 6; i < 7; j = i++)
+                        if (((P[i].y > qy) != (P[j].y > qy)) &&
+                            (qx < (P[j].x - P[i].x) * (qy - P[i].y) / (P[j].y - P[i].y) + P[i].x)) in = !in;
+                    return in;
+                };
+                auto distPoly = [&](float qx, float qy) {
+                    float md = 1e9f;
+                    for (int i = 0, j = 6; i < 7; j = i++) {
+                        const glm::vec2 a = P[i], ab = P[j] - P[i], ap = glm::vec2(qx, qy) - a;
+                        const float tt = glm::clamp(glm::dot(ap, ab) / std::max(1e-6f, glm::dot(ab, ab)), 0.0f, 1.0f);
+                        md = std::min(md, glm::length(glm::vec2(qx, qy) - (a + ab * tt)));
+                    }
+                    return md;
+                };
+                float mnx = 1e9f, mny = 1e9f, mxx = -1e9f, mxy = -1e9f;
+                for (auto& p : P) { mnx = std::min(mnx, p.x); mny = std::min(mny, p.y); mxx = std::max(mxx, p.x); mxy = std::max(mxy, p.y); }
+                for (int yy = (int)mny - 3; yy <= (int)mxy + 3; yy++)
+                for (int xx = (int)mnx - 3; xx <= (int)mxx + 3; xx++) {
+                    const float qx = xx + 0.5f, qy = yy + 0.5f;
+                    const float sd = (inPoly(qx, qy) ? -1.0f : 1.0f) * distPoly(qx, qy);  // signed distance
+                    const float aa = 1.1f, ot = 0.9f;        // edge softness / outline thickness (px)
+                    const float blackCov = glm::clamp(0.5f - sd / aa, 0.0f, 1.0f);        // full silhouette (AA)
+                    if (blackCov <= 0.004f) continue;
+                    const float whiteCov = glm::clamp(0.5f - (sd + ot) / aa, 0.0f, 1.0f); // inset white fill (AA)
+                    blendPx(xx, yy, 0, 0, 0, blackCov);
+                    if (whiteCov > 0.004f) blendPx(xx, yy, 255, 255, 255, whiteCov);
+                }
+            }
+        }
         saveSwapchainPng(pPixels, captureReadbackExtent.width, captureReadbackExtent.height,
                          captureReadbackFormat, captureReadbackPath, presetJson,
                          captureReadbackAlpha);
@@ -8581,6 +9048,39 @@ std::string Renderer::buildCapturePresetJson(const std::string &imagePath)
     f << "    \"light_specular_strength\": " << guiManager.lightSpecularStrength << ",\n";
     f << "    \"spot_inner_angle\": " << guiManager.spotInnerAngle << ",\n";
     f << "    \"spot_outer_angle\": " << guiManager.spotOuterAngle << ",\n";
+
+    // Multi-light array (parallel flat arrays). The single-light fields above
+    // describe the selected light for backward compatibility with old presets.
+    {
+        const auto& Ls = guiManager.lights;
+        f << "    \"lights_count\": " << Ls.size() << ",\n";
+        f << "    \"selected_light\": " << guiManager.selectedLight << ",\n";
+        f << "    \"lights_type\": [";
+        for (size_t i = 0; i < Ls.size(); i++) f << (i ? ", " : "") << Ls[i].type;
+        f << "],\n    \"lights_enabled\": [";
+        for (size_t i = 0; i < Ls.size(); i++) f << (i ? ", " : "") << (Ls[i].enabled ? 1 : 0);
+        f << "],\n    \"lights_cast_shadow\": [";
+        for (size_t i = 0; i < Ls.size(); i++) f << (i ? ", " : "") << (Ls[i].castsShadow ? 1 : 0);
+        f << "],\n    \"lights_range\": [";
+        for (size_t i = 0; i < Ls.size(); i++) f << (i ? ", " : "") << Ls[i].range;
+        f << "],\n    \"lights_intensity\": [";
+        for (size_t i = 0; i < Ls.size(); i++) f << (i ? ", " : "") << Ls[i].intensity;
+        f << "],\n    \"lights_spot_inner\": [";
+        for (size_t i = 0; i < Ls.size(); i++) f << (i ? ", " : "") << Ls[i].spotInnerAngle;
+        f << "],\n    \"lights_spot_outer\": [";
+        for (size_t i = 0; i < Ls.size(); i++) f << (i ? ", " : "") << Ls[i].spotOuterAngle;
+        f << "],\n    \"lights_position\": [";
+        for (size_t i = 0; i < Ls.size(); i++)
+            f << (i ? ", " : "") << Ls[i].position[0] << ", " << Ls[i].position[1] << ", " << Ls[i].position[2];
+        f << "],\n    \"lights_direction\": [";
+        for (size_t i = 0; i < Ls.size(); i++)
+            f << (i ? ", " : "") << Ls[i].direction[0] << ", " << Ls[i].direction[1] << ", " << Ls[i].direction[2];
+        f << "],\n    \"lights_color\": [";
+        for (size_t i = 0; i < Ls.size(); i++)
+            f << (i ? ", " : "") << Ls[i].color[0] << ", " << Ls[i].color[1] << ", " << Ls[i].color[2];
+        f << "],\n";
+    }
+
     f << "    \"shadows_enabled\": " << (guiManager.shadowsEnabled ? "true" : "false") << ",\n";
     f << "    \"shadow_update_mode\": " << guiManager.shadowUpdateMode << ",\n";
     f << "    \"shadow_baked\": " << (guiManager.shadowBaked ? "true" : "false") << ",\n";
@@ -8661,6 +9161,786 @@ std::string Renderer::buildCapturePresetJson(const std::string &imagePath)
     f << "  }\n";
     f << "}\n";
     return f.str();
+}
+
+void Renderer::runVideoCapture()
+{
+    namespace fs = std::filesystem;
+
+    const std::string outDir  = configuration.videoCapture;
+    const int         numFrames = static_cast<int>(configuration.videoFramesPerStage);
+
+    fs::create_directories(outDir + "/frames");
+
+    // Wipe leftover frames from any previous capture: a run with a different
+    // frame count would otherwise leave stale frames behind (this capture only
+    // overwrites the ones it writes), and those stale frames — captured under a
+    // different stage layout — would end up mismatched with their captions in
+    // the assembled video.
+    {
+        std::error_code ec;
+        for (auto& e : fs::directory_iterator(outDir + "/frames", ec))
+            if (e.path().extension() == ".png") fs::remove(e.path(), ec);
+    }
+
+    // ── Save full state ───────────────────────────────────────────────────────
+    const bool  savedLit                 = guiManager.litVizEnabled;
+    const bool  savedDepth               = guiManager.depthVizEnabled;
+    const bool  savedNormal              = guiManager.normalVizEnabled;
+    const bool  savedShowLabels          = guiManager.showLabels;
+    const bool  savedSsaopDebugViz       = guiManager.ssaopDebugViz;
+    const int   savedScreenSpaceAOMode   = guiManager.screenSpaceAOMode;
+    const float savedShadowIsoThreshold  = guiManager.shadowIsoThreshold;
+    const int   savedShadowDepthMode     = guiManager.shadowDepthMode;
+    const int   savedShadowDebugMode     = guiManager.shadowDebugMode;
+    const int   savedShadowUpdateMode    = guiManager.shadowUpdateMode;
+    const bool  savedShadowsEnabled      = guiManager.shadowsEnabled;
+    const int   savedCameraMode          = guiManager.cameraMode;
+    const bool  savedIsoDepth            = guiManager.isoDepthEnabled;
+    const float savedIsoDepthThreshold   = guiManager.isoDepthThreshold;
+    const int   savedNormalEstMode       = guiManager.normalEstMode;
+    const int   savedDepthFilterMode     = guiManager.depthFilterMode;
+    const float savedDepthFilterSharp    = guiManager.depthFilterSharpness;
+    const float savedDepthFilterEps      = guiManager.depthFilterEpsilon;
+    const float savedDepthVizNear        = guiManager.depthVizNear;
+    const float savedDepthVizFar         = guiManager.depthVizFar;
+    const float savedOrbitYaw            = orbitYaw;
+    const float savedOrbitPitch          = orbitPitch;
+    const float savedOrbitDistance       = orbitDistance;
+    const glm::vec3 savedOrbitTarget     = orbitTarget;
+    float savedSceneMatrix[16];
+    memcpy(savedSceneMatrix, guiManager.sceneMatrix, sizeof(savedSceneMatrix));
+    auto savedLights       = guiManager.lights;
+    const int savedSelLight = guiManager.selectedLight;
+
+    // ── Default: garden preset values (from embedded preset JSON) ─────────────
+    // Scene matrix (column-major, from preset):
+    //   rotation = -30° around X (cos150=-0.866, sin150=0.5), translation=(0.03,0,-1.78)
+    const float gardenMat[16] = {
+        1.000000f, 0.000000f, 0.000000f, 0.000000f,
+        0.000000f,-0.866025f, 0.500000f, 0.000000f,
+        0.000000f,-0.500000f,-0.866025f, 0.000000f,
+        0.030000f, 0.000000f,-1.780000f, 1.000000f
+    };
+    memcpy(guiManager.sceneMatrix, gardenMat, sizeof(gardenMat));
+
+    // Orbit camera — starting view (from preset camera_position + orbit_target).
+    // syncOrbitFromCamera() derives orbitYaw/orbitPitch/orbitDistance from these,
+    // giving distance≈3.91, pitch≈24.1°, yaw≈-7.23°.
+    guiManager.cameraMode = 0;
+    camera.position = glm::vec3(-0.423145f,  0.600076f,  2.652879f);
+    orbitTarget     = glm::vec3( 0.026406f, -0.995244f, -0.888482f);
+    syncOrbitFromCamera();
+
+    // Render quality (from preset)
+    guiManager.normalEstMode        = 3;       // max-density plane normals
+    guiManager.depthFilterMode      = 2;       // guided filter
+    guiManager.depthFilterSharpness = 10.0f;
+    guiManager.depthFilterEpsilon   = 0.0001f;
+    guiManager.isoDepthEnabled      = true;
+    guiManager.isoDepthThreshold    = 0.7f;    // depth reconstruction threshold
+    guiManager.depthVizNear         = 0.01f;
+    guiManager.depthVizFar          = 19.24f;
+    guiManager.shadowDepthMode      = 2;       // iso-opacity shadow depth
+    guiManager.shadowIsoThreshold   = 0.1f;
+    guiManager.shadowsEnabled       = true;
+    // Light & scene are static during the orbit, only the camera moves — cache the
+    // shadow atlas so it renders once instead of every frame (big capture speedup).
+    guiManager.shadowUpdateMode     = 1;       // 1 = cached
+
+    // Spot light (from preset)
+    {
+        GUIManager::Light L;
+        L.type           = 2;      // spot
+        L.enabled        = true;
+        L.castsShadow    = true;
+        L.position[0]    =  2.31f; L.position[1]  =  1.29f;  L.position[2]  = -3.45f;
+        L.direction[0]   = -0.85f; L.direction[1] = -0.76f;  L.direction[2] =  0.38f;
+        L.range          = 23.5f;
+        L.color[0]       =  1.0f;  L.color[1]     =  1.0f;   L.color[2]     =  1.0f;
+        L.intensity      =  2.0f;
+        L.spotInnerAngle = 34.6f;
+        L.spotOuterAngle = 36.3f;
+        guiManager.lights    = { L };
+        guiManager.selectedLight = 0;
+        guiManager.syncSelectedToScalars();
+    }
+
+    // ── Optional: override camera/settings from a preset PNG ─────────────────
+    if (!configuration.videoPreset.empty())
+    {
+        std::string json;
+        if (readPngEmbeddedText(configuration.videoPreset, kPresetPngKeyword, json) && !json.empty())
+        {
+            // Camera / orbit
+            float camPos[3] = {};
+            if (jsonReadFloatArray(json, "camera_position", camPos, 3))
+                camera.position = glm::vec3(camPos[0], camPos[1], camPos[2]);
+            float ot[3] = {};
+            if (jsonReadFloatArray(json, "orbit_target", ot, 3))
+                orbitTarget = glm::vec3(ot[0], ot[1], ot[2]);
+            jsonReadFloat(json, "orbit_distance", orbitDistance);
+            jsonReadFloatArray(json, "scene_matrix", guiManager.sceneMatrix, 16);
+            // Render quality
+            jsonReadInt(json, "normal_est_mode",         guiManager.normalEstMode);
+            jsonReadInt(json, "depth_filter_mode",       guiManager.depthFilterMode);
+            jsonReadFloat(json, "depth_filter_sharpness",guiManager.depthFilterSharpness);
+            jsonReadFloat(json, "depth_filter_epsilon",  guiManager.depthFilterEpsilon);
+            jsonReadBool(json, "iso_depth_enabled",      guiManager.isoDepthEnabled);
+            jsonReadFloat(json, "iso_depth_threshold",   guiManager.isoDepthThreshold);
+            jsonReadFloat(json, "depth_viz_near",        guiManager.depthVizNear);
+            jsonReadFloat(json, "depth_viz_far",         guiManager.depthVizFar);
+            jsonReadInt(json, "shadow_depth_mode",       guiManager.shadowDepthMode);
+            jsonReadFloat(json, "shadow_iso_threshold",  guiManager.shadowIsoThreshold);
+            jsonReadBool(json, "shadows_enabled",        guiManager.shadowsEnabled);
+            // Lights
+            int lc = 0;
+            if (jsonReadInt(json, "lights_count", lc) && lc > 0)
+            {
+                lc = std::min(lc, GUIManager::MAX_LIGHTS);
+                std::vector<float> typ(lc,0), en(lc,1), cs(lc,1), rng(lc,20), inten(lc,2);
+                std::vector<float> si(lc,20), so(lc,30), pos(lc*3,0), dir(lc*3,0), col(lc*3,1);
+                jsonReadFloatArray(json, "lights_type",        typ.data(),  lc);
+                jsonReadFloatArray(json, "lights_enabled",     en.data(),   lc);
+                jsonReadFloatArray(json, "lights_cast_shadow", cs.data(),   lc);
+                jsonReadFloatArray(json, "lights_range",       rng.data(),  lc);
+                jsonReadFloatArray(json, "lights_intensity",   inten.data(),lc);
+                jsonReadFloatArray(json, "lights_spot_inner",  si.data(),   lc);
+                jsonReadFloatArray(json, "lights_spot_outer",  so.data(),   lc);
+                jsonReadFloatArray(json, "lights_position",    pos.data(),  lc*3);
+                jsonReadFloatArray(json, "lights_direction",   dir.data(),  lc*3);
+                jsonReadFloatArray(json, "lights_color",       col.data(),  lc*3);
+                guiManager.lights.clear();
+                for (int i = 0; i < lc; i++)
+                {
+                    GUIManager::Light L;
+                    L.type = static_cast<int>(typ[i]);
+                    L.enabled = en[i] != 0.0f;  L.castsShadow = cs[i] != 0.0f;
+                    L.range = rng[i];            L.intensity = inten[i];
+                    L.spotInnerAngle = si[i];    L.spotOuterAngle = so[i];
+                    for (int k = 0; k < 3; k++) {
+                        L.position[k] = pos[i*3+k];
+                        L.direction[k]= dir[i*3+k];
+                        L.color[k]    = col[i*3+k];
+                    }
+                    guiManager.lights.push_back(L);
+                }
+                int sel = 0;
+                jsonReadInt(json, "selected_light", sel);
+                guiManager.selectedLight = std::min(sel, static_cast<int>(guiManager.lights.size()) - 1);
+                guiManager.syncSelectedToScalars();
+            }
+            syncOrbitFromCamera();
+            spdlog::info("runVideoCapture: applied preset '{}'", configuration.videoPreset);
+        }
+        else
+        {
+            spdlog::warn("runVideoCapture: could not read preset '{}', using garden defaults",
+                         configuration.videoPreset);
+        }
+    }
+
+    // Position camera from orbit params (immediately overridden by the path below)
+    updateCameraFromOrbit();
+
+    // ── Pipeline stages ───────────────────────────────────────────────────────
+    struct Stage { std::string name; std::function<void()> setup; };
+    const std::vector<Stage> stages = {
+        { "1_initial", [&]() {
+            guiManager.litVizEnabled     = false;
+            guiManager.depthVizEnabled   = false;
+            guiManager.normalVizEnabled  = false;
+            guiManager.showLabels        = false;
+            guiManager.ssaopDebugViz     = false;
+            guiManager.screenSpaceAOMode = 0;
+            guiManager.shadowDebugMode   = 0;
+        }},
+        { "2_depth", [&]() {
+            guiManager.litVizEnabled     = false;
+            guiManager.depthVizEnabled   = true;
+            guiManager.normalVizEnabled  = false;
+            guiManager.showLabels        = false;
+            guiManager.ssaopDebugViz     = false;
+            guiManager.screenSpaceAOMode = 0;
+            guiManager.shadowDebugMode   = 0;
+        }},
+        { "3_normal", [&]() {
+            guiManager.litVizEnabled     = false;
+            guiManager.depthVizEnabled   = false;
+            guiManager.normalVizEnabled  = true;
+            guiManager.showLabels        = false;
+            guiManager.ssaopDebugViz     = false;
+            guiManager.screenSpaceAOMode = 0;
+            guiManager.shadowDebugMode   = 0;
+        }},
+        { "4_material", [&]() {
+            guiManager.litVizEnabled     = true;
+            guiManager.depthVizEnabled   = false;
+            guiManager.normalVizEnabled  = false;
+            guiManager.showLabels        = true;
+            guiManager.ssaopDebugViz     = false;
+            guiManager.screenSpaceAOMode = 0;
+            guiManager.shadowDebugMode   = 0;
+        }},
+        { "5_shadow", [&]() {                  // VISIBILITY (1/2) — shadow map
+            guiManager.litVizEnabled     = true;
+            guiManager.depthVizEnabled   = false;
+            guiManager.normalVizEnabled  = false;
+            guiManager.showLabels        = false;
+            guiManager.ssaopDebugViz     = false;
+            guiManager.screenSpaceAOMode = 0;
+            guiManager.shadowsEnabled    = true;
+            guiManager.shadowDebugMode   = 1;   // 1=shadow factor → grayscale shadow map
+        }},
+        { "6_ssao", [&]() {                    // VISIBILITY (2/2) — screen-space AO
+            guiManager.litVizEnabled     = true;
+            guiManager.depthVizEnabled   = false;
+            guiManager.normalVizEnabled  = false;
+            guiManager.showLabels        = false;
+            guiManager.shadowDebugMode   = 0;
+            guiManager.screenSpaceAOMode = 6;   // SSAO+
+            guiManager.ssaopDebugViz     = true;
+        }},
+        { "7_lit", [&]() {                     // RELIGHTING — final composite
+            guiManager.litVizEnabled     = true;
+            guiManager.depthVizEnabled   = false;
+            guiManager.normalVizEnabled  = false;
+            guiManager.showLabels        = false;
+            guiManager.ssaopDebugViz     = false;
+            guiManager.screenSpaceAOMode = 6;   // SSAO+ active in final lit pass
+            guiManager.shadowDebugMode   = 0;
+        }},
+    };
+
+    // ── Per-stage capture lengths ───────────────────────────────────────────────
+    // Every stage — including shadow + SSAO — gets a full, equal duration.
+    auto stageFrames = [&](size_t) -> int { return numFrames; };
+    int totalCaptureFrames = 0;
+    for (size_t s = 0; s < stages.size(); s++) totalCaptureFrames += stageFrames(s);
+
+    // Frame map log (cumulative — stages no longer all share one length)
+    {
+        std::ofstream info(outDir + "/stage_info.txt");
+        int start = 0;
+        for (size_t s = 0; s < stages.size(); s++)
+        {
+            const int sf = stageFrames(s);
+            info << stages[s].name << ": frames " << start << " - " << (start + sf - 1) << "\n";
+            start += sf;
+        }
+    }
+
+    uint32_t globalFrame = 0;
+    bool     aborted     = false;
+
+    // ── Single smooth orbit that travels the whole scene ────────────────────────
+    // The camera makes a big ~334° orbit around the table (showing it from every
+    // side at ~4.4–4.5 units out) and comes to rest EXACTLY on the lit hero shot
+    // (from garden_lit_…_012). It starts well to the left (~garden_depth_…_000) and
+    // ends on the finale; < 360°, so it never returns to the start view (no
+    // "repeat"). Yaw moves monotonically through the front (steady orbit, no
+    // reversal), rising gently in pitch with a smooth deceleration onto the finale.
+    const glm::vec3 endTarget(0.304856f, -1.117716f, -1.239482f);    // LIT hero shot (garden_lit_…_012)
+    const float endYawA     = glm::radians(159.46f);
+    const float endPitchA   = glm::radians(24.07f);
+    const float endDist     = 4.50312f;
+
+    const glm::vec3 startTarget(0.623079f, -1.577320f, -1.263099f);  // start pose (~garden_depth_…_000), well to the left
+    const float startYawA   = glm::radians(-175.0f);                 // far left → ~334° sweep to the finale
+    const float startPitchA = glm::radians(11.12f);                  // gentle rise toward the finale
+    const float startDist   = 4.433631f;                             // preset distance; dollies in to ~4.50
+
+    // Ease: CONSTANT speed for the first 80% (consistent motion — no slow-fast-slow
+    // stutter), then a smooth deceleration to rest exactly on the end pose at u=1.
+    auto ease = [](float x) {
+        x = glm::clamp(x, 0.0f, 1.0f);
+        const float k = 0.80f;                 // constant-speed fraction
+        const float m = 2.0f / (k + 1.0f);     // slope chosen so ease(1) == 1
+        if (x < k) return m * x;
+        const float d = 1.0f - k, t = x - k;
+        return m * k + m * t - (m / (2.0f * d)) * t * t;
+    };
+
+    // u = global progress in [0,1] across the WHOLE capture (continuous across
+    // stage boundaries, so there is never a jump between stages). Denominator is
+    // (frames-1) so the very last captured frame lands exactly on the end pose.
+    const float uDenom = std::max(1.0f, static_cast<float>(totalCaptureFrames - 1));
+    auto applyOrbitGlobal = [&](float u) {
+        const float e = ease(u);
+        orbitTarget   = startTarget + (endTarget - startTarget) * e;
+        orbitYaw      = startYawA   + (endYawA   - startYawA)   * e;
+        orbitPitch    = startPitchA + (endPitchA - startPitchA) * e;
+        orbitDistance = startDist   + (endDist   - startDist)   * e;
+    };
+
+    for (size_t si = 0; si < stages.size(); si++)
+    {
+        if (aborted) break;
+        stages[si].setup();
+
+        const int   sf          = stageFrames(si);
+        const float uStageStart = static_cast<float>(globalFrame) / uDenom;
+
+        // Two warm-up draws at this stage's starting position (lets a viz-mode
+        // switch settle so the first saved frame is already correct)
+        for (int w = 0; w < 2 && !aborted; w++)
+        {
+            applyOrbitGlobal(uStageStart);
+            updateCameraFromOrbit();
+            if (!window->tick()) { aborted = true; break; }
+            guiManager.captureFramePending = false;
+            draw();
+        }
+
+        for (int f = 0; f < sf && !aborted; f++)
+        {
+            applyOrbitGlobal(static_cast<float>(globalFrame) / uDenom);
+            updateCameraFromOrbit();
+
+            if (!window->tick()) { aborted = true; break; }
+
+            char fname[32];
+            snprintf(fname, sizeof(fname), "%04d.png", globalFrame);
+            captureReadbackPath            = outDir + "/frames/" + fname;
+            guiManager.captureFramePending = true;
+            draw();
+            globalFrame++;
+        }
+
+        spdlog::info("runVideoCapture: '{}' done  ({} frames total)", stages[si].name, globalFrame);
+    }
+
+    // ── Restore state ─────────────────────────────────────────────────────────
+    guiManager.litVizEnabled        = savedLit;
+    guiManager.depthVizEnabled      = savedDepth;
+    guiManager.normalVizEnabled     = savedNormal;
+    guiManager.showLabels           = savedShowLabels;
+    guiManager.ssaopDebugViz        = savedSsaopDebugViz;
+    guiManager.screenSpaceAOMode    = savedScreenSpaceAOMode;
+    guiManager.shadowIsoThreshold   = savedShadowIsoThreshold;
+    guiManager.shadowDepthMode      = savedShadowDepthMode;
+    guiManager.shadowDebugMode      = savedShadowDebugMode;
+    guiManager.shadowUpdateMode     = savedShadowUpdateMode;
+    guiManager.shadowsEnabled       = savedShadowsEnabled;
+    guiManager.cameraMode           = savedCameraMode;
+    guiManager.isoDepthEnabled      = savedIsoDepth;
+    guiManager.isoDepthThreshold    = savedIsoDepthThreshold;
+    guiManager.normalEstMode        = savedNormalEstMode;
+    guiManager.depthFilterMode      = savedDepthFilterMode;
+    guiManager.depthFilterSharpness = savedDepthFilterSharp;
+    guiManager.depthFilterEpsilon   = savedDepthFilterEps;
+    guiManager.depthVizNear         = savedDepthVizNear;
+    guiManager.depthVizFar          = savedDepthVizFar;
+    orbitYaw      = savedOrbitYaw;
+    orbitPitch    = savedOrbitPitch;
+    orbitDistance = savedOrbitDistance;
+    orbitTarget   = savedOrbitTarget;
+    memcpy(guiManager.sceneMatrix, savedSceneMatrix, sizeof(savedSceneMatrix));
+    guiManager.lights        = savedLights;
+    guiManager.selectedLight = savedSelLight;
+    guiManager.syncSelectedToScalars();
+
+    if (aborted)
+    {
+        spdlog::warn("runVideoCapture: aborted after {} frames", globalFrame);
+        return;
+    }
+
+    spdlog::info("runVideoCapture: {} frames captured, assembling video...", globalFrame);
+
+    // ── Assemble with ffmpeg ──────────────────────────────────────────────────
+    const std::string absFrameDir = fs::absolute(outDir + "/frames").string();
+    std::string fwdFrameDir = absFrameDir;
+    std::replace(fwdFrameDir.begin(), fwdFrameDir.end(), '\\', '/');
+
+    const std::string videoPath = fs::absolute(outDir).string() + "/pipeline_demo.mp4";
+    std::string fwdVideoPath = videoPath;
+    std::replace(fwdVideoPath.begin(), fwdVideoPath.end(), '\\', '/');
+
+    // Fallback batch script
+    {
+        std::ofstream bat(outDir + "/make_video.bat");
+        bat << "@echo off\n";
+        bat << "ffmpeg -y -framerate 30 -i frames\\%%04d.png"
+               " -c:v libx264 -pix_fmt yuv420p -crf 18 pipeline_demo.mp4\n";
+        bat << "echo.\necho Done: pipeline_demo.mp4\n";
+    }
+
+    const std::string cmd =
+        "ffmpeg -y -framerate 30"
+        " -i \"" + fwdFrameDir + "/%04d.png\""
+        " -c:v libx264 -pix_fmt yuv420p -crf 18"
+        " \"" + fwdVideoPath + "\"";
+    spdlog::info("runVideoCapture: {}", cmd);
+    const int ret = std::system(cmd.c_str());
+    if (ret == 0)
+        spdlog::info("runVideoCapture: video saved to {}", videoPath);
+    else
+        spdlog::warn("runVideoCapture: ffmpeg returned {} – run make_video.bat in '{}' manually", ret, outDir);
+
+    spdlog::info("runVideoCapture: complete");
+}
+
+void Renderer::runLightExperimentCapture()
+{
+    namespace fs = std::filesystem;
+    const std::string outDir = configuration.lightDemo;
+    fs::create_directories(outDir + "/frames");
+    {   // wipe leftover frames
+        std::error_code ec;
+        for (auto& e : fs::directory_iterator(outDir + "/frames", ec))
+            if (e.path().extension() == ".png") fs::remove(e.path(), ec);
+    }
+
+    // The light icon is normally loaded only when the GUI is created; in headless
+    // capture the GUI is off, so load point_light.png now (CPU copy used for markers).
+    if (lightIconRGBA.empty()) createLightIcon();
+
+    // ── Save state ──────────────────────────────────────────────────────────────
+    const bool  sLit = guiManager.litVizEnabled, sDepth = guiManager.depthVizEnabled,
+                sNorm = guiManager.normalVizEnabled, sLabels = guiManager.showLabels,
+                sSsaop = guiManager.ssaopDebugViz, sShadows = guiManager.shadowsEnabled,
+                sEnv = guiManager.envMapEnabled, sDirect = guiManager.directLightEnabled,
+                sIso = guiManager.isoDepthEnabled;
+    const int   sAO = guiManager.screenSpaceAOMode, sNormEst = guiManager.normalEstMode,
+                sDepthFilt = guiManager.depthFilterMode, sCamMode = guiManager.cameraMode,
+                sSel = guiManager.selectedLight;
+    const float sIsoT = guiManager.isoDepthThreshold, sAmbStr = guiManager.lightAmbientStrength,
+                sYaw = orbitYaw, sPitch = orbitPitch, sDist = orbitDistance,
+                sFov = camera.fov, sNear = camera.nearPlane, sFar = camera.farPlane;
+    const float sAmbCol[3] = { guiManager.lightAmbientColor[0], guiManager.lightAmbientColor[1], guiManager.lightAmbientColor[2] };
+    const glm::vec3 sTarget = orbitTarget;
+    float sSceneMat[16]; memcpy(sSceneMat, guiManager.sceneMatrix, sizeof(sSceneMat));
+    auto sLights = guiManager.lights;
+
+    // ── Setup ────────────────────────────────────────────────────────────────---
+    const float gardenMat[16] = {
+        1.0f, 0.0f, 0.0f, 0.0f,  0.0f,-0.866025f, 0.5f, 0.0f,
+        0.0f,-0.5f,-0.866025f, 0.0f,  0.03f, 0.0f,-1.78f, 1.0f };
+    memcpy(guiManager.sceneMatrix, gardenMat, sizeof(gardenMat));
+
+    guiManager.litVizEnabled = true;  guiManager.depthVizEnabled = false;
+    guiManager.normalVizEnabled = false; guiManager.showLabels = false;
+    guiManager.ssaopDebugViz = false; guiManager.screenSpaceAOMode = 0;
+    guiManager.shadowsEnabled = false; guiManager.envMapEnabled = false;
+    guiManager.directLightEnabled = true;
+    guiManager.normalEstMode = 3; guiManager.depthFilterMode = 2;
+    guiManager.isoDepthEnabled = true; guiManager.isoDepthThreshold = 0.7f;
+    guiManager.lightAmbientStrength = 0.04f;   // dark base so the build-up reads dramatically
+    guiManager.lightAmbientColor[0] = guiManager.lightAmbientColor[1] = guiManager.lightAmbientColor[2] = 1.0f;
+    camera.fov = 60.0f; camera.nearPlane = 0.1f; camera.farPlane = 2000.0f;
+
+    // 4 coloured point lights (positions + colours from the chosen preset)
+    struct LD { glm::vec3 pos, col; };
+    const LD lds[4] = {
+        {{ 0.035349f,-0.710509f,-1.431901f},{0.133333f,0.826667f,1.000000f}}, // cyan
+        {{-2.706978f,-2.124819f,-2.714250f},{0.921739f,0.000000f,1.000000f}}, // magenta
+        {{ 4.193122f,-2.124819f,-2.714250f},{1.000000f,0.000000f,0.295652f}}, // pink
+        {{-3.338890f,-2.124819f, 0.087600f},{1.000000f,0.850000f,0.100000f}}, // yellow (was blue)
+    };
+    guiManager.lights.clear();
+    for (int i = 0; i < 4; i++) {
+        GUIManager::Light L;
+        L.type = 0; L.enabled = false; L.castsShadow = false;
+        L.position[0]=lds[i].pos.x; L.position[1]=lds[i].pos.y; L.position[2]=lds[i].pos.z;
+        L.direction[0]=0.0f; L.direction[1]=-1.0f; L.direction[2]=-1.0f;
+        L.range = 20.0f; L.intensity = 2.0f;
+        L.color[0]=lds[i].col.x; L.color[1]=lds[i].col.y; L.color[2]=lds[i].col.z;
+        L.spotInnerAngle = 20.0f; L.spotOuterAngle = 30.0f;
+        guiManager.lights.push_back(L);
+    }
+    guiManager.selectedLight = 0; guiManager.syncSelectedToScalars();
+
+    // Camera: gentle orbit centred on the preset front view.
+    guiManager.cameraMode = 0;
+    orbitTarget   = glm::vec3(0.316190f, -0.571090f, -0.767385f);
+    orbitPitch    = glm::radians(16.5f);
+    const float startDist = 7.4f, endDist = 3.6f;   // travel TOWARD the scene (dolly in)
+    orbitDistance = startDist;
+    const float presetYaw = glm::radians(-0.45f);
+    const float yawSweep  = glm::radians(150.0f);
+    const float startYaw  = presetYaw - yawSweep * 0.5f;
+    orbitYaw = startYaw;
+    updateCameraFromOrbit();
+
+    // ── Timeline ────────────────────────────────────────────────────────────────
+    // PART 1 (no pulsing): 4 lights pop on one-by-one (fade in), then a steady hold;
+    //         camera orbits + dollies in.
+    // PART 2 (simulated interaction): a cursor drags light #ACT to a new spot (light +
+    //         illumination + icon follow), then a colour-picker panel opens and the
+    //         cursor slides down the hue bar, sweeping that light through the spectrum.
+    const int introF = 14, popF = 28, steadyF = 120, rampF = 9;
+    const float baseInt = 2.0f;
+    const int birth[4]  = { introF, introF + popF, introF + 2*popF, introF + 3*popF };
+    const int buildEnd  = introF + 4 * popF;
+    const int part1End  = buildEnd + steadyF;
+
+    const int estabF = 50, curInF = 20, dragF = 50, gapF = 14, palInF = 40, recolF = 100, holdBlueF = 10, palOutF = 18, endHoldF = 70;
+    const int p2_estab   = part1End;                 // smooth dolly-out to the centred front view (BEFORE interaction)
+    const int p2_cur     = p2_estab + estabF;
+    const int p2_drag    = p2_cur   + curInF;
+    const int p2_gap     = p2_drag  + dragF;
+    const int p2_palIn   = p2_gap   + gapF;
+    const int p2_recol   = p2_palIn + palInF;
+    const int p2_recolEnd= p2_recol + recolF;        // hue has reached blue
+    const int p2_palOut  = p2_recolEnd + holdBlueF;  // tiny hold on blue (GUI still up) before it fades
+    const int p2_hold    = p2_palOut + palOutF;
+    const int total      = p2_hold + endHoldF;
+
+    const float part1EndYaw = startYaw + yawSweep;  // yaw at the end of Part 1 (side view)
+    const float imageYaw    = presetYaw;            // front establishing view — swing here for the interaction
+    const float imageDist   = 6.26f;
+
+    const int ACT = 0;                              // the manipulated light (cyan)
+    const glm::vec3 dragDelta(2.4f, 0.4f, 0.6f);    // where light #ACT is dragged to (world)
+    const float hueStart = 0.0f, hueEnd = 0.60f;    // hue swept across the recolour — STOPS at blue
+
+    const auto ext = getRenderExtent();
+    const float W = (float)ext.width, H = (float)ext.height;
+    const int markerR = std::max(28, (int)(H / 22.0f));
+    auto ease = [](float x){ x = glm::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
+    auto hsv2rgb = [](float h, float s, float v) -> glm::vec3 {
+        h -= std::floor(h);
+        const float i = std::floor(h*6.0f), f = h*6.0f - i;
+        const float p = v*(1-s), q = v*(1-f*s), t = v*(1-(1-f)*s);
+        switch (((int)i)%6){case 0:return{v,t,p};case 1:return{q,v,p};case 2:return{p,v,t};
+                            case 3:return{p,q,v};case 4:return{t,p,v};default:return{v,p,q};}
+    };
+
+    auto projectToScreen = [&](const glm::vec3& wp, glm::vec2& out) -> bool {
+        glm::mat4 camView = glm::lookAt(camera.position, orbitTarget, glm::vec3(0,1,0));
+        const float tfx = std::tan(glm::radians(camera.fov)/2.0f), tfy = tfx * H / W;
+        glm::mat4 proj = glm::perspective(std::atan(tfy)*2.0f, W/H, camera.nearPlane, camera.farPlane);
+        glm::mat4 M = proj * camView; for (int c=0;c<4;c++) M[c][1] *= -1.0f;
+        glm::vec4 clip = M * glm::vec4(wp, 1.0f);
+        if (clip.w <= 0.0001f) return false;
+        out.x = (clip.x/clip.w*0.5f+0.5f)*W; out.y = (clip.y/clip.w*0.5f+0.5f)*H;
+        return true;
+    };
+    auto hueBarPos = [&](float h) -> glm::vec2 {      // matches the picker layout in saveCapturedFrame
+        const int sq = (int)(H*0.34f), px0 = 48, py0 = H - sq - 64;
+        const int hueX = px0 + sq + 18, hueW = std::max(14,(int)(H*0.035f));
+        return glm::vec2(hueX + hueW*0.5f, py0 + h*sq);
+    };
+
+    capturePickerOriginal = lds[ACT].col;             // "Original" swatch = the starting colour
+
+    uint32_t globalFrame = 0;
+    bool aborted = false;
+    for (int w = 0; w < 2 && !aborted; w++) {   // warm-up
+        updateCameraFromOrbit();
+        if (!window->tick()) { aborted = true; break; }
+        guiManager.captureFramePending = false;
+        captureMarkers.clear(); captureCursorVisible = false; capturePickerAlpha = 0.0f; draw();
+    }
+
+    for (int f = 0; f < total && !aborted; f++)
+    {
+        // Camera: orbit + dolly-in through Part 1 (ends at a side close-up); then BEFORE
+        // any interaction it swings around to the wide front establishing view and holds it.
+        orbitYaw      = startYaw  + yawSweep             * ease((float)std::min(f, part1End) / (float)part1End);
+        orbitPitch    = glm::radians(16.5f);
+        orbitDistance = startDist + (endDist - startDist)* ease((float)std::min(f, buildEnd) / (float)buildEnd);
+        if (f >= p2_estab) {                                 // swing around to the front establishing view (held for the interaction)
+            const float et = ease((float)glm::clamp(f - p2_estab, 0, estabF) / (float)estabF);
+            orbitYaw      = glm::mix(part1EndYaw, imageYaw, et);
+            orbitDistance = glm::mix(endDist, imageDist, et);
+        }
+        updateCameraFromOrbit();
+
+        // Light states (no pulsing). Light ACT may be dragged + recoloured in Part 2.
+        float lit[4]; glm::vec3 pos[4], col[4];
+        for (int i = 0; i < 4; i++) {
+            lit[i] = glm::clamp((float)(f - birth[i]) / (float)rampF, 0.0f, 1.0f);
+            pos[i] = lds[i].pos; col[i] = lds[i].col;
+        }
+
+        captureCursorVisible = false; capturePickerAlpha = 0.0f;
+        float hueNow = hueStart;
+        // Outro: fade ALL overlays (light icons + cursor + picker) out as the picker closes,
+        // so the final hold is a clean beauty shot with no GUI.
+        const float ovf = (f >= p2_palOut) ? glm::clamp(1.0f - (float)(f - p2_palOut) / (float)palOutF, 0.0f, 1.0f) : 1.0f;
+        if (f >= part1End)
+        {
+            captureCursorVisible = (f >= p2_cur) && (ovf > 0.02f);   // gone by the final hold
+            const float dragT = (f < p2_drag) ? 0.0f : (f < p2_gap ? ease((float)(f - p2_drag)/(float)dragF) : 1.0f);
+            pos[ACT] = lds[ACT].pos + dragDelta * dragT;
+            if (f >= p2_recol && f < p2_recolEnd) {          // slide down the hue bar
+                hueNow = hueStart + (hueEnd - hueStart) * ((float)(f - p2_recol) / (float)recolF);
+                col[ACT] = hsv2rgb(hueNow, 1.0f, 1.0f);
+            } else if (f >= p2_recolEnd) {                   // reached blue — hold it (tiny pause + outro)
+                hueNow = hueEnd; col[ACT] = hsv2rgb(hueEnd, 1.0f, 1.0f);
+            }
+            capturePickerHue = hueNow;
+            if (f >= p2_palIn && f < p2_recol)       capturePickerAlpha = (float)(f - p2_palIn) / (float)palInF;
+            else if (f >= p2_recol && f < p2_palOut) capturePickerAlpha = 1.0f;
+            else if (f >= p2_palOut && f < p2_hold)  capturePickerAlpha = 1.0f - (float)(f - p2_palOut) / (float)palOutF;
+        }
+
+        for (int i = 0; i < 4; i++) {
+            guiManager.lights[i].enabled   = true;
+            guiManager.lights[i].intensity = baseInt * lit[i];
+            guiManager.lights[i].position[0]=pos[i].x; guiManager.lights[i].position[1]=pos[i].y; guiManager.lights[i].position[2]=pos[i].z;
+            guiManager.lights[i].color[0]=col[i].x; guiManager.lights[i].color[1]=col[i].y; guiManager.lights[i].color[2]=col[i].z;
+        }
+
+        // Markers (project each born light at its current pos + colour)
+        captureMarkers.clear();
+        glm::vec2 actScreen(W * 0.5f, H * 0.5f);
+        for (int i = 0; i < 4; i++) {
+            glm::vec2 sp;
+            const bool ok = projectToScreen(pos[i], sp);
+            if (i == ACT && ok) actScreen = sp;
+            if (lit[i] * ovf <= 0.01f) continue;                 // not born yet, or faded out for the outro
+            if (!ok || sp.x < 0 || sp.y < 0 || sp.x >= W || sp.y >= H) continue;
+            CaptureMarker m; m.cx = sp.x; m.cy = sp.y; m.radius = markerR; m.alpha = lit[i] * ovf;
+            m.r = (uint8_t)std::clamp(col[i].x*255.0f, 0.0f, 255.0f);
+            m.g = (uint8_t)std::clamp(col[i].y*255.0f, 0.0f, 255.0f);
+            m.b = (uint8_t)std::clamp(col[i].z*255.0f, 0.0f, 255.0f);
+            captureMarkers.push_back(m);
+        }
+
+        // Cursor position per Part-2 segment
+        if (f >= p2_cur) {
+            if (f < p2_drag)        captureCursorPos = glm::mix(glm::vec2(W*0.80f, H*0.86f), actScreen, ease((float)(f - p2_cur)/(float)curInF));
+            else if (f < p2_palIn)  captureCursorPos = actScreen;                                                          // drag/hold
+            else if (f < p2_recol)  captureCursorPos = glm::mix(actScreen, hueBarPos(hueStart), ease((float)(f - p2_palIn)/(float)palInF)); // to hue bar
+            else if (f < p2_palOut) captureCursorPos = hueBarPos(hueNow);                                                  // slide the hue bar / hold on blue
+            else                    captureCursorPos = hueBarPos(hueEnd);                                                  // stay on the palette and vanish there (no fly-away)
+        }
+
+        if (!window->tick()) { aborted = true; break; }
+        char fname[32]; snprintf(fname, sizeof(fname), "%04d.png", globalFrame);
+        captureReadbackPath = outDir + "/frames/" + fname;
+        guiManager.captureFramePending = true;
+        draw();
+        globalFrame++;
+    }
+    captureMarkers.clear(); captureCursorVisible = false; capturePickerAlpha = 0.0f;
+    spdlog::info("runLightExperimentCapture: {} frames captured", globalFrame);
+
+    // ── Restore state ────────────────────────────────────────────────────────---
+    guiManager.litVizEnabled = sLit; guiManager.depthVizEnabled = sDepth;
+    guiManager.normalVizEnabled = sNorm; guiManager.showLabels = sLabels;
+    guiManager.ssaopDebugViz = sSsaop; guiManager.shadowsEnabled = sShadows;
+    guiManager.envMapEnabled = sEnv; guiManager.directLightEnabled = sDirect;
+    guiManager.isoDepthEnabled = sIso; guiManager.screenSpaceAOMode = sAO;
+    guiManager.normalEstMode = sNormEst; guiManager.depthFilterMode = sDepthFilt;
+    guiManager.cameraMode = sCamMode; guiManager.isoDepthThreshold = sIsoT;
+    guiManager.lightAmbientStrength = sAmbStr;
+    guiManager.lightAmbientColor[0] = sAmbCol[0]; guiManager.lightAmbientColor[1] = sAmbCol[1]; guiManager.lightAmbientColor[2] = sAmbCol[2];
+    orbitYaw = sYaw; orbitPitch = sPitch; orbitDistance = sDist; orbitTarget = sTarget;
+    camera.fov = sFov; camera.nearPlane = sNear; camera.farPlane = sFar;
+    memcpy(guiManager.sceneMatrix, sSceneMat, sizeof(sSceneMat));
+    guiManager.lights = sLights; guiManager.selectedLight = sSel; guiManager.syncSelectedToScalars();
+
+    if (aborted) { spdlog::warn("runLightExperimentCapture: aborted after {} frames", globalFrame); return; }
+
+    // ── Assemble ─────────────────────────────────────────────────────────────---
+    const std::string absFrameDir = fs::absolute(outDir + "/frames").string();
+    std::string fwd = absFrameDir; std::replace(fwd.begin(), fwd.end(), '\\', '/');
+    const std::string videoPath = fs::absolute(outDir).string() + "/light_demo.mp4";
+    std::string fwdVid = videoPath; std::replace(fwdVid.begin(), fwdVid.end(), '\\', '/');
+    const std::string cmd = "ffmpeg -y -framerate 30 -i \"" + fwd + "/%04d.png\""
+                            " -c:v libx264 -pix_fmt yuv420p -crf 18 \"" + fwdVid + "\"";
+    spdlog::info("runLightExperimentCapture: {} frames captured, assembling...", globalFrame);
+    if (std::system(cmd.c_str()) == 0) spdlog::info("runLightExperimentCapture: saved {}", videoPath);
+    else spdlog::warn("runLightExperimentCapture: ffmpeg failed — frames in {}", outDir);
+    spdlog::info("runLightExperimentCapture: complete");
+}
+
+void Renderer::runComparisonCapture()
+{
+    namespace fs = std::filesystem;
+    const std::string outDir = configuration.compareDemo;
+    fs::create_directories(outDir + "/orig");
+    fs::create_directories(outDir + "/relit");
+    for (auto sub : { std::string("/orig"), std::string("/relit") }) {
+        std::error_code ec;
+        for (auto& e : fs::directory_iterator(outDir + sub, ec))
+            if (e.path().extension() == ".png") fs::remove(e.path(), ec);
+    }
+
+    // ── Save state ──
+    const bool  sLit=guiManager.litVizEnabled, sDepth=guiManager.depthVizEnabled, sNorm=guiManager.normalVizEnabled,
+                sLabels=guiManager.showLabels, sSsaop=guiManager.ssaopDebugViz, sShadows=guiManager.shadowsEnabled,
+                sEnv=guiManager.envMapEnabled, sDirect=guiManager.directLightEnabled, sIso=guiManager.isoDepthEnabled;
+    const int   sAO=guiManager.screenSpaceAOMode, sNormEst=guiManager.normalEstMode, sDepthFilt=guiManager.depthFilterMode,
+                sCamMode=guiManager.cameraMode, sSel=guiManager.selectedLight;
+    const float sIsoT=guiManager.isoDepthThreshold, sAmbStr=guiManager.lightAmbientStrength,
+                sYaw=orbitYaw, sPitch=orbitPitch, sDist=orbitDistance, sFov=camera.fov, sNear=camera.nearPlane, sFar=camera.farPlane;
+    const float sAmbCol[3]={guiManager.lightAmbientColor[0],guiManager.lightAmbientColor[1],guiManager.lightAmbientColor[2]};
+    const glm::vec3 sTarget=orbitTarget;
+    float sSceneMat[16]; memcpy(sSceneMat, guiManager.sceneMatrix, sizeof(sSceneMat));
+    auto sLights=guiManager.lights;
+
+    // ── Setup: garden scene, relight quality, 4 coloured lights (all on for the relit side) ──
+    const float gardenMat[16]={1.0f,0.0f,0.0f,0.0f, 0.0f,-0.866025f,0.5f,0.0f, 0.0f,-0.5f,-0.866025f,0.0f, 0.03f,0.0f,-1.78f,1.0f};
+    memcpy(guiManager.sceneMatrix, gardenMat, sizeof(gardenMat));
+    guiManager.depthVizEnabled=false; guiManager.normalVizEnabled=false; guiManager.showLabels=false;
+    guiManager.ssaopDebugViz=false; guiManager.screenSpaceAOMode=6; guiManager.shadowsEnabled=true;
+    guiManager.shadowDepthMode=2; guiManager.shadowIsoThreshold=0.1f; guiManager.shadowUpdateMode=1;
+    guiManager.envMapEnabled=false; guiManager.directLightEnabled=true;
+    guiManager.normalEstMode=3; guiManager.depthFilterMode=2; guiManager.depthFilterSharpness=10.0f; guiManager.depthFilterEpsilon=0.0001f;
+    guiManager.isoDepthEnabled=true; guiManager.isoDepthThreshold=0.7f;
+    guiManager.lightAmbientStrength=0.08f;
+    guiManager.lightAmbientColor[0]=guiManager.lightAmbientColor[1]=guiManager.lightAmbientColor[2]=1.0f;
+    camera.fov=60.0f; camera.nearPlane=0.1f; camera.farPlane=2000.0f;
+
+    // Single white spot light — exactly the pipeline's RELIGHTING (deferred) hero setup.
+    {
+        GUIManager::Light L;
+        L.type=2; L.enabled=true; L.castsShadow=true;
+        L.position[0]=2.31f;  L.position[1]=1.29f;  L.position[2]=-3.45f;
+        L.direction[0]=-0.85f; L.direction[1]=-0.76f; L.direction[2]=0.38f;
+        L.range=23.5f; L.color[0]=1.0f; L.color[1]=1.0f; L.color[2]=1.0f; L.intensity=2.0f;
+        L.spotInnerAngle=34.6f; L.spotOuterAngle=36.3f;
+        guiManager.lights = { L }; guiManager.selectedLight=0; guiManager.syncSelectedToScalars();
+    }
+
+    // Camera: gentle orbit around the pipeline's relighting hero pose (matches the image).
+    guiManager.cameraMode=0;
+    orbitTarget=glm::vec3(0.304856f,-1.117716f,-1.239482f);
+    orbitPitch=glm::radians(24.07f);
+    orbitDistance=4.5f;
+    const float cYaw=glm::radians(159.46f), halfSweep=glm::radians(22.0f);
+    orbitYaw=cYaw; updateCameraFromOrbit();
+
+    const int N=210;   // matched frame pairs (~7 s @ 30 fps) — room for the full sweep + holds
+    uint32_t gf=0; bool aborted=false;
+
+    for (int w=0; w<2 && !aborted; w++){ updateCameraFromOrbit();
+        if(!window->tick()){aborted=true;break;} guiManager.captureFramePending=false; draw(); }
+
+    for (int f=0; f<N && !aborted; f++){
+        // Gentle pan out-and-back so the clip loops seamlessly (yaw starts and ends at cYaw).
+        orbitYaw = cYaw + halfSweep * std::sin(3.14159265f * (float)f/(float)(N-1));
+        updateCameraFromOrbit();
+        char fn[32]; snprintf(fn,sizeof(fn),"%04d.png",f);
+        // Original 3DGS: raw splat appearance (lit-viz off)
+        guiManager.litVizEnabled=false;
+        if(!window->tick()){aborted=true;break;}
+        captureReadbackPath = outDir + "/orig/" + fn; guiManager.captureFramePending=true; draw();
+        // Relit: same camera, lit-viz on with the single spot light (deferred relighting)
+        guiManager.litVizEnabled=true;
+        if(!window->tick()){aborted=true;break;}
+        captureReadbackPath = outDir + "/relit/" + fn; guiManager.captureFramePending=true; draw();
+        gf++;
+    }
+
+    // ── Restore ──
+    guiManager.litVizEnabled=sLit; guiManager.depthVizEnabled=sDepth; guiManager.normalVizEnabled=sNorm;
+    guiManager.showLabels=sLabels; guiManager.ssaopDebugViz=sSsaop; guiManager.shadowsEnabled=sShadows;
+    guiManager.envMapEnabled=sEnv; guiManager.directLightEnabled=sDirect; guiManager.isoDepthEnabled=sIso;
+    guiManager.screenSpaceAOMode=sAO; guiManager.normalEstMode=sNormEst; guiManager.depthFilterMode=sDepthFilt;
+    guiManager.cameraMode=sCamMode; guiManager.isoDepthThreshold=sIsoT; guiManager.lightAmbientStrength=sAmbStr;
+    guiManager.lightAmbientColor[0]=sAmbCol[0]; guiManager.lightAmbientColor[1]=sAmbCol[1]; guiManager.lightAmbientColor[2]=sAmbCol[2];
+    orbitYaw=sYaw; orbitPitch=sPitch; orbitDistance=sDist; orbitTarget=sTarget;
+    camera.fov=sFov; camera.nearPlane=sNear; camera.farPlane=sFar;
+    memcpy(guiManager.sceneMatrix, sSceneMat, sizeof(sSceneMat));
+    guiManager.lights=sLights; guiManager.selectedLight=sSel; guiManager.syncSelectedToScalars();
+
+    spdlog::info("runComparisonCapture: {} matched orig/relit frame pairs in {}", gf, outDir);
 }
 
 void Renderer::runAutoLabeling()
@@ -8918,6 +10198,14 @@ Renderer::~Renderer()
         vmaDestroyImage(context->allocator, rawImage, shadowDepthAccumAllocation);
         shadowDepthAccumAllocation = VK_NULL_HANDLE;
     }
+    if (shadowAtlasAllocation != VK_NULL_HANDLE)
+    {
+        auto rawImage = static_cast<VkImage>(shadowAtlasImage->image);
+        shadowAtlasLayerViews.clear();
+        shadowAtlasImage.reset();
+        vmaDestroyImage(context->allocator, rawImage, shadowAtlasAllocation);
+        shadowAtlasAllocation = VK_NULL_HANDLE;
+    }
     if (propertyAccumAllocation != VK_NULL_HANDLE)
     {
         auto rawImage = static_cast<VkImage>(propertyAccumImage->image);
@@ -9044,5 +10332,20 @@ Renderer::~Renderer()
         probeAtlasImage.reset();
         vmaDestroyImage(context->allocator, raw, probeAtlasAlloc);
         probeAtlasAlloc = VK_NULL_HANDLE;
+    }
+
+    if (lightIconTexId)
+    {
+        context->device->waitIdle();
+        ImGui_ImplVulkan_RemoveTexture(static_cast<VkDescriptorSet>(lightIconTexId));
+        lightIconTexId = nullptr;
+        guiManager.lightIconTexId = nullptr;
+    }
+    if (lightIconAlloc != VK_NULL_HANDLE)
+    {
+        auto raw = static_cast<VkImage>(lightIconImage->image);
+        lightIconImage.reset();
+        vmaDestroyImage(context->allocator, raw, lightIconAlloc);
+        lightIconAlloc = VK_NULL_HANDLE;
     }
 }

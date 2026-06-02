@@ -34,7 +34,13 @@ void Buffer::alloc() {
         res = vmaCreateBuffer(context->allocator, &vkBufferInfo, &allocInfo, &vkBuffer, &allocation, &allocation_info);
     }
     if (res != VK_SUCCESS) {
-        throw std::runtime_error("Failed to create buffer");
+        // VkResult -2 = VK_ERROR_OUT_OF_DEVICE_MEMORY, -1 = VK_ERROR_OUT_OF_HOST_MEMORY
+        spdlog::critical("Failed to create buffer '{}': size={} bytes, VkResult={}",
+                         debugName.empty() ? "<unnamed>" : debugName.c_str(),
+                         size, static_cast<int>(res));
+        throw std::runtime_error("Failed to create buffer '" + debugName +
+                                 "' (size=" + std::to_string(size) +
+                                 " bytes, VkResult=" + std::to_string(static_cast<int>(res)) + ")");
     }
     buffer = vk::Buffer(vkBuffer);
 

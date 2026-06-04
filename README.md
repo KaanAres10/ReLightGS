@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://kaanares10.github.io/images/relightgs/compare_wipe_hq.gif" width="85%" alt="ReLightGS: original vs. relit comparison"/>
+  <img src="compare_wipe.gif" width="85%" alt="ReLightGS: original vs. relit comparison"/>
 </p>
 
 ---

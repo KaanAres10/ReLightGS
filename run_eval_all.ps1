@@ -17,7 +17,8 @@ $ENVDIR  = "datasets\TensoIR\high_res_envmaps_1k"
 $ENVMAPS = @("bridge", "city", "fireplace", "forest", "night")
 $WIDTH   = 800
 $HEIGHT  = 800
-$PYTHON  = "C:\Users\aresk\AppData\Local\Programs\Python\Python313\python.exe"
+# Use the repo's .venv if present, otherwise python on PATH.
+$PYTHON  = if (Test-Path ".\.venv\Scripts\python.exe") { ".\.venv\Scripts\python.exe" } else { "python" }
 
 $SCENES = @(
     @{ name = "lego";      preset = "evaluation\lego_eval_preset.json" },

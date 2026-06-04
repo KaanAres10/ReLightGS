@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.26)
+cmake_minimum_required(VERSION 3.24)
 
 set(XCODE_THIRDPARTY_DIR ${CMAKE_SOURCE_DIR}/apps/apple/VulkanSplatting/ThirdParty)
 

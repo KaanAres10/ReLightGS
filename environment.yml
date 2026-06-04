@@ -1,0 +1,35 @@
+# Conda environment for the ReLightGS-Vulkan Python tooling
+# (evaluation scripts + optional material segmentation).
+#
+# This is an ALTERNATIVE to the .venv that setup.ps1 creates - you only need ONE
+# of them. The C++/Vulkan viewer itself does NOT use Python; conda only covers
+# the evaluation / segmentation helper scripts.
+#
+#   Create:    conda env create --file environment.yml
+#   Activate:  conda activate relightgs
+#
+# Then point run_eval_all.ps1's $PYTHON at this env's python, or just call the
+# scripts (evaluation/evaluate.py, tools/dms_segment.py) with the env active.
+
+name: relightgs
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - numpy        # evaluation/evaluate.py, compare.py
+  - pillow       # evaluation/evaluate.py, compare.py
+  - pip
+
+  # ---------------------------------------------------------------------------
+  # Optional extras - uncomment what you need:
+  #
+  #   LPIPS relighting metric (evaluation/evaluate.py)   -> pytorch + lpips
+  #   DMS material segmentation (tools/dms_segment.py)   -> pytorch + opencv
+  #
+  # CPU builds shown. For CUDA/GPU torch, follow the selector at pytorch.org
+  # (e.g. add the `pytorch` + `nvidia` channels and the matching cudatoolkit).
+  # ---------------------------------------------------------------------------
+  # - pytorch
+  # - opencv
+  # - pip:
+  #     - lpips

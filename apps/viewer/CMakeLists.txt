@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.26)
+cmake_minimum_required(VERSION 3.24)
 project(3dgs_viewer)
 
 add_executable(3dgs_viewer main.cpp)

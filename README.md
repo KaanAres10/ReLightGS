@@ -44,7 +44,7 @@ illumination and approximate geometry remain limitations.
 - [Installation](#installation)
 - [Dataset](#dataset)
 - [Running the interactive viewer](#running-the-interactive-viewer)
-- [Material segmentation pipeline](#material-segmentation-pipeline)
+- [Material segmentation](#material-segmentation)
 - [Reproducing the evaluation results](#reproducing-the-evaluation-results)
 - [Command-line reference](#command-line-reference)
 - [Troubleshooting](#troubleshooting)
@@ -144,7 +144,8 @@ format: position, scale, opacity, rotation, degree-3 SH).
   the [3DGS release](https://github.com/graphdeco-inria/gaussian-splatting);
   place at `data\<scene>\<scene>.ply`. (The renderer loads any vanilla 3DGS
   `.ply`.)
-- **Train your own** with the original 3DGS optimizer.
+- **Train your own** with any 3D Gaussian Splatting implementation; the exported
+  `.ply` has to match the standard format above.
 
 ### Environment maps
 
@@ -216,26 +217,24 @@ The ImGui side panel exposes the full pipeline live:
 
 ---
 
-## Material segmentation pipeline
+## Material segmentation
 
-Per-Gaussian materials are produced by rendering the scene from a hemisphere of
-viewpoints, segmenting each view in 2D, and lifting the labels back onto the
-Gaussians (majority vote with 3D smoothing).
+If you want your model to have material estimation, run this **optional** step as
+it can provide better relighting. Our pretrained scenes already include it.
 
 Uses the `tools\DMS46_v1.pt` model (Apple
-[`ml-dms-dataset`](https://github.com/apple/ml-dms-dataset)). Fetch it with
-`.\fetch_assets.ps1 -What dms`, or download it manually from that project and
-place it at `tools\DMS46_v1.pt`.
+[`ml-dms-dataset`](https://github.com/apple/ml-dms-dataset)) - fetch it with
+`.\fetch_assets.ps1 -What dms` - plus `opencv`, `torch` (the optional extras in
+[`environment.yml`](environment.yml)). A CUDA GPU is strongly recommended.
 
-```powershell
-python tools\dms_segment.py --input autolabel\views --output autolabel\masks --device cuda
-```
+In the viewer:
 
-This needs `opencv` and `torch` (see the optional extras in
-[`environment.yml`](environment.yml)); a CUDA GPU is strongly recommended.
+1. Open the scene and **center / focus it** in view - this starts as the first viewpoint.
+2. Pick the number of viewpoints - more views cover more of the scene.
+3. Click **Auto Label Scene**.
 
-The script writes `mask_*.bin` files that the C++ `AutoLabeler` lifts onto the
-Gaussians, caching the result to `data\<scene>\<scene>.ply.labels.raw.bin`.
+This renders the views, segments each with `tools\dms_segment.py`, and lifts the
+per-Gaussian labels into `data\<scene>\<scene>.ply.labels.raw.bin`.
 
 ---
 

@@ -1,5 +1,5 @@
 # Full evaluation over all 4 TensoIR Synthetic scenes — GS-IR protocol
-# Run from the ReLightGS-Vulkan root directory
+# Run from the ReLightGS root directory
 #
 # Replicates GS-IR (CVPR 2024) evaluation:
 #   - 5 envmaps: bridge, city, fireplace, forest, night

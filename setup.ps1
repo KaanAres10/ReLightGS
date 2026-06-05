@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    One-shot bootstrap for ReLightGS-Vulkan on Windows.
+    One-shot bootstrap for ReLightGS on Windows.
 
 .DESCRIPTION
     Installs every build prerequisite that is missing (Vulkan SDK, CMake, Git,
@@ -65,7 +65,7 @@ function Get-VsCppPath {
 Push-Location $repoRoot
 try {
     Write-Host "============================================" -ForegroundColor Cyan
-    Write-Host " ReLightGS-Vulkan Setup" -ForegroundColor Cyan
+    Write-Host " ReLightGS Setup" -ForegroundColor Cyan
     Write-Host "============================================" -ForegroundColor Cyan
 
     # ── [1/4] toolchain (winget) ─────────────────────────────────────────────

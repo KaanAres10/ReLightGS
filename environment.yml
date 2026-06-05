@@ -1,4 +1,4 @@
-# Conda environment for the ReLightGS-Vulkan Python tooling
+# Conda environment for the ReLightGS Python tooling
 # (evaluation scripts + optional material segmentation).
 #
 # This is an ALTERNATIVE to the .venv that setup.ps1 creates - you only need ONE

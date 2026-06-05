@@ -10,7 +10,7 @@
 #   .\combine_demo.ps1 -CardText "My Title"  # different card text
 #   .\combine_demo.ps1 -Pipeline ...\pipeline_demo.mp4 -Font bahnschrift
 param(
-    [string]$Root      = "C:\Users\aresk\Desktop\ReLightGS-Vulkan",
+    [string]$Root      = "C:\Users\aresk\Desktop\ReLightGS",
     [string]$Pipeline  = "",   # default: <Root>\video_output\pipeline_demo_segoe.mp4
     [string]$LightDemo = "",   # default: <Root>\light_output\light_demo.mp4
     [string]$OutFile   = "",   # default: <Root>\video_output\full_demo.mp4

@@ -89,7 +89,7 @@ def main():
         return
 
     print("\n" + "=" * 90)
-    print("  ReLightGS-Vulkan  vs  GS-IR (CVPR 2024) — TensoIR Synthetic")
+    print("  ReLightGS  vs  GS-IR (CVPR 2024) — TensoIR Synthetic")
     print("  Relighting averaged over 5 envmaps: bridge, city, fireplace, forest, night")
     print("=" * 90)
 
@@ -103,7 +103,7 @@ def main():
         ref = GSIR_REFERENCE.get(scene, {})
 
         print(f"\n  Scene: {scene}")
-        print_row("ReLightGS-Vulkan", psnr, ssim, lpips, mae)
+        print_row("ReLightGS", psnr, ssim, lpips, mae)
         if ref:
             print_row("GS-IR (paper)",
                       ref.get("PSNR"), ref.get("SSIM"),
@@ -127,7 +127,7 @@ def main():
         def avg(lst): return sum(lst) / len(lst) if lst else None
         print(f"\n  {'-'*87}")
         print(f"\n  Scene: MEAN ({len(scenes)} scenes)")
-        print_row("ReLightGS-Vulkan",
+        print_row("ReLightGS",
                   avg(ours_psnr), avg(ours_ssim), avg(ours_lpips), avg(ours_mae))
         print_row("GS-IR (paper)",
                   avg(ref_psnr),  avg(ref_ssim),  avg(ref_lpips),  avg(ref_mae))

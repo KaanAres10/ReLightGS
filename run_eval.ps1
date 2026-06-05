@@ -1,5 +1,5 @@
 # Full 5-envmap batch evaluation for lego scene
-# Run from the ReLightGS-Vulkan root directory
+# Run from the ReLightGS root directory
 # Pre-requisite: TensoIR lego dataset at datasets/TensoIR/lego/ (for GT images)
 #
 # Usage:

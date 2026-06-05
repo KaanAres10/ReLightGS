@@ -70,8 +70,8 @@ the Python venv, and builds the Release executable:
 
 ```powershell
 # Clone the repo.
-git clone https://github.com/KaanAres10/ReLightGS-Vulkan.git
-cd ReLightGS-Vulkan
+git clone https://github.com/KaanAres10/ReLightGS.git
+cd ReLightGS
 
 # Install tools and Python venv, then build (Release).
 .\setup.ps1                  # if blocked: powershell -ExecutionPolicy Bypass -File .\setup.ps1
@@ -98,8 +98,8 @@ If you didn't use `setup.ps1`, clone the repo, install the
 [prerequisites](#prerequisites), then configure and build with CMake:
 
 ```powershell
-git clone https://github.com/KaanAres10/ReLightGS-Vulkan.git
-cd ReLightGS-Vulkan
+git clone https://github.com/KaanAres10/ReLightGS.git
+cd ReLightGS
 
 # Install the prerequisites first (Vulkan SDK, VS C++ toolchain, CMake) - see the table above.
 cmake -S . -B build\Release -A x64   # auto-selects the newest installed Visual Studio

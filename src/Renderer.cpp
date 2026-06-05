@@ -8979,7 +8979,7 @@ std::string Renderer::buildCapturePresetJson(const std::string &imagePath)
     std::ostringstream f;
     f << std::fixed << std::setprecision(6);
     f << "{\n";
-    f << "  \"preset_type\": \"ReLightGS-Vulkan Viewer Preset\",\n";
+    f << "  \"preset_type\": \"ReLightGS Viewer Preset\",\n";
     f << "  \"version\": 1,\n";
     f << "  \"image\": \"" << jsonEscape(std::filesystem::path(imagePath).filename().string()) << "\",\n";
     f << "  \"scene_path\": \"" << jsonEscape(scenePath.string()) << "\",\n";

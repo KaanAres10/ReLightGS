@@ -49,7 +49,7 @@ import numpy as np
 # Grounded-SAM-2 root
 # ---------------------------------------------------------------------------
 
-REPO_ROOT = Path(__file__).resolve().parent.parent           # ReLightGS-Vulkan/
+REPO_ROOT = Path(__file__).resolve().parent.parent           # ReLightGS/
 GSAM2_ROOT = REPO_ROOT / "external" / "Grounded-SAM-2"
 
 # Add to sys.path so we can import from the submodule directly.

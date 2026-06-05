@@ -1,7 +1,7 @@
 param(
-    [string]$Scene     = "C:\Users\aresk\Desktop\ReLightGS-Vulkan\data\garden\garden.ply",
-    [string]$Exe       = "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\apps\viewer\Release\3dgs_viewer.exe",
-    [string]$OutDir    = "C:\Users\aresk\Desktop\ReLightGS-Vulkan\video_output",
+    [string]$Scene     = "C:\Users\aresk\Desktop\ReLightGS\data\garden\garden.ply",
+    [string]$Exe       = "C:\Users\aresk\Desktop\ReLightGS\build\Release\apps\viewer\Release\3dgs_viewer.exe",
+    [string]$OutDir    = "C:\Users\aresk\Desktop\ReLightGS\video_output",
     [string]$Preset    = "",
     [int]   $Frames    = 120,   # frames per stage (120 = 4 s/stage @ 30 fps)
     [float] $XfadeDur  = 0.6,   # cross-fade between clips (s)

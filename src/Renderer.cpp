@@ -2489,7 +2489,13 @@ void Renderer::runBatchEval()
     const bool  savedShadowsEnabled    = guiManager.shadowsEnabled;
     const bool  savedEnvMapEnabled     = guiManager.envMapEnabled;
     const bool  savedEnvMapSkyboxEnabled = guiManager.envMapSkyboxEnabled;
+    const bool  savedDirectLightEnabled = guiManager.directLightEnabled;
     guiManager.lightIntensity = 0.0f;
+    // The multi-light lit pass reads per-light lights[].intensity (gated by
+    // directLightEnabled), not the legacy scalar above — so the scalar zeroing
+    // alone no longer disables the default fill light. Force the master toggle
+    // off to keep relight strictly IBL-only.
+    guiManager.directLightEnabled = false;
     guiManager.shadowsEnabled = false;
     guiManager.envMapSkyboxEnabled = false;
     // Force envMapEnabled ON so IBL is active — it defaults to false and
@@ -2599,6 +2605,7 @@ void Renderer::runBatchEval()
     guiManager.isoDepthEnabled  = false;
     guiManager.normalEstMode    = 1;   // restore default (plane fit)
     guiManager.lightIntensity      = savedLightIntensity;
+    guiManager.directLightEnabled  = savedDirectLightEnabled;
     guiManager.shadowsEnabled      = savedShadowsEnabled;
     guiManager.envMapEnabled       = savedEnvMapEnabled;
     guiManager.envMapSkyboxEnabled = savedEnvMapSkyboxEnabled;

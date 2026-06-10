@@ -83,7 +83,11 @@ def print_row(label, psnr, ssim, lpips, mae, width=20):
 
 
 def main():
-    scenes = sorted([d.name for d in eval_root.iterdir() if d.is_dir()])
+    # Only treat a sub-directory as a scene if it actually holds metrics JSONs.
+    # Skips stray output folders (Results/, benchmark/, gifs/, ...) so they don't
+    # show up as empty "scenes" or inflate the MEAN scene count.
+    scenes = sorted(d.name for d in eval_root.iterdir()
+                    if d.is_dir() and any(d.glob("metrics_*.json")))
     if not scenes:
         print(f"No scene directories found under {eval_root}/")
         return

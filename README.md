@@ -23,19 +23,21 @@
 
 3D Gaussian Splatting (3DGS) enables high-quality real-time novel-view synthesis,
 but standard trained Gaussian scenes provide little control over illumination.
-Their learned appearance entangles lighting, material appearance, and
-view-dependent effects, making existing assets difficult to relight without the
-original training images or additional optimization.
+Their learned appearance entangles lighting and material appearance, making
+existing scenes difficult to relight without the original training images or
+additional optimization.
 
 We propose ReLightGS, a deferred relighting pipeline for already trained 3DGS
-scenes that operates directly on fixed exported Gaussian models. The method
+scenes that operates directly on fixed exported Gaussian models, without access to
+the images used to train them and without further retraining. The method
 constructs a Gaussian G-buffer, reconstructs approximate depth and normals,
 assigns PBR material parameters from lifted material labels, and computes
-illumination with approximate visibility and occlusion. We evaluate on pretrained
-vanilla 3DGS scenes from the TensoIR-Synthetic dataset under multiple HDR
-environment maps and compare against inverse-rendering baselines. Results show
-that plausible relighting is possible without retraining, although baked
-illumination and approximate geometry remain limitations.
+illumination with approximate visibility and occlusion. Using pretrained vanilla
+3DGS scenes from the TensoIR Synthetic dataset as input, we evaluate our method
+under multiple HDR environment maps and compare the results with inverse-rendering
+baselines. Our evaluation demonstrates that our approach allows plausible
+relighting without retraining, although baked illumination and approximate
+geometry remain limitations.
 
 ---
 
@@ -76,8 +78,8 @@ cd ReLightGS
 # Install tools and Python venv, then build (Release).
 .\setup.ps1                  # if blocked: powershell -ExecutionPolicy Bypass -File .\setup.ps1
 
-# Optional: download our pretrained scenes (the .ply the viewer loads).
-.\fetch_assets.ps1 -What scenes      # or '-What all' for scenes, DMS model, eval dataset
+# Optional: download pretrained scenes and the DMS material model.
+.\fetch_assets.ps1 -What scenes,dms
 
 # Run the viewer on a scene.
 .\build\Release\apps\viewer\Release\3dgs_viewer.exe data\garden\garden.ply
@@ -205,6 +207,8 @@ Orbit):
 
 ### GUI panels
 
+> **For full details on the GUI, see [GUI.md](GUI.md).**
+
 The ImGui side panel exposes the full pipeline live:
 
 - **Visualization** - switch the framebuffer between final lit output, depth,
@@ -249,6 +253,9 @@ five environment maps (`bridge`, `city`, `fireplace`, `forest`, `night`).
 Download the **TensoIR-Synthetic** dataset and environment maps, then extract under
 `datasets\TensoIR\`. You also need the matching trained 3DGS models at
 `data\<scene>\<scene>.ply` (see [Dataset](#dataset)).
+
+`.\fetch_assets.ps1 -What tensoir` opens the two download pages and prints the
+expected `datasets\TensoIR\` layout; the files themselves are downloaded manually.
 
 ### 2. Install the Python eval deps
 

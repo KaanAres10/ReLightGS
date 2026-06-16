@@ -2007,7 +2007,7 @@ void GUIManager::buildGui()
                     isoDepthEnabled = true;
                     shadowUpdateMode = 1; // Cached
                     shadowDepthMode = 2;  // Iso-Opacity
-                    shadowIsoThreshold = 0.01f;
+                    shadowIsoThreshold = 0.2f;
                 }
             }
             ImGui::PopStyleColor(2);

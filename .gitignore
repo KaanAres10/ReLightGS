@@ -75,11 +75,13 @@ external/Grounded-SAM-2/gdino_checkpoints/
 
 # Image files
 *.png
-*.jpg 
+*.jpg
 *.jpeg
 *.bmp
 *.gif
 !compare_wipe.gif
+# Documentation screenshots (override the *.png ignore above)
+!docs/gui/*.png
 
 # Video files
 *.mp4

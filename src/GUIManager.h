@@ -93,7 +93,7 @@ public:
     bool  shadowBaked          = false;
     bool  shadowDeletePending  = false;
     int   shadowDepthMode     = 0;    // 0=weighted mean, 1=RaDe-GS, 2=iso-opacity
-    float shadowIsoThreshold  = 0.1f;
+    float shadowIsoThreshold  = 0.2f;
     int   shadowDebugMode     = 0;    // 0=off 1=factor 2=depths 3=face
 
     // Ambient Occlusion

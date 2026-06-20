@@ -76,7 +76,8 @@ git clone https://github.com/KaanAres10/ReLightGS.git
 cd ReLightGS
 
 # Install tools and Python venv, then build (Release).
-.\setup.ps1                  # if blocked: powershell -ExecutionPolicy Bypass -File .\setup.ps1
+# Bypass lets the script run without changing system policy.
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
 
 # Optional: download pretrained scenes and the DMS material model.
 .\fetch_assets.ps1 -What scenes,dms

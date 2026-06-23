@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://kaanares10.github.io/ReLightGS"><b>Project Page</b></a> &nbsp;&middot;&nbsp;
-  <a href="https://kaanares10.github.io/ReLightGS"><b>Paper</b></a> &nbsp;&middot;&nbsp;
+  <a href="https://resolver.tudelft.nl/uuid:705cb2c6-0397-46eb-aa17-c985bbc876c6"><b>Paper</b></a> &nbsp;&middot;&nbsp;
   <a href="https://kaanares10.github.io/images/relightgs/full_demo.webm"><b>Video</b></a>
 </p>
 

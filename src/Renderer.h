@@ -92,6 +92,13 @@ public:
         uint32_t shadowsEnabled;
         uint32_t shadowUpdateMode;
         uint32_t aoDebugMode;            // 0=normal lit, 1=show AO grayscale
+        uint32_t colorPipeline;          // 0=legacy LDR, 1=linear HDR
+        float    exposure;               // linear-HDR: scale on composited linear radiance
+        uint32_t outputTonemap;          // linear-HDR: 0=clip, 1=ACES fitted
+        uint32_t colorAccumMode;         // mirrors RenderPushConstants::colorAccumMode
+        uint32_t compositeSpace;         // linear-HDR: 0=linear compositing, 1=display-space
+        uint32_t diffuseWeight;          // linear-HDR: 1=apply material diffuse weight, 0=albedo as is
+        uint32_t diffuseTransmission;    // linear-HDR: 1=property_accum.r holds diffuse transmission
     };
 
     struct ShadowRenderPushConstants {
@@ -110,6 +117,9 @@ public:
         float    envMapRotationY;        // Y-axis rotation of env map in degrees
         float    envMapRotationZ;        // Z-axis rotation of env map in degrees
         uint32_t showUndefinedMaterial;  // 1 = show class-0 undefined sphere (orange)
+        uint32_t colorPipeline;          // 0=legacy LDR, 1=linear HDR
+        float    exposure;
+        uint32_t outputTonemap;          // 0=clip, 1=ACES fitted
     };
 
     struct DepthVisualizePushConstants {
@@ -378,6 +388,8 @@ public:
         uint32_t isoDepthEnabled;    // 1 = iso-opacity surface depth picking
         float    isoDepthThreshold;  // transmittance threshold (default 0.7)
         uint32_t accumulateNormals;  // 1 = accumulate analytic (max-density plane) normals
+        uint32_t colorAccumMode;     // low 2 bits: 0=raw LDR, 1=linear HDR, 2=display HDR; 4=skip Gaussian upper cap
+        uint32_t materialModel;      // linear-HDR: bit0 measured F0, bit1 diffuse transmission, bit2 uniform override
     };
 
     struct RadixSortPushConstants {
@@ -440,6 +452,8 @@ private:
     vk::UniqueSampler                envMapSampler;
     vk::UniqueSampler                brdfLutSampler;
     std::string                      envMapLoadedPath;
+    int                              envMapIblPipeline = -1;     // colorPipeline the loaded IBL maps were built for
+    uint32_t                         envMapRawW = 0, envMapRawH = 0, envMapRawMips = 1;
 
     std::shared_ptr<ComputePipeline> brdfLutPipeline;
     std::shared_ptr<ComputePipeline> prefilterEnvPipeline;
@@ -764,6 +778,7 @@ private:
     void loadScenePresetFromJson(const std::string& json, const std::filesystem::path& presetPath);
 
     void applyRenderSettingsFromJson(const std::string& json);
+    void readColorPipelineSettings(const std::string& json);
 
     void createPreprocessPipeline();
 
@@ -793,8 +808,26 @@ private:
 
     void createIblResources();
     void loadEnvironmentMap(const std::string& path);
-    bool loadIblCache(const std::string& hdrPath);
-    void saveIblCache(const std::string& hdrPath);
+    bool loadIblCache(const std::string& hdrPath, bool linearHdr);
+    void saveIblCache(const std::string& hdrPath, bool linearHdr);
+    // Low 2 bits select the HDR decode stage; flag 4 skips only the Gaussian upper cap.
+    // Legacy LDR always uses mode 0 and ignores the HDR ablation setting.
+    uint32_t colorAccumMode() const
+    {
+        if (guiManager.colorPipeline != 1) return 0u;
+        return static_cast<uint32_t>(guiManager.hdrDecodeStage)
+             | (guiManager.hdrGaussianUpperClamp == 0 ? 4u : 0u);
+    }
+    // render.comp materialModel bits (0 in legacy LDR mode, which keeps the label table as is).
+    uint32_t materialModel() const
+    {
+        if (guiManager.colorPipeline != 1) return 0u;
+        uint32_t bits = 0u;
+        if (guiManager.hdrMeasuredF0)          bits |= 1u;
+        if (guiManager.hdrDiffuseTransmission) bits |= 2u;
+        if (bits && guiManager.showUndefinedMaterial) bits |= 4u;
+        return bits;
+    }
     void createCubeShadowImages();
     // Per-light shadow atlas (Phase 2): synchronous pre-pass renders each
     // shadow-casting light's depth map(s) into its atlas layer(s).

@@ -10,9 +10,16 @@ layout(push_constant) uniform PC {
     uint  numSamples;
     uint  outW;
     uint  outH;
+    uint  linearHdr;   // 0 = legacy per-texel Reinhard, 1 = linear HDR with filtered importance sampling
 };
 
 layout(local_size_x = 16, local_size_y = 16) in;
+
+float D_GGX(float NdotH, float a) {
+    float a2 = a * a;
+    float d  = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    return a2 / (PI * d * d);
+}
 
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
@@ -28,6 +35,38 @@ void main() {
 
     vec3  color  = vec3(0.0);
     float weight = 0.0;
+
+    if (linearHdr != 0u) {
+        // Filtered importance sampling (Krivanek & Colbert 2008): each GGX sample reads the
+        // raw-env mip whose texel matches the sample's solid angle, which keeps the tiny,
+        // very bright sources of HDR maps from turning into fireflies. Omega_p is the exact
+        // area of the mip-0 texel the sample lands in (poles are much smaller than average).
+        ivec2 rawSize = textureSize(envMapRaw, 0);
+        float maxLod  = float(textureQueryLevels(envMapRaw) - 1);
+        float minLod  = max(log2(float(rawSize.x) / float(outW)), 0.0);  // one output texel's footprint
+        float a       = roughness * roughness;
+        for (uint i = 0u; i < numSamples; i++) {
+            vec2 Xi = Hammersley(i, numSamples);
+            vec3 H  = ImportanceSampleGGX(Xi, roughness, N);
+            vec3 L  = normalize(2.0 * dot(V, H) * H - V);
+            float NdotL = max(dot(N, L), 0.0);
+            if (NdotL > 0.0) {
+                float lod = minLod;
+                if (a > 1e-4) {
+                    // V = N  =>  pdf(L) = D(NdotH) * NdotH / (4 * VdotH) = D / 4
+                    float pdf    = D_GGX(max(dot(N, H), 0.0), a) * 0.25;
+                    float omegaS = 1.0 / (float(numSamples) * pdf + 1e-12);
+                    float omegaP = equirectTexelSolidAngleAt(L, rawSize.x, rawSize.y);
+                    lod = max(0.5 * log2(omegaS / omegaP) + 1.0, minLod);
+                }
+                color  += textureLod(envMapRaw, dirToEquirect(L), min(lod, maxLod)).rgb * NdotL;
+                weight += NdotL;
+            }
+        }
+        imageStore(prefOut, px, vec4(color / max(weight, 1e-6), 1.0));
+        return;
+    }
+
     for (uint i = 0u; i < numSamples; i++) {
         vec2 Xi = Hammersley(i, numSamples);
         vec3 H  = ImportanceSampleGGX(Xi, roughness, N);

@@ -1,0 +1,60 @@
+[17:52:37] [I] Available physical devices:
+[17:52:37] [I] [0] Intel(R) Iris(R) Xe Graphics
+[17:52:37] [I] [1] NVIDIA GeForce RTX 3060 Laptop GPU
+[17:52:37] [I] Selected physical device (automatically): NVIDIA GeForce RTX 3060 Laptop GPU
+[17:52:37] [I] Loaded C:\Users\aresk\Desktop\ReLightGS-Vulkan\data\hotdog\hotdog.ply in 32ms
+[17:52:37] [I] Precomputed Cov3D
+[17:52:37] [I] AutoLabeler: loaded raw label cache from C:\Users\aresk\Desktop\ReLightGS-Vulkan\data\hotdog\hotdog.ply.labels.raw.bin
+[17:52:37] [I] AutoLabeler: loaded 240 capture debug records
+[17:52:41] [I] loadTransformsJson: loaded 10 frames from 'C:\Users\aresk\Desktop\ReLightGS-Vulkan\datasets\TensoIR\hotdog\transforms_val.json'
+[17:52:41] [I] runBatchEval: applied render settings from preset 'C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\presets\cap_off.json'
+[17:52:41] [I] loadEnvironmentMap: loading 'C:\Users\aresk\Desktop\ReLightGS-Vulkan\datasets\TensoIR\high_res_envmaps_2k\fireplace.hdr'
+[17:52:41] [I] loadEnvironmentMap: decoded 2048x1024 HDR (32 MB)
+[17:52:41] [I] loadEnvironmentMap: building raw mip chain + creating GPU image
+[17:52:41] [I] loadEnvironmentMap: raw image upload complete (12 mips)
+[17:52:41] [I] loadIblCache: loading from 'C:\Users\aresk\Desktop\ReLightGS-Vulkan\datasets\TensoIR\high_res_envmaps_2k\fireplace_ibl_hdr_prefiltered.bin'
+[17:52:41] [I] loadIblCache: loaded successfully
+[17:52:41] [I] loadEnvironmentMap: cache hit (linear HDR), skipping compute dispatches
+[17:52:43] [I] runBatchEval: relight -> C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight/fireplace/  + relight_white_bg/fireplace/ + relight_sky/fireplace/
+[17:52:43] [I] Reallocating sort buffers. 1 -> 23
+[17:52:43] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_white_bg/fireplace/r_0.png
+[17:52:43] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight/fireplace/r_0.png
+[17:52:44] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_sky/fireplace/r_0.png
+[17:52:44] [I] runBatchEval: 1/10: r_0
+[17:52:44] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_white_bg/fireplace/r_1.png
+[17:52:44] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight/fireplace/r_1.png
+[17:52:44] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_sky/fireplace/r_1.png
+[17:52:44] [I] runBatchEval: 2/10: r_1
+[17:52:44] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_white_bg/fireplace/r_2.png
+[17:52:44] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight/fireplace/r_2.png
+[17:52:44] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_sky/fireplace/r_2.png
+[17:52:44] [I] runBatchEval: 3/10: r_2
+[17:52:44] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_white_bg/fireplace/r_3.png
+[17:52:44] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight/fireplace/r_3.png
+[17:52:44] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_sky/fireplace/r_3.png
+[17:52:44] [I] runBatchEval: 4/10: r_3
+[17:52:44] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_white_bg/fireplace/r_4.png
+[17:52:44] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight/fireplace/r_4.png
+[17:52:44] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_sky/fireplace/r_4.png
+[17:52:44] [I] runBatchEval: 5/10: r_4
+[17:52:44] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_white_bg/fireplace/r_5.png
+[17:52:44] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight/fireplace/r_5.png
+[17:52:44] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_sky/fireplace/r_5.png
+[17:52:44] [I] runBatchEval: 6/10: r_5
+[17:52:45] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_white_bg/fireplace/r_6.png
+[17:52:45] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight/fireplace/r_6.png
+[17:52:45] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_sky/fireplace/r_6.png
+[17:52:45] [I] runBatchEval: 7/10: r_6
+[17:52:45] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_white_bg/fireplace/r_7.png
+[17:52:45] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight/fireplace/r_7.png
+[17:52:45] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_sky/fireplace/r_7.png
+[17:52:45] [I] runBatchEval: 8/10: r_7
+[17:52:45] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_white_bg/fireplace/r_8.png
+[17:52:45] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight/fireplace/r_8.png
+[17:52:45] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_sky/fireplace/r_8.png
+[17:52:45] [I] runBatchEval: 9/10: r_8
+[17:52:46] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_white_bg/fireplace/r_9.png
+[17:52:46] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight/fireplace/r_9.png
+[17:52:46] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_off/hotdog/relight_sky/fireplace/r_9.png
+[17:52:46] [I] runBatchEval: 10/10: r_9
+[17:52:46] [I] runBatchEval: complete (10 frames)

@@ -36,4 +36,40 @@ vec2 dirToEquirect(vec3 d) {
     return vec2(phi / (2.0 * PI) + 0.5, theta / PI + 0.5);
 }
 
+// Exact solid angle of one texel in equirect row `row` of a W×H map. Row j spans
+// latitude [(j/H - 0.5)π, ((j+1)/H - 0.5)π]; its band area is 2π·(sin lat1 - sin lat0),
+// split over W texels. Mirrored on the CPU for the raw-env mip weights.
+float equirectRowSolidAngle(int row, int W, int H) {
+    float lat0 = (float(row)       / float(H) - 0.5) * PI;
+    float lat1 = (float(row + 1)   / float(H) - 0.5) * PI;
+    return (2.0 * PI / float(W)) * (sin(lat1) - sin(lat0));
+}
+
+// Solid angle of the W×H texel that direction d falls in.
+float equirectTexelSolidAngleAt(vec3 d, int W, int H) {
+    int row = clamp(int(floor(dirToEquirect(d).y * float(H))), 0, H - 1);
+    return equirectRowSolidAngle(row, W, H);
+}
+
+// ── colour transforms (linear-HDR pipeline) ──────────────────────────────────
+
+vec3 srgbToLinear(vec3 c) {
+    c = max(c, vec3(0.0));   // keep pow() off negatives: mix() would propagate its NaN
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+
+vec3 linearToSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+
+// Final display tonemap on exposed linear radiance: 0 = clip (TensoIR/GS-IR protocol),
+// 1 = ACES fitted curve (Narkowicz 2015), for interactive viewing only.
+vec3 applyOutputTonemap(vec3 c, uint op) {
+    c = max(c, vec3(0.0));
+    if (op == 1u)
+        c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
+    return clamp(c, 0.0, 1.0);
+}
+
 #endif

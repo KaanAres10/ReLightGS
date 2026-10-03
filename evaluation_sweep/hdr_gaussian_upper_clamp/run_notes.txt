@@ -1,0 +1,36 @@
+Validation upper-clamp ablation, 2026-10-03
+
+Only the per-Gaussian upper cap changes. Both configurations retain the lower
+bound at zero, decode sRGB before blending, clamp the coverage-normalized final
+albedo to [0,1], and clip/sRGB-encode the final output. Exposure and environment
+intensity stay at 1.0, with all SH bands and semantic material labels enabled.
+The current method preset/default and the paper were not changed.
+
+Protocol: 4 scenes x 5 environments x 10 held-out validation views per variant,
+800 x 800. These are validation results using evaluation/evaluate.py and GS-IR's
+metric definitions; the original GS-IR test-only scripts were not used or edited.
+Normals were not rescored because this ablation changes colour accumulation only.
+
+Build: Release succeeded with 0 warnings and 0 errors (build.log).
+Baseline verification: 10/10 views identical to the preserved executable before
+this patch, and 200/200 pixel-identical images against the historical matching
+validation baseline. All 20 historical baseline metric files match exactly.
+See historical_baseline_parity.json. PNG file bytes can differ because renders
+also embed their presets; pixel parity is the relevant check.
+
+The 1 GiB free-disk guard stopped the first scoring process after 28 groups and
+the first resume after 30 groups total. Completed renders and metrics were saved
+and verified on resume. Exiting the scorer released temporary allocations.
+The runner was then changed to execute the same evaluator in a fresh subprocess
+per remaining group. Evaluator/rendering code, presets and inputs did not change.
+The earlier runner is archived as run_clamp_ablation_v1.py; manifest.json records
+both runner hashes, the reason for the update and the previously completed jobs.
+Python package versions are recorded in python_environment.json.
+
+An optional cleanup of newly generated auxiliary reference/smoke renders was
+rejected by automatic approval review as potential baseline-data deletion.
+Those files were retained. The experiment continued through scorer process
+isolation without deleting reference artifacts or lowering the disk reserve.
+
+Completed: all 40 groups, 400 frames, zero skips. Independent summary and
+preset-difference checks passed. See comparison.md and summary.json.

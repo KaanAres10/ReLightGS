@@ -121,27 +121,27 @@ def index_from_stem(stem: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def gt_relight_path(gt_dir: Path, idx: int, envmap: str) -> Path:
+def gt_relight_path(gt_dir: Path, idx: int, envmap: str, split: str = "test") -> Path:
     """Resolve GT relighting image. Tries TensoIR Synthetic layout first, then flat."""
-    # TensoIR Synthetic: test_NNN/rgba_<envmap>.png
-    p = gt_dir / f"test_{idx:03d}" / f"rgba_{envmap}.png"
+    # TensoIR Synthetic: <split>_NNN/rgba_<envmap>.png (split = test, or val for calibration)
+    p = gt_dir / f"{split}_{idx:03d}" / f"rgba_{envmap}.png"
     if p.exists():
         return p
     # Flat fallback: test/r_<idx>.png
     return gt_dir / "test" / f"r_{idx}.png"
 
 
-def gt_normal_path(gt_dir: Path, idx: int) -> Path:
+def gt_normal_path(gt_dir: Path, idx: int, split: str = "test") -> Path:
     """Resolve GT normal image. Tries TensoIR Synthetic layout first, then flat."""
-    # TensoIR Synthetic: test_NNN/normal.png
-    p = gt_dir / f"test_{idx:03d}" / "normal.png"
+    # TensoIR Synthetic: <split>_NNN/normal.png
+    p = gt_dir / f"{split}_{idx:03d}" / "normal.png"
     if p.exists():
         return p
     # Flat fallback: test/normals_r_<idx>.png
     return gt_dir / "test" / f"normals_r_{idx}.png"
 
 
-def eval_relight(renders_dir: Path, gt_dir: Path, envmap: str) -> dict:
+def eval_relight(renders_dir: Path, gt_dir: Path, envmap: str, split: str = "test") -> dict:
     psnr_vals, ssim_vals, lpips_vals = [], [], []
 
     lpips_fn = None
@@ -160,7 +160,7 @@ def eval_relight(renders_dir: Path, gt_dir: Path, envmap: str) -> dict:
             skipped += 1
             continue
 
-        gt_path = gt_relight_path(gt_dir, idx, envmap)
+        gt_path = gt_relight_path(gt_dir, idx, envmap, split)
         if not gt_path.exists():
             warnings.warn(f"GT not found: {gt_path}, skipping")
             skipped += 1
@@ -227,7 +227,7 @@ def _decode_composite_normalize(raw_rgb: np.ndarray, alpha: np.ndarray) -> np.nd
     return comp / np.where(norm > 1e-6, norm, 1.0)  # normalize after composite
 
 
-def eval_normal(renders_dir: Path, gt_dir: Path) -> dict:
+def eval_normal(renders_dir: Path, gt_dir: Path, split: str = "test") -> dict:
     mae_vals = []
 
     render_files = sorted(renders_dir.glob("*.png"))
@@ -242,7 +242,7 @@ def eval_normal(renders_dir: Path, gt_dir: Path) -> dict:
             skipped += 1
             continue
 
-        gt_path = gt_normal_path(gt_dir, idx)
+        gt_path = gt_normal_path(gt_dir, idx, split)
         if not gt_path.exists():
             warnings.warn(f"GT normal not found: {gt_path}, skipping")
             skipped += 1
@@ -290,16 +290,20 @@ def main():
                     help="Evaluation mode")
     ap.add_argument("--scene",    required=True, help="Scene name (e.g. lego)")
     ap.add_argument("--envmap",   default="",    help="Envmap name for relight mode (e.g. bridge)")
+    ap.add_argument("--split",    default="test", choices=["test", "val"],
+                    help="GT split: test (reported metrics) or val (held-out calibration, e.g. exposure sweep)")
+    ap.add_argument("--out-root", default="evaluation", type=Path,
+                    help="Metrics are written to <out-root>/<scene>/ (default keeps the canonical location)")
     args = ap.parse_args()
 
-    out_dir = Path("evaluation") / args.scene
+    out_dir = args.out_root / args.scene
     out_dir.mkdir(parents=True, exist_ok=True)
 
     if args.mode == "relight":
         if not args.envmap:
             sys.exit("--envmap is required for relight mode")
         print(f"Evaluating relighting ({args.envmap}) …")
-        metrics = eval_relight(args.renders, args.gt_dir, args.envmap)
+        metrics = eval_relight(args.renders, args.gt_dir, args.envmap, args.split)
         out_json = out_dir / f"metrics_relight_{args.envmap}.json"
         print(f"  PSNR:  {metrics['PSNR']:.2f} dB")
         print(f"  SSIM:  {metrics['SSIM']:.4f}")
@@ -311,7 +315,7 @@ def main():
 
     else:
         print("Evaluating normals …")
-        metrics = eval_normal(args.renders, args.gt_dir)
+        metrics = eval_normal(args.renders, args.gt_dir, args.split)
         out_json = out_dir / "metrics_normal.json"
         print(f"  Normal MAE: {metrics['Normal_MAE_deg']:.2f}°")
         print(f"  n_frames: {metrics['n_frames']}  skipped: {metrics['skipped']}")

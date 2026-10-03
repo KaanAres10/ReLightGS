@@ -1,6 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : enable
 #include "./common.glsl"
+#include "./ibl_utils.glsl"
 
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : enable
 //#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable
@@ -51,7 +52,27 @@ layout( push_constant ) uniform Constants
     uint  isoDepthEnabled;    // 1 = pick iso-opacity surface depth
     float isoDepthThreshold;  // transmittance threshold for iso-depth (default 0.7)
     uint  accumulateNormals;  // 1 = accumulate max-density plane normals into normal_accum
+    uint  colorAccumMode;     // low 2 bits: 0=raw LDR, 1=linear HDR, 2=display HDR; 4=skip Gaussian upper cap
+    uint  materialModel;      // linear HDR only (0 in LDR): bit0 = measured dielectric F0 per label,
+                              // bit1 = diffuse transmission per label, bit2 = uniform material override
 };
+
+// Measured dielectric F0 (Hoffman 2013, Table 1, from Real-Time Rendering 3rd ed.):
+// water 0.02, plastic/glass 0.03-0.05 (glTF default 0.04), high glass/ruby 0.08.
+float classDielectricF0(uint id) {
+    switch (id) {
+        case 23u: case 39u: case 48u: return 0.02;   // ice, snow, water
+        case 19u:                     return 0.08;   // gemstone
+        default:                      return 0.04;
+    }
+}
+
+// KHR_materials_diffuse_transmission factor: fraction of the non-specular light that is
+// transmitted. Green leaves reflect and transmit about equally in the visible (~10% each,
+// Brown & Gillespie 1995), so foliage uses 0.5; everything else is opaque.
+float classDiffuseTransmission(uint id) {
+    return (id == 16u) ? 0.5 : 0.0;   // foliage
+}
 
 layout (local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
 
@@ -126,8 +147,17 @@ void main() {
         }
 
         float contrib = alpha * T;
-        propDiffuse   += mats[vertex_key].diffuse   * contrib;
-        propSpecular  += mats[vertex_key].specular  * contrib;
+        float matDiff = mats[vertex_key].diffuse;
+        float matSpec = mats[vertex_key].specular;
+        if (materialModel != 0u) {
+            bool uniformMat = (materialModel & 4u) != 0u;
+            uint seg = mats[vertex_key].segmentId;
+            // F0 = 0.16 * s^2 in lit.comp, so store s = sqrt(F0 / 0.16).
+            if ((materialModel & 1u) != 0u && !uniformMat) matSpec = sqrt(classDielectricF0(seg) / 0.16);
+            if ((materialModel & 2u) != 0u) matDiff = uniformMat ? 0.0 : classDiffuseTransmission(seg);
+        }
+        propDiffuse   += matDiff * contrib;
+        propSpecular  += matSpec * contrib;
         propRoughness += mats[vertex_key].roughness * contrib;
         propMetallic  += mats[vertex_key].metallic  * contrib;
         if (contrib > bestContrib) {
@@ -136,7 +166,17 @@ void main() {
         }
 
         vec3 raw_color = attr[vertex_key].color_radii.xyz;
-        c_raw += raw_color * alpha * T;
+        // HDR colors are non-negative, with an upper cap of 1 by default. Flag 4
+        // removes only that upper cap for an ablation in either decode mode.
+        // Mode 1 linearizes before blending; mode 2 defers decoding to lit.comp.
+        // Only c_raw (-> lit pass) changes; c (unlit 3DGS view) stays display-space.
+        uint decodeMode = colorAccumMode & 3u;
+        vec3 accum_color = raw_color;
+        if (decodeMode != 0u)
+            accum_color = (colorAccumMode & 4u) != 0u
+                ? max(raw_color, 0.0) : clamp(raw_color, 0.0, 1.0);
+        if (decodeMode == 1u) accum_color = srgbToLinear(accum_color);
+        c_raw += accum_color * alpha * T;
         c += raw_color * alpha * T;
 
         float gsDepth;

@@ -1,0 +1,209 @@
+Change Dir: 'C:/Users/aresk/Desktop/ReLightGS-Vulkan/build/Release'
+
+Run Build Command(s): "C:/Program Files/Microsoft Visual Studio/2022/Community/MSBuild/Current/Bin/amd64/MSBuild.exe" apps/viewer/3dgs_viewer.vcxproj /p:Configuration=Release /p:Platform=x64 /p:VisualStudioVersion=17.0 /m:1 /v:n
+MSBuild version 17.14.23+b0019275e for .NET Framework
+Build started 10/3/2026 5:36:30 PM.
+
+Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\apps\viewer\3dgs_viewer.vcxproj" on node 1 (default targets).
+Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\apps\viewer\3dgs_viewer.vcxproj" (1) is building "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\ZERO_CHECK.vcxproj" (2) on node 1 (default targets).
+PrepareForBuild:
+  Structured output is enabled. The formatting of compiler diagnostics will reflect the error hierarchy. See https://aka.ms/cpp/structured-output for more details.
+InitializeBuildStatus:
+  Creating "x64\Release\ZERO_CHECK\ZERO_CHECK.tlog\unsuccessfulbuild" because "AlwaysCreate" was specified.
+  Touching "x64\Release\ZERO_CHECK\ZERO_CHECK.tlog\unsuccessfulbuild".
+PreBuildEvent:
+  Checking File Globs
+  setlocal
+  "C:\Program Files\CMake\bin\cmake.exe" -P C:/Users/aresk/Desktop/ReLightGS-Vulkan/build/Release/CMakeFiles/VerifyGlobs.cmake
+  if %errorlevel% neq 0 goto :cmEnd
+  :cmEnd
+  endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+  :cmErrorLevel
+  exit /b %1
+  :cmDone
+  if %errorlevel% neq 0 goto :VCEnd
+  :VCEnd
+CustomBuild:
+  All outputs are up-to-date.
+FinalizeBuildStatus:
+  Deleting file "x64\Release\ZERO_CHECK\ZERO_CHECK.tlog\unsuccessfulbuild".
+  Touching "x64\Release\ZERO_CHECK\ZERO_CHECK.tlog\ZERO_CHECK.lastbuildstate".
+Done Building Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\ZERO_CHECK.vcxproj" (default targets).
+Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\apps\viewer\3dgs_viewer.vcxproj" (1) is building "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\src\3dgs_cpp.vcxproj" (3) on node 1 (default targets).
+Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\src\3dgs_cpp.vcxproj" (3) is building "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\src\shaders\shaders.vcxproj" (4) on node 1 (default targets).
+Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\src\shaders\shaders.vcxproj" (4) is building "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\src\shaders\embedfile.vcxproj" (5) on node 1 (default targets).
+PrepareForBuild:
+  Structured output is enabled. The formatting of compiler diagnostics will reflect the error hierarchy. See https://aka.ms/cpp/structured-output for more details.
+InitializeBuildStatus:
+  Creating "embedfile.dir\Release\embedfile.tlog\unsuccessfulbuild" because "AlwaysCreate" was specified.
+  Touching "embedfile.dir\Release\embedfile.tlog\unsuccessfulbuild".
+CustomBuild:
+  All outputs are up-to-date.
+ClCompile:
+  All outputs are up-to-date.
+Link:
+  All outputs are up-to-date.
+  embedfile.vcxproj -> C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\src\shaders\Release\embedfile.exe
+FinalizeBuildStatus:
+  Deleting file "embedfile.dir\Release\embedfile.tlog\unsuccessfulbuild".
+  Touching "embedfile.dir\Release\embedfile.tlog\embedfile.lastbuildstate".
+Done Building Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\src\shaders\embedfile.vcxproj" (default targets).
+PrepareForBuild:
+  Structured output is enabled. The formatting of compiler diagnostics will reflect the error hierarchy. See https://aka.ms/cpp/structured-output for more details.
+InitializeBuildStatus:
+  Creating "x64\Release\shaders\shaders.tlog\unsuccessfulbuild" because "AlwaysCreate" was specified.
+  Touching "x64\Release\shaders\shaders.tlog\unsuccessfulbuild".
+CustomBuild:
+  "The build of 'C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\CMakeFiles\dc844c35579178ab1d460cf62a1ae8b4\shaders.h.rule' depends on 'C:\USERS\ARESK\DESKTOP\RELIGHTGS-VULKAN\BUILD\RELEASE\SHADERS\LIT.SPV' which is produced by the build of 'C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\CMakeFiles\dc844c35579178ab1d460cf62a1ae8b4\lit.spv.rule'. The items cannot be built in parallel."
+  "The build of 'C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\CMakeFiles\ec014b7a64f83352472afe8c02251d52\shaders.rule' depends on 'C:\USERS\ARESK\DESKTOP\RELIGHTGS-VULKAN\BUILD\RELEASE\SHADERS\SHADERS.H' which is produced by the build of 'C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\CMakeFiles\dc844c35579178ab1d460cf62a1ae8b4\shaders.h.rule'. The items cannot be built in parallel."
+  Generating ../../shaders/lit.spv
+  C:/Users/aresk/Desktop/ReLightGS-Vulkan/src/shaders/lit.comp
+  Generating ../../shaders/render.spv
+  C:/Users/aresk/Desktop/ReLightGS-Vulkan/src/shaders/render.comp
+  Generating ../../shaders/shaders.h
+FinalizeBuildStatus:
+  Deleting file "x64\Release\shaders\shaders.tlog\unsuccessfulbuild".
+  Touching "x64\Release\shaders\shaders.tlog\shaders.lastbuildstate".
+Done Building Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\src\shaders\shaders.vcxproj" (default targets).
+Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\src\3dgs_cpp.vcxproj" (3) is building "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\glfw-build\src\glfw.vcxproj" (6) on node 1 (default targets).
+PrepareForBuild:
+  Structured output is enabled. The formatting of compiler diagnostics will reflect the error hierarchy. See https://aka.ms/cpp/structured-output for more details.
+InitializeBuildStatus:
+  Creating "glfw.dir\Release\glfw.tlog\unsuccessfulbuild" because "AlwaysCreate" was specified.
+  Touching "glfw.dir\Release\glfw.tlog\unsuccessfulbuild".
+CustomBuild:
+  All outputs are up-to-date.
+ClCompile:
+  All outputs are up-to-date.
+Lib:
+  All outputs are up-to-date.
+  glfw.vcxproj -> C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\glfw-build\src\Release\glfw3.lib
+FinalizeBuildStatus:
+  Deleting file "glfw.dir\Release\glfw.tlog\unsuccessfulbuild".
+  Touching "glfw.dir\Release\glfw.tlog\glfw.lastbuildstate".
+Done Building Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\glfw-build\src\glfw.vcxproj" (default targets).
+Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\src\3dgs_cpp.vcxproj" (3) is building "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\spdlog-build\spdlog.vcxproj" (7) on node 1 (default targets).
+PrepareForBuild:
+  Structured output is enabled. The formatting of compiler diagnostics will reflect the error hierarchy. See https://aka.ms/cpp/structured-output for more details.
+InitializeBuildStatus:
+  Creating "spdlog.dir\Release\spdlog.tlog\unsuccessfulbuild" because "AlwaysCreate" was specified.
+  Touching "spdlog.dir\Release\spdlog.tlog\unsuccessfulbuild".
+CustomBuild:
+  All outputs are up-to-date.
+ClCompile:
+  All outputs are up-to-date.
+Lib:
+  All outputs are up-to-date.
+  spdlog.vcxproj -> C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\spdlog-build\Release\spdlog.lib
+FinalizeBuildStatus:
+  Deleting file "spdlog.dir\Release\spdlog.tlog\unsuccessfulbuild".
+  Touching "spdlog.dir\Release\spdlog.tlog\spdlog.lastbuildstate".
+Done Building Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\spdlog-build\spdlog.vcxproj" (default targets).
+PrepareForBuild:
+  Structured output is enabled. The formatting of compiler diagnostics will reflect the error hierarchy. See https://aka.ms/cpp/structured-output for more details.
+InitializeBuildStatus:
+  Creating "3dgs_cpp.dir\Release\3dgs_cpp.tlog\unsuccessfulbuild" because "AlwaysCreate" was specified.
+  Touching "3dgs_cpp.dir\Release\3dgs_cpp.tlog\unsuccessfulbuild".
+CustomBuild:
+  All outputs are up-to-date.
+ClCompile:
+  C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.38.33130\bin\HostX64\x64\CL.exe /c /I"C:\Users\aresk\Desktop\ReLightGS-Vulkan\include\3dgs" /I"C:\Users\aresk\Desktop\ReLightGS-Vulkan\src\third_party" /I"C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\glm-src" /I"C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\imgui-src" /I"C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\imgui-src\backends" /I"C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\spdlog-src\include" /I"C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\shaders" /I"C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\stb-src" /I"C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\glfw-src\include" /nologo /W1 /WX- /diagnostics:column /O2 /Ob2 /D _MBCS /D WIN32 /D _WINDOWS /D NDEBUG /D VKGS_ENABLE_GLFW /D VULKAN_HPP_NO_SPACESHIP_OPERATOR /D SPDLOG_COMPILED_LIB /D "CMAKE_INTDIR=\"Release\"" /EHsc /MD /std:c++20 /Fo"3dgs_cpp.dir\Release\\" /Fd"C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\src\Release\3dgs_cpp.pdb" /external:W0 /TP /errorReport:queue  /external:I "C:/VulkanSDK/1.4.328.1/include" "C:\Users\aresk\Desktop\ReLightGS-Vulkan\src\3dgs.cpp" "C:\Users\aresk\Desktop\ReLightGS-Vulkan\src\GSScene.cpp" "C:\Users\aresk\Desktop\ReLightGS-Vulkan\src\GUIManager.cpp" "C:\Users\aresk\Desktop\ReLightGS-Vulkan\src\Renderer.cpp"
+  3dgs.cpp
+  GLM: GLM_SWIZZLE is deprecated, use GLM_FORCE_SWIZZLE instead.
+  GSScene.cpp
+  GUIManager.cpp
+  Renderer.cpp
+  GLM: GLM_SWIZZLE is deprecated, use GLM_FORCE_SWIZZLE instead.
+  Generating Code...
+Lib:
+  C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.38.33130\bin\HostX64\x64\Lib.exe /OUT:"C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\src\Release\3dgs_cpp.lib" /NOLOGO /MACHINE:X64  /machine:x64 3dgs_cpp.dir\Release\3dgs.obj
+  3dgs_cpp.dir\Release\AutoLabeler.obj
+  3dgs_cpp.dir\Release\GSScene.obj
+  3dgs_cpp.dir\Release\GUIManager.obj
+  3dgs_cpp.dir\Release\Renderer.obj
+  3dgs_cpp.dir\Release\StbImpl.obj
+  3dgs_cpp.dir\Release\Buffer.obj
+  3dgs_cpp.dir\Release\DescriptorSet.obj
+  3dgs_cpp.dir\Release\ImguiManager.obj
+  3dgs_cpp.dir\Release\QueryManager.obj
+  3dgs_cpp.dir\Release\Shader.obj
+  3dgs_cpp.dir\Release\Swapchain.obj
+  3dgs_cpp.dir\Release\Utils.obj
+  3dgs_cpp.dir\Release\VMA.obj
+  3dgs_cpp.dir\Release\VulkanContext.obj
+  3dgs_cpp.dir\Release\ComputePipeline.obj
+  3dgs_cpp.dir\Release\Pipeline.obj
+  3dgs_cpp.dir\Release\GLFWWindow.obj
+  3dgs_cpp.dir\Release\imgui_impl_glfw.obj
+  3dgs_cpp.dir\Release\imgui_impl_vulkan.obj
+  3dgs_cpp.dir\Release\imgui.obj
+  3dgs_cpp.dir\Release\imgui_demo.obj
+  3dgs_cpp.dir\Release\imgui_draw.obj
+  3dgs_cpp.dir\Release\imgui_tables.obj
+  3dgs_cpp.dir\Release\imgui_widgets.obj
+  3dgs_cpp.dir\Release\ImGuizmo.obj
+  3dgs_cpp.dir\Release\implot.obj
+  3dgs_cpp.dir\Release\implot_demo.obj
+  3dgs_cpp.dir\Release\implot_items.obj
+  3dgs_cpp.vcxproj -> C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\src\Release\3dgs_cpp.lib
+FinalizeBuildStatus:
+  Deleting file "3dgs_cpp.dir\Release\3dgs_cpp.tlog\unsuccessfulbuild".
+  Touching "3dgs_cpp.dir\Release\3dgs_cpp.tlog\3dgs_cpp.lastbuildstate".
+Done Building Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\src\3dgs_cpp.vcxproj" (default targets).
+Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\apps\viewer\3dgs_viewer.vcxproj" (1) is building "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\fmt-build\fmt.vcxproj" (8) on node 1 (default targets).
+PrepareForBuild:
+  Structured output is enabled. The formatting of compiler diagnostics will reflect the error hierarchy. See https://aka.ms/cpp/structured-output for more details.
+InitializeBuildStatus:
+  Creating "fmt.dir\Release\fmt.tlog\unsuccessfulbuild" because "AlwaysCreate" was specified.
+  Touching "fmt.dir\Release\fmt.tlog\unsuccessfulbuild".
+CustomBuild:
+  All outputs are up-to-date.
+ClCompile:
+  All outputs are up-to-date.
+Lib:
+  All outputs are up-to-date.
+  fmt.vcxproj -> C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\fmt-build\Release\fmt.lib
+FinalizeBuildStatus:
+  Deleting file "fmt.dir\Release\fmt.tlog\unsuccessfulbuild".
+  Touching "fmt.dir\Release\fmt.tlog\fmt.lastbuildstate".
+Done Building Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\fmt-build\fmt.vcxproj" (default targets).
+Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\apps\viewer\3dgs_viewer.vcxproj" (1) is building "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\libenvpp-build\libenvpp.vcxproj" (9) on node 1 (default targets).
+PrepareForBuild:
+  Structured output is enabled. The formatting of compiler diagnostics will reflect the error hierarchy. See https://aka.ms/cpp/structured-output for more details.
+InitializeBuildStatus:
+  Creating "libenvpp.dir\Release\libenvpp.tlog\unsuccessfulbuild" because "AlwaysCreate" was specified.
+  Touching "libenvpp.dir\Release\libenvpp.tlog\unsuccessfulbuild".
+CustomBuild:
+  All outputs are up-to-date.
+ClCompile:
+  All outputs are up-to-date.
+Lib:
+  All outputs are up-to-date.
+  libenvpp.vcxproj -> C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\libenvpp-build\Release\libenvpp.lib
+FinalizeBuildStatus:
+  Deleting file "libenvpp.dir\Release\libenvpp.tlog\unsuccessfulbuild".
+  Touching "libenvpp.dir\Release\libenvpp.tlog\libenvpp.lastbuildstate".
+Done Building Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\_deps\libenvpp-build\libenvpp.vcxproj" (default targets).
+PrepareForBuild:
+  Structured output is enabled. The formatting of compiler diagnostics will reflect the error hierarchy. See https://aka.ms/cpp/structured-output for more details.
+InitializeBuildStatus:
+  Creating "3dgs_viewer.dir\Release\3dgs_viewer.tlog\unsuccessfulbuild" because "AlwaysCreate" was specified.
+  Touching "3dgs_viewer.dir\Release\3dgs_viewer.tlog\unsuccessfulbuild".
+CustomBuild:
+  All outputs are up-to-date.
+ClCompile:
+  All outputs are up-to-date.
+Link:
+  C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.38.33130\bin\HostX64\x64\link.exe /OUT:"C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\apps\viewer\Release\3dgs_viewer.exe" /INCREMENTAL:NO /NOLOGO "..\..\_deps\libenvpp-build\Release\libenvpp.lib" ..\..\src\Release\3dgs_cpp.lib "..\..\_deps\fmt-build\Release\fmt.lib" "C:\VulkanSDK\1.4.328.1\Lib\vulkan-1.lib" "..\..\_deps\glfw-build\src\Release\glfw3.lib" "..\..\_deps\spdlog-build\Release\spdlog.lib" Comdlg32.lib kernel32.lib user32.lib gdi32.lib winspool.lib shell32.lib ole32.lib oleaut32.lib uuid.lib comdlg32.lib advapi32.lib /MANIFEST /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /manifest:embed /PDB:"C:/Users/aresk/Desktop/ReLightGS-Vulkan/build/Release/apps/viewer/Release/3dgs_viewer.pdb" /SUBSYSTEM:CONSOLE /TLBID:1 /ENTRY:"mainCRTStartup" /IMPLIB:"C:/Users/aresk/Desktop/ReLightGS-Vulkan/build/Release/apps/viewer/Release/3dgs_viewer.lib" /MACHINE:X64  /machine:x64 3dgs_viewer.dir\Release\main.obj
+  3dgs_viewer.vcxproj -> C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\apps\viewer\Release\3dgs_viewer.exe
+FinalizeBuildStatus:
+  Deleting file "3dgs_viewer.dir\Release\3dgs_viewer.tlog\unsuccessfulbuild".
+  Touching "3dgs_viewer.dir\Release\3dgs_viewer.tlog\3dgs_viewer.lastbuildstate".
+Done Building Project "C:\Users\aresk\Desktop\ReLightGS-Vulkan\build\Release\apps\viewer\3dgs_viewer.vcxproj" (default targets).
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:47.91
+

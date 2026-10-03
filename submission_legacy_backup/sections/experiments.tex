@@ -1,0 +1,431 @@
+\section{\uppercase{Experiments}}
+\label{sec:experiments}
+
+\noindent\textbf{Dataset.}
+We evaluate our method, \textsc{ReLightGS}, on the TensoIR Synthetic
+dataset~\cite{Jin_2023_CVPR}. The evaluation uses the four object-centric
+scenes \textit{armadillo}, \textit{ficus}, \textit{hotdog}, and \textit{lego}.
+Following the evaluation protocol used by GS-IR~\cite{Liang_2024_CVPR}, each
+scene is evaluated under five high-dynamic-range (HDR) environment maps: \textit{bridge},
+\textit{city}, \textit{fireplace}, \textit{forest}, and \textit{night}.
+Reported relighting scores are averaged over these illumination conditions.
+
+\noindent\textbf{Baselines.}
+We compare against five inverse-rendering baselines reported in the GS-IR
+evaluation~\cite{Liang_2024_CVPR}: NeRFactor~\cite{10.1145/3478513.3480496},
+InvRender~\cite{Zhang_2022_CVPR}, NVDiffrec~\cite{Munkberg_2022_CVPR},
+TensoIR~\cite{Jin_2023_CVPR}, and GS-IR~\cite{Liang_2024_CVPR}. The first four
+methods are neural-field or optimization-based inverse-rendering approaches that
+recover geometry, material, and illumination from the original multi-view
+training images. GS-IR is a Gaussian-based inverse-rendering method that
+optimizes relightable properties on top of a 3DGS representation. In contrast,
+\textsc{ReLightGS} operates on an already trained vanilla 3DGS
+representation.
+
+\noindent\textbf{Metrics.}
+For metrics, we evaluate geometry quality using mean angular error (MAE$\downarrow$) of the
+estimated normals, measured in degrees. Relighting quality is measured using
+peak signal-to-noise ratio (PSNR$\uparrow$), structural similarity index
+measure (SSIM$\uparrow$), and learned perceptual image patch similarity
+(LPIPS$\downarrow$)~\cite{Zhang_2018_CVPR}. Lower MAE and LPIPS indicate better
+normal and perceptual quality, while higher PSNR and SSIM indicate better image
+fidelity.
+
+\noindent\textbf{Implementation details.}
+\textsc{ReLightGS} is implemented in Vulkan by extending the
+\texttt{3DGS.cpp} renderer~\cite{gao_3dgscpp}. For evaluation, we use vanilla 3DGS scenes trained for 30,000 iterations with the original 3D Gaussian Splatting implementation~\cite{graphdeco_3dgs_code}, and load the exported \texttt{.ply} files into our Vulkan renderer.
+All reported experiments were run on a laptop GPU with an NVIDIA RTX 3060.
+Material-label assignment is enabled, so Gaussians receive approximate PBR
+parameters from the assigned material labels. Since the benchmark evaluates relighting under HDR environment maps rather than inserted local lights, screen-space ambient occlusion and shadow mapping are disabled in the reported quantitative results. The relighting pass is driven by the environment map
+together with the constructed scene cues: depth, normals, and assigned material
+parameters. We set the environment map intensity to $5.0$ empirically for all
+reported results.
+
+\subsection{Results}
+\label{sec:exp-results}
+
+\noindent\textbf{Qualitative evaluation.}
+We perform qualitative comparisons for normal reconstruction and environment-map relighting. Figure~\ref{fig:qualitative-normal} compares normal maps on the \textit{ficus} and \textit{lego} scenes. TensoIR produces the cleanest results and remains closest to the ground truth, while GS-IR shows visible artifacts and normal-direction errors in some regions. Our method preserves the surface orientation more consistently than GS-IR in these examples, although the recovered normals appear thicker around fine details.
+
+Figure~\ref{fig:qualitative-relight-lego} compares relighting on the \textit{lego} scene under the \textit{city} and \textit{night} HDR environment maps. Our method produces reasonable relighting results from the fixed 3DGS representation. However, the visual appearance is still affected by illumination baked into the original Gaussian colors.
+
+\medskip
+\noindent\textbf{Quantitative evaluation.}
+Table~\ref{tab:comparison} reports the averaged quantitative comparison on the
+TensoIR Synthetic dataset using the baseline methods introduced in
+Sec.~\ref{sec:experiments}.
+
+
+\newcommand{\thickcline}[1]{%
+  \noalign{\global\arrayrulewidth=1.2pt}%
+  \cline{#1}%
+  \noalign{\global\arrayrulewidth=0.4pt}%
+}
+
+\newcommand{\thickpartialhline}{%
+  \noalign{\global\arrayrulewidth=1.2pt}%
+  \hhline{~-----}%
+  \noalign{\global\arrayrulewidth=0.4pt}%
+}
+
+\begin{table*}[t]
+\centering
+\caption{Quantitative comparison on the TensoIR Synthetic dataset. Baseline
+results are adapted from GS-IR~\cite{Liang_2024_CVPR}. Relighting metrics are
+averaged over five HDR environment maps: \textit{bridge}, \textit{city},
+\textit{fireplace}, \textit{forest}, and \textit{night}. For each metric, the best result is shown with the darkest highlight, followed by lighter highlights for the second-best and third-best results.}
+\label{tab:comparison}
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.08}
+\small
+\begin{tabular}{@{}c l|c|ccc@{\hspace{\tabcolsep}}}
+\thickpartialhline
+&
+\multirow{2}{*}{Method}
+& \multirow{2}{*}{\begin{tabular}[c]{@{}c@{}}Normal\\MAE$\downarrow$\end{tabular}}
+& \multicolumn{3}{c}{Relight} \\
+&
+&
+& PSNR$\uparrow$
+& SSIM$\uparrow$
+& LPIPS$\downarrow$ \\
+\hhline{~-----}
+
+\ldelim\{{4}{*}[\scriptsize\begin{tabular}{@{}l@{}}Neural field\\based rendering\end{tabular}]
+& NeRFactor
+& \cellcolor{rank4}6.314
+& \cellcolor{rank4}23.383
+& \cellcolor{rank2}0.908
+& \cellcolor{rank4}0.131 \\
+
+& InvRender
+& \cellcolor{rank3}5.074
+& \cellcolor{rank3}23.973
+& \cellcolor{rank3}0.901
+& \cellcolor{rank3}0.101 \\
+
+& NVDiffrec
+& \cellcolor{rank4}6.078
+& \cellcolor{rank4}19.880
+& \cellcolor{rank4}0.879
+& \cellcolor{rank3}0.104 \\
+
+& TensoIR
+& \cellcolor{rank1}4.100
+& \cellcolor{rank1}28.580
+& \cellcolor{rank1}0.944
+& \cellcolor{rank1}0.081 \\
+
+\hhline{~-----}
+
+\ldelim\{{2}{*}[\scriptsize\begin{tabular}{@{}l@{}}Gaussian splat\\ based rendering\end{tabular}]
+& GS-IR
+& \cellcolor{rank2}4.948
+& \cellcolor{rank3}24.374
+& \cellcolor{rank3}0.885
+& \cellcolor{rank2}0.096 \\
+
+& Ours
+& \cellcolor{rank2}4.780
+& \cellcolor{rank2}25.920
+& \cellcolor{rank2}0.906
+& \cellcolor{rank2}0.095 \\
+
+\thickpartialhline
+\end{tabular}
+\end{table*}
+
+\newcommand{\thickhline}{%
+  \noalign{\global\arrayrulewidth=1.2pt}%
+  \hline
+  \noalign{\global\arrayrulewidth=0.4pt}%
+}
+\begin{table*}[t]
+\centering
+\caption{Quantitative ablation on material-label assignment. Without labels, all Gaussians use a single default material. With labels, Gaussians receive approximate PBR parameters from the assigned material classes. The darker highlight indicates the better result.}
+\label{tab:ablation-material-labels}
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.08}
+\small
+\begin{tabular}{@{}l|c|ccc@{\hspace{\tabcolsep}}}
+\thickhline
+\multirow{2}{*}{Variant}
+& \multirow{2}{*}{\begin{tabular}[c]{@{}c@{}}Normal\\MAE$\downarrow$\end{tabular}}
+& \multicolumn{3}{c}{Relight} \\
+&
+& PSNR$\uparrow$
+& SSIM$\uparrow$
+& LPIPS$\downarrow$ \\
+\hline
+
+w/o material labels
+& \cellcolor{rank2}4.78
+& \cellcolor{rank2}24.58
+& \cellcolor{rank2}0.8836
+& \cellcolor{rank2}0.1106 \\
+
+w/ material labels
+& \cellcolor{rank1}4.78
+& \cellcolor{rank1}25.92
+& \cellcolor{rank1}0.9060
+& \cellcolor{rank1}0.0950 \\
+
+\hline
+Improvement
+& --
+& +1.34
+& +0.0224
+& $-0.0156$ \\
+\thickhline
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\setlength{\tabcolsep}{8pt}
+\renewcommand{\arraystretch}{1.0}
+
+% ---------- Shared crops ----------
+\newcommand{\qFicusCrop}[1]{%
+  \fcolorbox{red}{white}{%
+    \includegraphics[
+      width=0.75cm,
+      trim=250 500 450 150,
+      clip
+    ]{figures/#1}%
+  }%
+}
+
+\newcommand{\qLegoCrop}[1]{%
+  \fcolorbox{blue}{white}{%
+    \includegraphics[
+      width=0.75cm,
+      trim=250 300 360 260,
+      clip
+    ]{figures/#1}%
+  }%
+}
+
+% ---------- Ficus ----------
+\newcommand{\qFicusPlain}[1]{%
+  \adjustbox{valign=c}{%
+    \begin{overpic}[height=3.0cm,keepaspectratio]{figures/#1}
+      \put(0,30){%
+        \setlength{\fboxsep}{0pt}%
+        \setlength{\fboxrule}{0.8pt}%
+        \qFicusCrop{#1}%
+      }%
+    \end{overpic}%
+  }%
+}
+
+\newcommand{\qFicusGT}[1]{%
+  \adjustbox{valign=c}{%
+    \begin{overpic}[height=3.0cm,keepaspectratio]{figures/#1}
+      \put(30,65){%
+        \color{red}\setlength{\unitlength}{1pt}%
+        \framebox(12,12){}%
+      }%
+      \put(0,30){%
+        \setlength{\fboxsep}{0pt}%
+        \setlength{\fboxrule}{0.8pt}%
+        \qFicusCrop{#1}%
+      }%
+    \end{overpic}%
+  }%
+}
+
+% ---------- Lego ----------
+\newcommand{\qLegoPlain}[1]{%
+  \adjustbox{valign=c}{%
+    \begin{overpic}[height=3.0cm,keepaspectratio]{figures/#1}
+      \put(-10,15){%
+        \setlength{\fboxsep}{0pt}%
+        \setlength{\fboxrule}{0.8pt}%
+        \qLegoCrop{#1}%
+      }%
+    \end{overpic}%
+  }%
+}
+
+\newcommand{\qLegoGT}[1]{%
+  \adjustbox{valign=c}{%
+    \begin{overpic}[height=3.0cm,keepaspectratio]{figures/#1}
+      \put(35,45){%
+        \color{blue}\setlength{\unitlength}{1pt}%
+        \framebox(18,18){}%
+      }%
+      \put(-10,15){%
+        \setlength{\fboxsep}{0pt}%
+        \setlength{\fboxrule}{0.8pt}%
+        \qLegoCrop{#1}%
+      }%
+    \end{overpic}%
+  }%
+}
+
+\newcommand{\qSceneLabel}[1]{%
+  \adjustbox{valign=c}{\textit{#1}}%
+}
+
+\begin{tabular}{@{}c c c c c@{}}
+& \textbf{TensoIR}
+& \textbf{GS-IR}
+& \textbf{Ours}
+& \textbf{GT} \\[3pt]
+
+\qSceneLabel{Ficus}
+& \qFicusPlain{TensoIR_ficus_normal.png}
+& \qFicusPlain{GS-IR_ficus_normal.png}
+& \qFicusPlain{RelightGS_ficus_normal.png}
+& \qFicusGT{GT_ficus_normal.png} \\[5pt]
+
+\qSceneLabel{Lego}
+& \qLegoPlain{TensoIR_lego_normal.png}
+& \qLegoPlain{GS-IR_lego_normal.png}
+& \qLegoPlain{RelightGS_lego_normal.png}
+& \qLegoGT{GT_lego_normal.png} \\
+
+\end{tabular}
+
+\caption{Qualitative comparison of normal reconstruction on the \textit{ficus} and \textit{lego} scenes from the TensoIR Synthetic dataset.}
+\label{fig:qualitative-normal}
+\end{figure*}
+
+
+
+
+\begin{figure*}[t]
+\centering
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.0}
+
+\newcommand{\relimg}[1]{%
+  \adjustbox{valign=c}{\includegraphics[height=3.0cm]{figures/#1}}%
+}
+
+\newcommand{\envcell}[2]{%
+  \adjustbox{valign=c}{%
+    \begin{tabular}{@{}c@{}}
+      \textit{#1}\\[3pt]
+      \includegraphics[width=0.13\textwidth,height=1.0cm,keepaspectratio]{figures/#2}
+    \end{tabular}%
+  }%
+}
+
+\begin{tabular}{@{}c c c c c@{}}
+& \textbf{TensoIR}
+& \textbf{GS-IR}
+& \textbf{Ours}
+& \textbf{GT} \\[3pt]
+
+\envcell{city}{city.png}
+& \relimg{TensoIR_lego_city.png}
+& \relimg{GS-IR_lego_city.png}
+& \relimg{RelightGS_lego_city.png}
+& \relimg{GT_lego_city.png} \\[4pt]
+
+\envcell{night}{night.png}
+& \relimg{TensoIR_lego_night.png}
+& \relimg{GS-IR_lego_night.png}
+& \relimg{RelightGS_lego_night.png}
+& \relimg{GT_lego_night.png} \\
+
+\end{tabular}
+
+\caption{Qualitative relighting comparisons on the \textit{lego} scene from the TensoIR Synthetic dataset under the \textit{city} and \textit{night} HDR
+environment maps.}
+\label{fig:qualitative-relight-lego}
+\end{figure*}
+
+
+TensoIR achieves the best overall scores, reflecting the advantage of full inverse-rendering methods that explicitly optimize geometry, material, and illumination. Despite the post-hoc setting, Ours ranks second overall in normal MAE, relighting PSNR, and LPIPS. For SSIM, Ours ranks third overall, but remains very close to the second-best result, with 0.906 compared to NeRFactor's 0.908. Compared with the Gaussian-based GS-IR baseline, Ours improves the averaged results over the four scenes, with relighting PSNR from 24.374 to 25.920 and SSIM from 0.885 to 0.906, while reducing LPIPS from 0.096 to 0.095 and slightly improving normal MAE from 4.948 to 4.780. More detailed per-scene results are provided in the appendix.
+
+These results indicate that useful geometric and appearance cues can be
+recovered from a fixed exported 3DGS representation for environment-map
+relighting. Although Ours does not fully match inverse-rendering approaches such as TensoIR, it provides competitive relighting quality without access to the original multi-view images and without retraining.
+
+
+\subsection{Ablation Study}
+\label{sec:exp-ablation}
+
+\noindent\textbf{Effect of material-label assignment.}
+We evaluate the effect of material-label assignment by comparing the full
+pipeline against a variant without assigned material labels. Both variants use the
+same trained vanilla 3DGS scenes, reconstructed depth, estimated normals, HDR
+environment maps, and renderer settings. The only difference is the material
+parameters. In the labeled variant, each Gaussian receives approximate PBR
+parameters from its assigned material class. In the non-labeled variant, all
+Gaussians use the same default material values:
+diffuse $=0.5$, specular $=0.5$, roughness $=0.5$, and metallic $=0.5$.
+
+
+Table~\ref{tab:ablation-material-labels} shows the effect of material-label assignment. PSNR increases from $24.58$ to $25.92$, SSIM from
+$0.8836$ to $0.9060$, and LPIPS decreases from $0.1106$ to $0.0950$. Normal MAE
+remains unchanged because the material-label stage does not affect normal estimation. This shows that material labels improve the environment-map relighting. A full per-scene comparison is provided in the appendix.
+
+\begin{figure}[t]
+\centering
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.0}
+
+\newcommand{\bikecrop}[1]{%
+  \fcolorbox{green}{white}{%
+    \includegraphics[
+      width=0.75cm,
+      trim=300 120 800 700,
+      clip
+    ]{figures/#1}%
+  }%
+}
+
+% no source box, only zoom crop
+\newcommand{\bikezoomplain}[1]{%
+  \begin{overpic}[width=0.46\linewidth]{figures/#1}
+    \put(0,0){%
+      \setlength{\fboxsep}{0pt}%
+      \setlength{\fboxrule}{0.8pt}%
+      \bikecrop{#1}%
+    }
+  \end{overpic}%
+}
+
+% source box + zoom crop
+\newcommand{\bikezoomboxed}[1]{%
+  \begin{overpic}[width=0.46\linewidth]{figures/#1}
+    % source region on the tire
+    \put(22,12){%
+      \color{green}\setlength{\unitlength}{1pt}%
+      \framebox(15,15){}%
+    }
+    % zoomed crop
+    \put(0,0){%
+      \setlength{\fboxsep}{0pt}%
+      \setlength{\fboxrule}{0.8pt}%
+      \bikecrop{#1}%
+    }
+  \end{overpic}%
+}
+
+\begin{tabular}{cc}
+\textbf{w/o material labels} & \textbf{w/ material labels} \\
+\bikezoomplain{bike_no_labels.png} & \bikezoomboxed{bike_labels.png} \\
+\end{tabular}
+
+\caption{Qualitative ablation on material-label assignment for the
+\textit{bicycle} scene from the Mip-NeRF 360 dataset. The labeled result
+produces more appropriate material variation, but can also introduce local artifacts due to material-label bleeding into nearby regions.}
+\label{fig:bike-material-ablation}
+\end{figure}
+
+
+We also test the effect qualitatively on the \textit{bicycle} scene from the Mip-NeRF 360 dataset, as shown in Figure~\ref{fig:bike-material-ablation}. For this real-scene comparison, the non-labeled variant is given a stronger default material setting, with diffuse $=0.7$, roughness $=0.7$, specular $=0.1$, and metallic $=0.0$, so that the baseline already produces a reasonable appearance. Even with this improved default, the labeled variant produces more material-dependent variation, especially around the bicycle tires. However, approximate label assignment can cause material-label bleeding around the spokes and surrounding grass, introducing local artifacts.
+This highlights the material-label assignment trade-off.
+\subsection{Limitations and Failure Cases}
+\label{sec:limitations}
+
+Although our method can produce plausible relighting from fixed Gaussian scenes, several limitations remain. We provide visual examples of these failure cases in the appendix. First, the reconstructed normals can become overly smooth. As shown in Figure~\ref{fig:appendix-failure-armadillo-normal}, the \textit{armadillo} normal map preserves the overall surface orientation, but fine geometric details are partly smoothed out compared with the ground truth and inverse-rendering baselines. 
+
+Second, the original Gaussian colors can still contain baked illumination as we use spherical-harmonic appearance for albedo. This limits how completely the scene appearance can be changed under a new environment map. In the \textit{ficus} relighting example in Figure~\ref{fig:appendix-failure-ficus-relight}, a yellowish tint remains in parts of the plant appearance, even though the target ground truth has a different lighting balance. 
+
+Finally, because material-label assignment is approximate, some Gaussians may be assigned incorrect material classes, introducing material variations that may not match the true scene.

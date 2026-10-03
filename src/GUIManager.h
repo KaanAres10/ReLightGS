@@ -16,6 +16,8 @@ public:
     static void init();
 
     void buildGui();
+    // Colour pipeline / exposure / tonemap widgets, shared by the main and Material Lab panels.
+    void colorPipelineControls(const char *idSuffix);
     void buildSceneGridAndAxes();
 
     static void pushTextMetric(const std::string &name, float value);
@@ -278,10 +280,27 @@ public:
 
     bool        envMapEnabled       = false;
     bool        envMapSkyboxEnabled = false;
-    float       envMapIntensity     = 5.0f;
+    float       envMapIntensity     = 1.0f;   // linear-HDR default; legacy LDR presets store 5.0
     char        envMapPath[512]     = {};
     std::string pendingEnvMapPath;
     bool        envMapLoaded        = false;  // set by Renderer after successful HDR load
+
+    // Colour pipeline. 0 = legacy LDR (per-texel Reinhard env, display-space colour, no
+    // output encode). 1 = linear HDR (linearized Gaussian colour, linear HDR IBL, linear
+    // compositing, exposure -> tonemap -> sRGB once at the end); the default.
+    // Presets without a "color_pipeline" key predate it and load as legacy LDR.
+    int         colorPipeline       = 1;
+    float       exposure            = 1.0f;
+    int         outputTonemap       = 0;      // 0 = clip, 1 = ACES fitted
+    int         hdrDecodeStage      = 1;      // 1 = per-Gaussian linearization, 2 = post-composite
+    int         hdrGaussianUpperClamp = 1;    // 0 = remove only the per-Gaussian upper cap (ablation)
+    int         hdrCompositeSpace   = 0;      // 0 = linear compositing, 1 = display-space (A/B)
+    // Material model in linear HDR. Defaults = the paper's method (glTF convention: the observed
+    // colour is the diffuse reflectance). Measured F0 lowered val PSNR; foliage transmission was
+    // neutral on TensoIR and darkened dense foliage on real scenes, so both stay off.
+    int         hdrDiffuseWeight    = 0;      // 1 = scale albedo by the material diffuse weight, 0 = albedo as is
+    int         hdrMeasuredF0       = 0;      // 1 = dielectric F0 from measured per-label values (0.04 default)
+    int         hdrDiffuseTransmission = 0;   // 1 = thin-surface diffuse transmission per label (foliage)
 
     float       envMapRotationX        = 90.0f;
     float       envMapRotationY        = 0.0f;

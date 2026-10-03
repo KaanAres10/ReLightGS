@@ -30,6 +30,10 @@ public:
         uint32_t    evalWidth  = 800;
         uint32_t    evalHeight = 800;
         std::string evalPreset;             // path to preset PNG — applies render settings (iso-depth, filter, env intensity/rotation, AO) without changing scene/camera
+        std::string evalOut = "evaluation"; // output root; renders go to <evalOut>/<scene>/...
+        int         colorPipeline = -1;     // --color-pipeline: -1 = default/preset, 0 = legacy LDR, 1 = linear HDR (overrides presets)
+        int         diffuseTransmission = -1; // --diffuse-transmission: -1 = default/preset, 0 = off, 1 = on (overrides presets)
+        std::string snapshot;               // --snapshot: render one frame of the loaded scene/preset to this PNG and exit
 
         // Video capture mode (activated when videoCapture is non-empty)
         std::string videoCapture;             // output directory for pipeline demo video frames
@@ -42,6 +46,7 @@ public:
         // Original-vs-relit comparison capture (activated when compareDemo is non-empty):
         // orbits once and writes matched orig/ (raw 3DGS) + relit/ frame pairs for a wipe.
         std::string compareDemo;
+        std::string compareLighting;          // --compare-lighting "ambient,intensity": override its fill and spot light
     };
 
     explicit VulkanSplatting(RendererConfiguration configuration) : configuration(configuration) {}

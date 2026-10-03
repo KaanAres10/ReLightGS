@@ -1338,6 +1338,10 @@ void Renderer::initialize()
 {
     initializeVulkan();
     createGui();
+    if (configuration.colorPipeline >= 0)
+        guiManager.colorPipeline = configuration.colorPipeline;
+    if (configuration.diffuseTransmission >= 0)
+        guiManager.hdrDiffuseTransmission = configuration.diffuseTransmission;
     createCommandPool();
     createCubeShadowImages();
     createIblResources();
@@ -2034,6 +2038,43 @@ void Renderer::applyRenderSettingsFromJson(const std::string &json)
     jsonReadFloat(json, "undefined_metallic",      guiManager.undefinedMetallic);
     jsonReadFloat(json, "undefined_diffuse",       guiManager.undefinedDiffuse);
     jsonReadFloat(json, "undefined_specular",      guiManager.undefinedSpecular);
+    {   // SH bands used for the Gaussian colour (bits 0-3 = L0-L3); absent = keep all bands
+        int shMask = static_cast<int>(guiManager.shDegreesMask);
+        if (jsonReadInt(json, "sh_degrees_mask", shMask))
+            guiManager.shDegreesMask = static_cast<uint32_t>(shMask) & 0xFu;
+    }
+    readColorPipelineSettings(json);
+}
+
+void Renderer::readColorPipelineSettings(const std::string &json)
+{
+    // Presets saved before the linear-HDR pipeline have no "color_pipeline" key and were
+    // tuned for legacy LDR (e.g. env_map_intensity 5): load them as legacy so they
+    // render exactly as when they were saved.
+    if (!jsonReadInt(json, "color_pipeline", guiManager.colorPipeline))
+        guiManager.colorPipeline = 0;
+    if (configuration.colorPipeline >= 0)   // --color-pipeline overrides presets
+        guiManager.colorPipeline = configuration.colorPipeline;
+    jsonReadFloat(json, "exposure",           guiManager.exposure);
+    jsonReadInt(json, "output_tonemap",       guiManager.outputTonemap);
+    jsonReadInt(json, "hdr_decode_stage",     guiManager.hdrDecodeStage);
+    // Older presets retain the current method, even after loading an unclamped ablation.
+    if (!jsonReadInt(json, "hdr_gaussian_upper_clamp", guiManager.hdrGaussianUpperClamp))
+        guiManager.hdrGaussianUpperClamp = 1;
+    jsonReadInt(json, "hdr_composite_space",  guiManager.hdrCompositeSpace);
+    jsonReadInt(json, "hdr_diffuse_weight",   guiManager.hdrDiffuseWeight);
+    jsonReadInt(json, "hdr_measured_f0",      guiManager.hdrMeasuredF0);
+    jsonReadInt(json, "hdr_diffuse_transmission", guiManager.hdrDiffuseTransmission);
+    guiManager.colorPipeline     = std::clamp(guiManager.colorPipeline, 0, 1);
+    guiManager.outputTonemap     = std::clamp(guiManager.outputTonemap, 0, 1);
+    guiManager.hdrDecodeStage    = std::clamp(guiManager.hdrDecodeStage, 1, 2);
+    guiManager.hdrGaussianUpperClamp = std::clamp(guiManager.hdrGaussianUpperClamp, 0, 1);
+    guiManager.hdrCompositeSpace = std::clamp(guiManager.hdrCompositeSpace, 0, 1);
+    guiManager.hdrDiffuseWeight  = std::clamp(guiManager.hdrDiffuseWeight, 0, 1);
+    guiManager.hdrMeasuredF0     = std::clamp(guiManager.hdrMeasuredF0, 0, 1);
+    guiManager.hdrDiffuseTransmission = std::clamp(guiManager.hdrDiffuseTransmission, 0, 1);
+    if (configuration.diffuseTransmission >= 0)   // --diffuse-transmission overrides presets
+        guiManager.hdrDiffuseTransmission = configuration.diffuseTransmission;
 }
 
 void Renderer::loadScenePresetFromJson(const std::string &json, const std::filesystem::path &presetPath)
@@ -2212,6 +2253,7 @@ void Renderer::loadScenePresetFromJson(const std::string &json, const std::files
     }
 
     // Environment map
+    readColorPipelineSettings(json);
     jsonReadBool(json, "env_map_enabled", guiManager.envMapEnabled);
     jsonReadBool(json, "env_map_skybox_enabled", guiManager.envMapSkyboxEnabled);
     jsonReadFloat(json, "env_map_intensity", guiManager.envMapIntensity);
@@ -2462,7 +2504,8 @@ void Renderer::runBatchEval()
 
     const std::string sceneParent =
         fs::path(configuration.scene).parent_path().filename().string();
-    const std::string evalRoot = "evaluation/" + (sceneParent.empty() ? "scene" : sceneParent);
+    const std::string evalRoot = (configuration.evalOut.empty() ? std::string("evaluation") : configuration.evalOut) +
+                                 "/" + (sceneParent.empty() ? "scene" : sceneParent);
 
     const bool doRelight = std::find(batchEvalModes.begin(), batchEvalModes.end(), "relight")
                            != batchEvalModes.end();
@@ -4038,7 +4081,7 @@ void Renderer::createIblResources()
             context, std::make_shared<Shader>(context, "prefilter_env", SPV_PREFILTER_ENV, SPV_PREFILTER_ENV_len));
         prefilterEnvPipeline->addDescriptorSet(0, dummySampled);
         prefilterEnvPipeline->addDescriptorSet(1, dummyStorage);
-        prefilterEnvPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, 4 * sizeof(uint32_t));
+        prefilterEnvPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, 5 * sizeof(uint32_t));
         prefilterEnvPipeline->build();
         // Pipeline layout is now built; free the dummy descriptor sets immediately so they
         // don't become stale if the descriptor pool is reset before the first HDR load.
@@ -4059,7 +4102,7 @@ void Renderer::createIblResources()
             context, std::make_shared<Shader>(context, "irradiance_conv", SPV_IRRADIANCE_CONV, SPV_IRRADIANCE_CONV_len));
         irradianceConvPipeline->addDescriptorSet(0, dummySampled2);
         irradianceConvPipeline->addDescriptorSet(1, dummyStorage2);
-        irradianceConvPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, 3 * sizeof(uint32_t));
+        irradianceConvPipeline->addPushConstant(vk::ShaderStageFlagBits::eCompute, 0, 5 * sizeof(uint32_t));
         irradianceConvPipeline->build();
         // Same as above — free dummy sets while pool is still valid.
         irradianceConvPipeline->addDescriptorSet(0, nullptr);
@@ -4084,10 +4127,60 @@ void Renderer::createIblResources()
 // Files are placed alongside the HDR: <parent>/<stem>_ibl_*
 // e.g. for grasslands_sunset_2k/grasslands_sunset_2k.hdr →
 //      grasslands_sunset_2k/grasslands_sunset_2k_ibl_prefiltered.bin
-static std::filesystem::path iblCacheBase(const std::string &hdrPath)
+// The linear-HDR colour pipeline uses its own cache (<stem>_ibl_hdr_*) so the legacy
+// Reinhard caches stay untouched.
+static std::filesystem::path iblCacheBase(const std::string &hdrPath, bool linearHdr)
 {
     std::filesystem::path p(hdrPath);
-    return p.parent_path() / (p.stem().string() + "_ibl");
+    return p.parent_path() / (p.stem().string() + (linearHdr ? "_ibl_hdr" : "_ibl"));
+}
+
+// Exact solid angle of one texel in equirect row `row` of a W×H map (CPU mirror of
+// equirectRowSolidAngle in ibl_utils.glsl).
+static double equirectRowSolidAngle(uint32_t row, uint32_t W, uint32_t H)
+{
+    const double pi = 3.14159265358979323846;
+    const double lat0 = (double(row) / H - 0.5) * pi;
+    const double lat1 = (double(row + 1) / H - 0.5) * pi;
+    return (2.0 * pi / W) * (std::sin(lat1) - std::sin(lat0));
+}
+
+// Builds the raw-env mip chain (RGBA float) down to 1×1. Each parent texel is the
+// solid-angle-weighted mean of its 2×2 children: rows are weighted by their exact band
+// area, so for even sizes the parent's area equals its children's and the chain
+// conserves radiant energy (a plain box average over-weights the rows near the poles).
+static std::vector<std::vector<float>> buildEquirectMipChain(const float *pixels, uint32_t w, uint32_t h)
+{
+    std::vector<std::vector<float>> levels;
+    levels.emplace_back(pixels, pixels + (size_t)w * h * 4);
+    while (w > 1 || h > 1)
+    {
+        const uint32_t nw = std::max(1u, w >> 1), nh = std::max(1u, h >> 1);
+        const std::vector<float> &src = levels.back();
+        std::vector<float> dst((size_t)nw * nh * 4, 0.0f);
+        for (uint32_t y = 0; y < nh; y++)
+        {
+            const uint32_t y0 = std::min(2 * y, h - 1), y1 = std::min(2 * y + 1, h - 1);
+            const double wy0 = equirectRowSolidAngle(y0, w, h);
+            const double wy1 = (y1 != y0) ? equirectRowSolidAngle(y1, w, h) : 0.0;
+            for (uint32_t x = 0; x < nw; x++)
+            {
+                const uint32_t x0 = std::min(2 * x, w - 1), x1 = std::min(2 * x + 1, w - 1);
+                const double wx1 = (x1 != x0) ? 1.0 : 0.0;
+                const double wsum = (wy0 + wy1) * (1.0 + wx1);
+                for (int c = 0; c < 4; c++)
+                {
+                    auto at = [&](uint32_t xx, uint32_t yy) { return (double)src[((size_t)yy * w + xx) * 4 + c]; };
+                    const double s = wy0 * (at(x0, y0) + wx1 * at(x1, y0)) + wy1 * (at(x0, y1) + wx1 * at(x1, y1));
+                    dst[((size_t)y * nw + x) * 4 + c] = static_cast<float>(s / wsum);
+                }
+            }
+        }
+        levels.push_back(std::move(dst));
+        w = nw;
+        h = nh;
+    }
+    return levels;
 }
 
 // Download one mip level from a GPU image (must be in eShaderReadOnlyOptimal) to CPU.
@@ -4161,10 +4254,14 @@ static void uploadImageMip(
 
 static constexpr uint32_t IBL_CACHE_MAGIC_PREF = 0xC4C4ED02u; // v2: Reinhard tone-map
 static constexpr uint32_t IBL_CACHE_MAGIC_IRR = 0xC4C4ED03u;  // v2: Reinhard tone-map
+static constexpr uint32_t IBL_CACHE_MAGIC_PREF_HDR = 0xC4C4ED12u; // linear HDR, filtered importance sampling
+static constexpr uint32_t IBL_CACHE_MAGIC_IRR_HDR  = 0xC4C4ED13u; // linear HDR, full-texel quadrature
 
-bool Renderer::loadIblCache(const std::string &hdrPath)
+bool Renderer::loadIblCache(const std::string &hdrPath, bool linearHdr)
 {
-    auto base = iblCacheBase(hdrPath);
+    auto base = iblCacheBase(hdrPath, linearHdr);
+    const uint32_t magicPref = linearHdr ? IBL_CACHE_MAGIC_PREF_HDR : IBL_CACHE_MAGIC_PREF;
+    const uint32_t magicIrr  = linearHdr ? IBL_CACHE_MAGIC_IRR_HDR  : IBL_CACHE_MAGIC_IRR;
     auto prefPath = std::filesystem::path(base.string() + "_prefiltered.bin");
     auto irrPath = std::filesystem::path(base.string() + "_irradiance.bin");
 
@@ -4194,7 +4291,7 @@ bool Renderer::loadIblCache(const std::string &hdrPath)
         std::ifstream f(prefPath, std::ios::binary);
         uint32_t magic = 0;
         f.read(reinterpret_cast<char *>(&magic), 4);
-        if (magic != IBL_CACHE_MAGIC_PREF)
+        if (magic != magicPref)
         {
             spdlog::warn("loadIblCache: prefiltered magic mismatch");
             return false;
@@ -4204,7 +4301,7 @@ bool Renderer::loadIblCache(const std::string &hdrPath)
         std::ifstream f(irrPath, std::ios::binary);
         uint32_t magic = 0;
         f.read(reinterpret_cast<char *>(&magic), 4);
-        if (magic != IBL_CACHE_MAGIC_IRR)
+        if (magic != magicIrr)
         {
             spdlog::warn("loadIblCache: irradiance magic mismatch");
             return false;
@@ -4250,9 +4347,9 @@ static void savePng(const std::filesystem::path &path,
     spdlog::info("saveIblCache: wrote PNG '{}'", path.string());
 }
 
-void Renderer::saveIblCache(const std::string &hdrPath)
+void Renderer::saveIblCache(const std::string &hdrPath, bool linearHdr)
 {
-    auto base = iblCacheBase(hdrPath);
+    auto base = iblCacheBase(hdrPath, linearHdr);
     auto prefBin = std::filesystem::path(base.string() + "_prefiltered.bin");
     auto irrBin = std::filesystem::path(base.string() + "_irradiance.bin");
     auto prefPng = std::filesystem::path(base.string() + "_prefiltered.png");
@@ -4266,7 +4363,7 @@ void Renderer::saveIblCache(const std::string &hdrPath)
             spdlog::warn("saveIblCache: cannot write '{}'", prefBin.string());
             return;
         }
-        uint32_t magic = IBL_CACHE_MAGIC_PREF;
+        uint32_t magic = linearHdr ? IBL_CACHE_MAGIC_PREF_HDR : IBL_CACHE_MAGIC_PREF;
         f.write(reinterpret_cast<const char *>(&magic), 4);
         for (uint32_t m = 0; m < NUM_ENV_MIPS; m++)
         {
@@ -4289,7 +4386,7 @@ void Renderer::saveIblCache(const std::string &hdrPath)
             spdlog::warn("saveIblCache: cannot write '{}'", irrBin.string());
             return;
         }
-        uint32_t magic = IBL_CACHE_MAGIC_IRR;
+        uint32_t magic = linearHdr ? IBL_CACHE_MAGIC_IRR_HDR : IBL_CACHE_MAGIC_IRR;
         f.write(reinterpret_cast<const char *>(&magic), 4);
         auto data = downloadImageMip(context, envMapIrradianceImage->image, IRRADIANCE_W, IRRADIANCE_H, 0);
         f.write(reinterpret_cast<const char *>(data.data()),
@@ -4327,51 +4424,37 @@ void Renderer::loadEnvironmentMap(const std::string &path)
         envMapRawAllocation = VK_NULL_HANDLE;
     }
 
-    spdlog::info("loadEnvironmentMap: creating raw GPU image");
-    size_t byteSize = (size_t)w * h * 4 * sizeof(float);
-    envMapRawImage = makeImage2D(context, (uint32_t)w, (uint32_t)h,
-                                 VK_FORMAT_R32G32B32A32_SFLOAT,
-                                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                                 envMapRawAllocation, vk::ImageLayout::eShaderReadOnlyOptimal);
-
-    spdlog::info("loadEnvironmentMap: uploading {} MB via staging buffer",
-                 byteSize / (1024 * 1024));
+    // Full mip chain: the skybox and the legacy IBL path sample lod 0 only; the linear-HDR
+    // prefilter/irradiance passes read the lower (solid-angle-weighted) mips.
+    spdlog::info("loadEnvironmentMap: building raw mip chain + creating GPU image");
+    auto rawLevels = buildEquirectMipChain(pixels, (uint32_t)w, (uint32_t)h);
+    stbi_image_free(pixels);
+    envMapRawW = (uint32_t)w;
+    envMapRawH = (uint32_t)h;
+    envMapRawMips = (uint32_t)rawLevels.size();
+    envMapRawImage = makeImage2DMip(context, envMapRawW, envMapRawH, envMapRawMips,
+                                    VK_FORMAT_R32G32B32A32_SFLOAT,
+                                    VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                    envMapRawAllocation, vk::ImageLayout::eShaderReadOnlyOptimal);
+    for (uint32_t m = 0; m < envMapRawMips; m++)
     {
-        auto stg = Buffer::staging(context, (unsigned long)byteSize);
-        stg->upload(pixels, (uint32_t)byteSize);
-        stbi_image_free(pixels);
-        spdlog::info("loadEnvironmentMap: stbi pixels freed, recording copy cmds");
-
-        auto cmd = context->beginOneTimeCommandBuffer();
-        vk::ImageMemoryBarrier b{};
-        b.oldLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
-        b.newLayout = vk::ImageLayout::eTransferDstOptimal;
-        b.image = envMapRawImage->image;
-        b.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-        b.srcAccessMask = vk::AccessFlagBits::eShaderRead;
-        b.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
-        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        cmd->pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, b);
-        vk::BufferImageCopy region{};
-        region.imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1};
-        region.imageExtent = vk::Extent3D{(uint32_t)w, (uint32_t)h, 1};
-        cmd->copyBufferToImage(stg->buffer, envMapRawImage->image, vk::ImageLayout::eTransferDstOptimal, region);
-        b.oldLayout = vk::ImageLayout::eTransferDstOptimal;
-        b.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
-        b.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
-        b.dstAccessMask = vk::AccessFlagBits::eShaderRead;
-        cmd->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader, {}, nullptr, nullptr, b);
-        context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
-        spdlog::info("loadEnvironmentMap: raw image upload complete");
+        const uint32_t mw = std::max(1u, envMapRawW >> m), mh = std::max(1u, envMapRawH >> m);
+        uploadImageMip(context, rawLevels[m].data(), rawLevels[m].size() * sizeof(float),
+                       envMapRawImage->image, mw, mh, m);
     }
+    rawLevels.clear();
+    spdlog::info("loadEnvironmentMap: raw image upload complete ({} mips)", envMapRawMips);
 
     envMapLoadedPath = path;
+    const bool linearHdr = guiManager.colorPipeline == 1;
+    envMapIblPipeline = linearHdr ? 1 : 0;
 
     // Try loading pre-computed IBL from disk cache — skip expensive GPU dispatches.
     // envMapRawImage is already uploaded above so the skybox background will work.
-    if (loadIblCache(path))
+    if (loadIblCache(path, linearHdr))
     {
-        spdlog::info("loadEnvironmentMap: cache hit, skipping compute dispatches");
+        spdlog::info("loadEnvironmentMap: cache hit ({}), skipping compute dispatches",
+                     linearHdr ? "linear HDR" : "legacy LDR");
         return;
     }
 
@@ -4424,12 +4507,12 @@ void Renderer::loadEnvironmentMap(const std::string &path)
         prefilterEnvPipeline->addDescriptorSet(1, outSet);
 
         float roughness = static_cast<float>(mip) / static_cast<float>(NUM_ENV_MIPS - 1);
-        uint32_t numSamples = 512u;
+        uint32_t numSamples = linearHdr ? 1024u : 512u;
         struct
         {
             float r;
-            uint32_t n, ow, oh;
-        } pc{roughness, numSamples, mipW, mipH};
+            uint32_t n, ow, oh, hdr;
+        } pc{roughness, numSamples, mipW, mipH, linearHdr ? 1u : 0u};
 
         auto cmd = context->beginOneTimeCommandBuffer();
         prefilterEnvPipeline->bind(cmd, 0, 0);
@@ -4502,10 +4585,14 @@ void Renderer::loadEnvironmentMap(const std::string &path)
         irradianceConvPipeline->addDescriptorSet(0, rawSet);
         irradianceConvPipeline->addDescriptorSet(1, outSet);
 
+        // Linear HDR integrates every texel of the first raw mip that is <= 128 wide.
+        uint32_t srcMip = 0;
+        while (srcMip + 1 < envMapRawMips && (envMapRawW >> srcMip) > 128u)
+            srcMip++;
         struct
         {
-            uint32_t n, ow, oh;
-        } pc{2048u, IRRADIANCE_W, IRRADIANCE_H};
+            uint32_t n, ow, oh, hdr, srcMip;
+        } pc{2048u, IRRADIANCE_W, IRRADIANCE_H, linearHdr ? 1u : 0u, srcMip};
         auto cmd = context->beginOneTimeCommandBuffer();
         irradianceConvPipeline->bind(cmd, 0, 0);
         cmd->pushConstants(irradianceConvPipeline->pipelineLayout.get(),
@@ -4532,7 +4619,7 @@ void Renderer::loadEnvironmentMap(const std::string &path)
         context->endOneTimeCommandBuffer(std::move(cmd), VulkanContext::Queue::COMPUTE);
     }
     spdlog::info("loadEnvironmentMap: saving IBL cache");
-    saveIblCache(path);
+    saveIblCache(path, linearHdr);
     spdlog::info("loadEnvironmentMap: DONE");
 }
 
@@ -7087,6 +7174,13 @@ void Renderer::draw()
     {
         runGaussianSSAOBake();
     }
+    // The IBL maps depend on the colour pipeline (Reinhard vs linear HDR): rebuild them
+    // (or load that mode's cache) when the mode changes, e.g. from the GUI or a preset.
+    if (guiManager.pendingEnvMapPath.empty() && !envMapLoadedPath.empty() &&
+        envMapIblPipeline != guiManager.colorPipeline)
+    {
+        guiManager.pendingEnvMapPath = envMapLoadedPath;
+    }
     if (!guiManager.pendingEnvMapPath.empty())
     {
         try
@@ -7263,13 +7357,8 @@ void Renderer::run()
                 if (!token.empty()) batchEvalModes.push_back(token);
         }
 
-        if (!configuration.evalEnvmap.empty())
-        {
-            loadEnvironmentMap(configuration.evalEnvmap);
-            if (sceneLoaded) createLitPipeline();
-            batchEvalEnvmapStem = std::filesystem::path(configuration.evalEnvmap).stem().string();
-        }
-
+        // Preset first: it sets color_pipeline, which decides how loadEnvironmentMap
+        // builds (or which cache it loads for) the IBL maps.
         if (!configuration.evalPreset.empty())
         {
             namespace fs = std::filesystem;
@@ -7291,6 +7380,13 @@ void Renderer::run()
                 applyRenderSettingsFromJson(presetJson);
                 spdlog::info("runBatchEval: applied render settings from preset '{}'", configuration.evalPreset);
             }
+        }
+
+        if (!configuration.evalEnvmap.empty())
+        {
+            loadEnvironmentMap(configuration.evalEnvmap);
+            if (sceneLoaded) createLitPipeline();
+            batchEvalEnvmapStem = std::filesystem::path(configuration.evalEnvmap).stem().string();
         }
 
         // Uniform eval mode: override ALL Gaussians with the same material so that
@@ -7333,6 +7429,19 @@ void Renderer::run()
     if (!configuration.compareDemo.empty())
     {
         runComparisonCapture();
+        std::exit(0);
+    }
+
+    if (!configuration.snapshot.empty())
+    {
+        // Let deferred work (env map / IBL build, shadows, AO) settle, capture one frame,
+        // then keep drawing until the asynchronous readback has written the file.
+        for (int w = 0; w < 30 && window->tick(); w++) { guiManager.captureFramePending = false; draw(); }
+        captureReadbackPath = configuration.snapshot;
+        guiManager.captureFramePending = true;
+        draw();
+        for (int w = 0; w < 10 && (captureFrameInFlight || !captureReadbackPath.empty()) && window->tick(); w++) draw();
+        context->device->waitIdle();
         std::exit(0);
     }
 
@@ -7504,7 +7613,10 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
                 guiManager.mlEnvMapRotationX,
                 guiManager.mlEnvMapRotationY,
                 guiManager.mlEnvMapRotationZ,
-                guiManager.showUndefinedMaterial ? 1u : 0u};
+                guiManager.showUndefinedMaterial ? 1u : 0u,
+                guiManager.colorPipeline == 1 ? 1u : 0u,
+                guiManager.exposure,
+                static_cast<uint32_t>(guiManager.outputTonemap)};
             renderCommandBuffer->pushConstants(materialLabPipeline->pipelineLayout.get(),
                                                vk::ShaderStageFlagBits::eCompute, 0,
                                                sizeof(MatLabPushConstants), &mlpc);
@@ -7796,6 +7908,8 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
     renderConstants.isoDepthEnabled = guiManager.isoDepthEnabled ? 1u : 0u;
     renderConstants.isoDepthThreshold = guiManager.isoDepthThreshold;
     renderConstants.accumulateNormals = (guiManager.normalEstMode == 3 || guiManager.screenSpaceAOMode == 2 || guiManager.screenSpaceAOMode == 3 || guiManager.screenSpaceAOMode == 6) ? 1u : 0u;
+    renderConstants.colorAccumMode = colorAccumMode();
+    renderConstants.materialModel = materialModel();
     renderCommandBuffer->pushConstants(renderPipeline->pipelineLayout.get(),
                                        vk::ShaderStageFlagBits::eCompute, 0,
                                        sizeof(RenderPushConstants), &renderConstants);
@@ -8364,7 +8478,14 @@ bool Renderer::recordRenderCommandBuffer(uint32_t currentFrame)
                 (guiManager.gtaoDebugViz || guiManager.hbaoDebugViz || guiManager.hbaopDebugViz || guiManager.mxaoDebugViz || guiManager.ssaopDebugViz) ? 5u : guiManager.gaussianAODebugViz ? 4u
                                                                                                     : guiManager.ssaoDebugViz         ? 2u
                                                                                                     : guiManager.aoDebugViz           ? 1u
-                                                                                                                                      : 0u};
+                                                                                                                                      : 0u,
+                guiManager.colorPipeline == 1 ? 1u : 0u,
+                guiManager.exposure,
+                static_cast<uint32_t>(guiManager.outputTonemap),
+                colorAccumMode(),
+                static_cast<uint32_t>(guiManager.hdrCompositeSpace),
+                static_cast<uint32_t>(guiManager.hdrDiffuseWeight),
+                static_cast<uint32_t>(guiManager.hdrDiffuseTransmission)};
             renderCommandBuffer->pushConstants(litPipeline->pipelineLayout.get(),
                                                vk::ShaderStageFlagBits::eCompute, 0,
                                                sizeof(LitPushConstants), &npc);
@@ -9103,7 +9224,16 @@ std::string Renderer::buildCapturePresetJson(const std::string &imagePath)
     f << "    \"env_map_path\": \"" << jsonEscape(std::string(guiManager.envMapPath)) << "\",\n";
     f << "    \"env_map_rotation_x\": " << guiManager.envMapRotationX << ",\n";
     f << "    \"env_map_rotation_y\": " << guiManager.envMapRotationY << ",\n";
-    f << "    \"env_map_rotation_z\": " << guiManager.envMapRotationZ << "\n";
+    f << "    \"env_map_rotation_z\": " << guiManager.envMapRotationZ << ",\n";
+    f << "    \"color_pipeline\": " << guiManager.colorPipeline << ",\n";
+    f << "    \"exposure\": " << guiManager.exposure << ",\n";
+    f << "    \"output_tonemap\": " << guiManager.outputTonemap << ",\n";
+    f << "    \"hdr_decode_stage\": " << guiManager.hdrDecodeStage << ",\n";
+    f << "    \"hdr_gaussian_upper_clamp\": " << guiManager.hdrGaussianUpperClamp << ",\n";
+    f << "    \"hdr_composite_space\": " << guiManager.hdrCompositeSpace << ",\n";
+    f << "    \"hdr_diffuse_weight\": " << guiManager.hdrDiffuseWeight << ",\n";
+    f << "    \"hdr_measured_f0\": " << guiManager.hdrMeasuredF0 << ",\n";
+    f << "    \"hdr_diffuse_transmission\": " << guiManager.hdrDiffuseTransmission << "\n";
     f << "  },\n";
     f << "  \"ambient_occlusion\": {\n";
     f << "    \"screen_space_ao_mode\": " << guiManager.screenSpaceAOMode << ",\n";
@@ -9890,7 +10020,16 @@ void Renderer::runComparisonCapture()
     guiManager.envMapEnabled=false; guiManager.directLightEnabled=true;
     guiManager.normalEstMode=3; guiManager.depthFilterMode=2; guiManager.depthFilterSharpness=10.0f; guiManager.depthFilterEpsilon=0.0001f;
     guiManager.isoDepthEnabled=true; guiManager.isoDepthThreshold=0.7f;
-    guiManager.lightAmbientStrength=0.08f;
+    // Fill (ambient) and spot intensity. Legacy LDR never sRGB-encoded its output, so its 0.08
+    // fill displayed near-black. The linear-HDR values were fitted so the README teaser keeps the
+    // legacy cover's on-screen brightness (mean of the spot-lit area and of the shadows).
+    float coverAmbient   = (guiManager.colorPipeline == 1) ? 0.008f : 0.08f;
+    float coverIntensity = (guiManager.colorPipeline == 1) ? 3.6f : 2.0f;
+    if (!configuration.compareLighting.empty() &&
+        std::sscanf(configuration.compareLighting.c_str(), "%f,%f", &coverAmbient, &coverIntensity) != 2)
+        spdlog::warn("--compare-lighting expects \"ambient,intensity\"; got '{}'", configuration.compareLighting);
+    spdlog::info("compare demo lighting: ambient {:.4f}, spot intensity {:.4f}", coverAmbient, coverIntensity);
+    guiManager.lightAmbientStrength = coverAmbient;
     guiManager.lightAmbientColor[0]=guiManager.lightAmbientColor[1]=guiManager.lightAmbientColor[2]=1.0f;
     camera.fov=60.0f; camera.nearPlane=0.1f; camera.farPlane=2000.0f;
 
@@ -9900,7 +10039,8 @@ void Renderer::runComparisonCapture()
         L.type=2; L.enabled=true; L.castsShadow=true;
         L.position[0]=2.31f;  L.position[1]=1.29f;  L.position[2]=-3.45f;
         L.direction[0]=-0.85f; L.direction[1]=-0.76f; L.direction[2]=0.38f;
-        L.range=23.5f; L.color[0]=1.0f; L.color[1]=1.0f; L.color[2]=1.0f; L.intensity=2.0f;
+        L.range=23.5f; L.color[0]=1.0f; L.color[1]=1.0f; L.color[2]=1.0f;
+        L.intensity = coverIntensity;
         L.spotInnerAngle=34.6f; L.spotOuterAngle=36.3f;
         guiManager.lights = { L }; guiManager.selectedLight=0; guiManager.syncSelectedToScalars();
     }

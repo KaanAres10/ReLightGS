@@ -1,0 +1,60 @@
+[17:42:57] [I] Available physical devices:
+[17:42:57] [I] [0] Intel(R) Iris(R) Xe Graphics
+[17:42:57] [I] [1] NVIDIA GeForce RTX 3060 Laptop GPU
+[17:42:57] [I] Selected physical device (automatically): NVIDIA GeForce RTX 3060 Laptop GPU
+[17:42:58] [I] Loaded C:\Users\aresk\Desktop\ReLightGS-Vulkan\data\ficus\ficus.ply in 31ms
+[17:42:58] [I] Precomputed Cov3D
+[17:42:58] [I] AutoLabeler: loaded raw label cache from C:\Users\aresk\Desktop\ReLightGS-Vulkan\data\ficus\ficus.ply.labels.raw.bin
+[17:42:58] [I] AutoLabeler: loaded 240 capture debug records
+[17:43:00] [I] loadTransformsJson: loaded 10 frames from 'C:\Users\aresk\Desktop\ReLightGS-Vulkan\datasets\TensoIR\ficus\transforms_val.json'
+[17:43:00] [I] runBatchEval: applied render settings from preset 'C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\presets\cap_on.json'
+[17:43:00] [I] loadEnvironmentMap: loading 'C:\Users\aresk\Desktop\ReLightGS-Vulkan\datasets\TensoIR\high_res_envmaps_2k\forest.hdr'
+[17:43:00] [I] loadEnvironmentMap: decoded 2048x1024 HDR (32 MB)
+[17:43:00] [I] loadEnvironmentMap: building raw mip chain + creating GPU image
+[17:43:00] [I] loadEnvironmentMap: raw image upload complete (12 mips)
+[17:43:00] [I] loadIblCache: loading from 'C:\Users\aresk\Desktop\ReLightGS-Vulkan\datasets\TensoIR\high_res_envmaps_2k\forest_ibl_hdr_prefiltered.bin'
+[17:43:00] [I] loadIblCache: loaded successfully
+[17:43:00] [I] loadEnvironmentMap: cache hit (linear HDR), skipping compute dispatches
+[17:43:01] [I] runBatchEval: relight -> C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight/forest/  + relight_white_bg/forest/ + relight_sky/forest/
+[17:43:01] [I] Reallocating sort buffers. 1 -> 6
+[17:43:01] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_white_bg/forest/r_0.png
+[17:43:01] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight/forest/r_0.png
+[17:43:01] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_sky/forest/r_0.png
+[17:43:01] [I] runBatchEval: 1/10: r_0
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_white_bg/forest/r_1.png
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight/forest/r_1.png
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_sky/forest/r_1.png
+[17:43:02] [I] runBatchEval: 2/10: r_1
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_white_bg/forest/r_2.png
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight/forest/r_2.png
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_sky/forest/r_2.png
+[17:43:02] [I] runBatchEval: 3/10: r_2
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_white_bg/forest/r_3.png
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight/forest/r_3.png
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_sky/forest/r_3.png
+[17:43:02] [I] runBatchEval: 4/10: r_3
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_white_bg/forest/r_4.png
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight/forest/r_4.png
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_sky/forest/r_4.png
+[17:43:02] [I] runBatchEval: 5/10: r_4
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_white_bg/forest/r_5.png
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight/forest/r_5.png
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_sky/forest/r_5.png
+[17:43:02] [I] runBatchEval: 6/10: r_5
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_white_bg/forest/r_6.png
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight/forest/r_6.png
+[17:43:02] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_sky/forest/r_6.png
+[17:43:02] [I] runBatchEval: 7/10: r_6
+[17:43:03] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_white_bg/forest/r_7.png
+[17:43:03] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight/forest/r_7.png
+[17:43:03] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_sky/forest/r_7.png
+[17:43:03] [I] runBatchEval: 8/10: r_7
+[17:43:03] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_white_bg/forest/r_8.png
+[17:43:03] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight/forest/r_8.png
+[17:43:03] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_sky/forest/r_8.png
+[17:43:03] [I] runBatchEval: 9/10: r_8
+[17:43:03] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_white_bg/forest/r_9.png
+[17:43:03] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight/forest/r_9.png
+[17:43:03] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\cap_on/ficus/relight_sky/forest/r_9.png
+[17:43:03] [I] runBatchEval: 10/10: r_9
+[17:43:03] [I] runBatchEval: complete (10 frames)

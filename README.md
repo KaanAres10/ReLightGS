@@ -301,6 +301,55 @@ Per-scene renders and scores are written under `evaluation\<scene>\`.
 > `run_eval_all.ps1` uses the repo's `.venv` Python automatically (or `python`
 > on PATH if there's no venv).
 
+### 4. Colour pipeline comparison (legacy LDR vs linear HDR)
+
+The viewer has two colour pipelines (preset key `color_pipeline`). **Linear HDR**
+(the default and the paper's method) decodes each Gaussian's colour to linear
+before blending, keeps the environment in linear HDR, shades and composites in
+linear space, and applies exposure, clipping and sRGB encoding once at the end.
+**Legacy LDR** tonemaps the environment per texel before IBL and uses the Gaussian
+colour as is; presets saved without a `color_pipeline` key load in this mode, so
+older presets render as before. Each variant renders to its own output root, so
+the canonical `evaluation\` results are never overwritten.
+
+The linear-HDR presets use exposure 1.0 with the environment map in its native
+units, so no brightness parameter is tuned.
+
+Materials follow the glTF metallic-roughness convention: the decoded Gaussian
+colour is the diffuse reflectance, and the semantic labels set specular,
+roughness and metallic. Three preset switches control this in linear HDR:
+
+| Key | Method | Meaning |
+|---|---|---|
+| `hdr_diffuse_weight` | 0 | 1 = also scale the colour by the label's diffuse weight (previous method, `*_hdr_weighted.json`) |
+| `hdr_measured_f0` | 0 | 1 = dielectric F0 from measured values per label (0.04; water/ice/snow 0.02; gemstone 0.08). Lowered val PSNR, so off |
+| `hdr_diffuse_transmission` | 0 | 1 = thin-surface diffuse transmission (`KHR_materials_diffuse_transmission`) for foliage, factor 0.5 (`*_hdr_transmission.json`). Neutral on TensoIR test and darkened dense foliage on real scenes, so off |
+
+Eval presets also accept `sh_degrees_mask` (bits 0-3 = SH bands L0-L3, default all).
+Keeping only band 0 (dropping the view-dependent colour) lowered val PSNR
+(26.54 vs 26.57), so the method keeps all bands.
+
+The viewer's `--snapshot <file.png>` renders one frame of a scene or preset PNG
+and exits; `--color-pipeline hdr|ldr` and `--diffuse-transmission on|off`
+override the loaded settings.
+
+```powershell
+# Test-split evaluation with GS-IR's own scripts, one root per configuration
+# (-Prune drops the unscored render copies; a full run otherwise needs ~28 GB):
+.\run_gsir_eval_labels.ps1  -Preset evaluation\lego_eval_preset_labels_hdr.json  -OutRoot evaluation_hdr_labels  -Prune
+.\run_gsir_eval_uniform.ps1 -Preset evaluation\lego_eval_preset_uniform_hdr.json -OutRoot evaluation_hdr_uniform -Prune
+python evaluation\aggregate.py --root evaluation_hdr_labels
+```
+
+Relight orbit GIFs/MP4s for the four scenes (sky background by default) are built
+from such renders with `.\make_relight_gifs.ps1 -Root <render root> -Env city`.
+
+Calibration ablation: `run_exposure_sweep.ps1 -Mode hdr` selects one global exposure
+on the held-out val split (never on test), which gives 1.5 and the
+`*_hdr_valexp.json` presets (made with the label diffuse weight on). `-Mode ldr`
+runs the same check for the legacy intensity (x5). `-Override @{key=value}` adds
+preset keys for val-only A/B tests of the switches above.
+
 ---
 
 ## Command-line reference
@@ -320,7 +369,8 @@ Per-scene renders and scores are written under `evaluation\<scene>\`.
 | `--eval-envmap <path.hdr>` | Environment map for the relight eval pass. |
 | `--eval-mode <relight,normal>` | Which eval pass(es) to run. |
 | `--eval-width` / `--eval-height` | Eval render resolution (default 800). |
-| `--eval-preset <preset.json/png>` | Apply render settings (iso-depth, filter, env intensity/rotation, AO) without changing scene/camera/envmap. |
+| `--eval-preset <preset.json/png>` | Apply render settings (iso-depth, filter, env intensity/rotation, AO, colour pipeline) without changing scene/camera/envmap. |
+| `--eval-out <dir>` | Output root for eval renders, `<dir>\<scene>\...` (default `evaluation`). |
 
 Environment variables (prefix `VKGS_`): `VKGS_VALIDATION_LAYERS`,
 `VKGS_PHYSICAL_DEVICE`, `VKGS_IMMEDIATE_SWAPCHAIN`.

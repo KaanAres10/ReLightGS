@@ -266,7 +266,7 @@ Scene section.
 | **Material** (Single mode) | Pick one of the 46 DMS classes by name (Metal, Glass, Wood, Skin, …). |
 | **Roughness / Metallic / Diffuse / Specular F0** | Sliders with a **Class Def** button to snap back to the class default. |
 | **LIGHT** | Analytic light toggle + a full Point/Spot/Directional light (position, range, direction, color, intensity) plus an **Ambient** color/strength, all local to the lab. |
-| **ENV MAP / IBL** | Independent IBL / Skybox toggles, HDR file, intensity and rotation for the lab. |
+| **ENV MAP / IBL** | Independent IBL / Skybox toggles, HDR file, intensity and rotation for the lab, plus the shared **Colour Pipeline / Exposure / Output Tonemap** controls (see [Environment Map / IBL](#11-environment-map--ibl)). |
 
 <p align="center">
   <img src="docs/gui/06-material-lab.png" width="100%" alt="Material Test sphere grid with the scene closed"/>
@@ -373,6 +373,10 @@ _(Collapsing header inside the Lit sub-panel.)_
 | **Skybox [ON/OFF]** | Also draw the HDR as the background. |
 | **HDR File** + **Open…** | Load a `.hdr` environment map. |
 | **Intensity** | Scale the environment's contribution. |
+| **Colour Pipeline** | **Linear HDR** (default): each Gaussian's colour is decoded to linear before blending, the environment stays linear HDR, shading and compositing happen in linear space, and exposure, tonemap and sRGB encoding are applied once at the end. **LDR (legacy)**: the environment is tonemapped per texel before IBL and the Gaussian colour is used as is; presets saved before this option existed load in this mode. Switching rebuilds the IBL maps (cached per mode next to the `.hdr`). |
+| **Exposure** | _(Linear HDR only.)_ Global scale on the final linear image. |
+| **Output Tonemap** | _(Linear HDR only.)_ **Clip** (the TensoIR/GS-IR evaluation protocol) or **ACES filmic** for viewing bright environments. |
+| **Material switches** | _(Linear HDR only.)_ **Label diffuse weight** (off by default) also scales the colour by each label's diffuse value, as the previous method did. **Measured F0 per label** (off) uses measured dielectric reflectance. **Diffuse transmission (foliage)** (off) lets light from behind thin leaves shine through; it suits single leaves, not dense foliage or lawns. |
 | **Rotation (X Y Z)** | Rotate the lighting environment around the scene (degrees). |
 
 See the IBL result in [the pipeline](#the-pipeline-at-a-glance) (step 6), the model

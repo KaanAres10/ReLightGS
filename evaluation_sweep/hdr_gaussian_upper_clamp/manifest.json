@@ -1,0 +1,2930 @@
+{
+  "created_utc": "2026-10-03T15:40:47.702513+00:00",
+  "provenance": {
+    "schema": 1,
+    "executable": "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+    "executable_sha256": "25fa510a9f1a9a58c8d7d9a56676118dbcff126786bd0f8c2a13e240fdabdc95",
+    "base_preset": "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation\\lego_eval_preset_labels_hdr.json",
+    "base_preset_sha256": "63c8e07746e49863b75fad5dd6e5207e0399e2c8bc84ae3fb3cbfc95ba28e4c6",
+    "base_preset_contents": {
+      "iso_depth_enabled": true,
+      "iso_depth_threshold": 0.7,
+      "normal_est_mode": 3,
+      "depth_filter_mode": 2,
+      "depth_filter_sharpness": 10.0,
+      "depth_filter_epsilon": 0.0001,
+      "env_map_skybox_enabled": false,
+      "env_map_intensity": 1.0,
+      "env_map_rotation_x": 90.0,
+      "env_map_rotation_y": 0.0,
+      "env_map_rotation_z": 0.0,
+      "shadows_enabled": false,
+      "shadow_bias": 0.02,
+      "ao_enabled": false,
+      "screen_space_ao_mode": 0,
+      "gaussian_ao_enabled": false,
+      "gaussian_ao_strength": 1.0,
+      "gtao_strength": 1.0,
+      "show_undefined_material": false,
+      "color_pipeline": 1,
+      "exposure": 1.0,
+      "output_tonemap": 0,
+      "hdr_decode_stage": 1,
+      "hdr_composite_space": 0,
+      "hdr_diffuse_weight": 0,
+      "hdr_measured_f0": 0,
+      "hdr_diffuse_transmission": 0
+    },
+    "presets": {
+      "cap_on": {
+        "iso_depth_enabled": true,
+        "iso_depth_threshold": 0.7,
+        "normal_est_mode": 3,
+        "depth_filter_mode": 2,
+        "depth_filter_sharpness": 10.0,
+        "depth_filter_epsilon": 0.0001,
+        "env_map_skybox_enabled": false,
+        "env_map_intensity": 1.0,
+        "env_map_rotation_x": 90.0,
+        "env_map_rotation_y": 0.0,
+        "env_map_rotation_z": 0.0,
+        "shadows_enabled": false,
+        "shadow_bias": 0.02,
+        "ao_enabled": false,
+        "screen_space_ao_mode": 0,
+        "gaussian_ao_enabled": false,
+        "gaussian_ao_strength": 1.0,
+        "gtao_strength": 1.0,
+        "show_undefined_material": false,
+        "color_pipeline": 1,
+        "exposure": 1.0,
+        "output_tonemap": 0,
+        "hdr_decode_stage": 1,
+        "hdr_composite_space": 0,
+        "hdr_diffuse_weight": 0,
+        "hdr_measured_f0": 0,
+        "hdr_diffuse_transmission": 0,
+        "sh_degrees_mask": 15,
+        "hdr_gaussian_upper_clamp": 1
+      },
+      "cap_off": {
+        "iso_depth_enabled": true,
+        "iso_depth_threshold": 0.7,
+        "normal_est_mode": 3,
+        "depth_filter_mode": 2,
+        "depth_filter_sharpness": 10.0,
+        "depth_filter_epsilon": 0.0001,
+        "env_map_skybox_enabled": false,
+        "env_map_intensity": 1.0,
+        "env_map_rotation_x": 90.0,
+        "env_map_rotation_y": 0.0,
+        "env_map_rotation_z": 0.0,
+        "shadows_enabled": false,
+        "shadow_bias": 0.02,
+        "ao_enabled": false,
+        "screen_space_ao_mode": 0,
+        "gaussian_ao_enabled": false,
+        "gaussian_ao_strength": 1.0,
+        "gtao_strength": 1.0,
+        "show_undefined_material": false,
+        "color_pipeline": 1,
+        "exposure": 1.0,
+        "output_tonemap": 0,
+        "hdr_decode_stage": 1,
+        "hdr_composite_space": 0,
+        "hdr_diffuse_weight": 0,
+        "hdr_measured_f0": 0,
+        "hdr_diffuse_transmission": 0,
+        "sh_degrees_mask": 15,
+        "hdr_gaussian_upper_clamp": 0
+      }
+    },
+    "source_sha256": {
+      "apps\\viewer\\main.cpp": "f45acb7132b6312917fb088e0d18767be2b22e19144aeec9ce92d6a2b6b1dfca",
+      "evaluation\\evaluate.py": "0b60305abce3e698e0bb427c311c4e877326e5c651bf42c2f3a7bc06b6e88e81",
+      "evaluation\\run_clamp_ablation.py": "d457b987fcb03c7b3ed0b45b4761061e47b5b7b6ca903626229ee575becf90f0",
+      "src\\3dgs.cpp": "efed7b319791aff814fa77a1bb72a271dfe29525f016429b18ea16079817e9df",
+      "src\\AutoLabeler.cpp": "9271daddaf256a8f54610e7c1cc999351b567a0653b93bf2d846ad2e849a8f91",
+      "src\\AutoLabeler.h": "e170e1a2de1661068e3039df3a607a858f6014d433358bbe84405a761ee2cb6e",
+      "src\\DummyGUIManager.cpp": "6a8d00bcbc96bd287ad87c3eafe27407d0e692e19d2cffbae5ca6f668b0b07eb",
+      "src\\GSScene.cpp": "ed5a1f7685ec0789f5819272aec3a9c5c1b018d0ece33b9676978e1c9bf031d5",
+      "src\\GSScene.h": "d3a16eaf26a6a33644acc5b30532510a90e466e104bacbd90c38b67ee79a1178",
+      "src\\GUIManager.cpp": "7dd14701d05c9303350aa1e5cf159af4530cfe2cb5a64177ef10f9f0864d86ec",
+      "src\\GUIManager.h": "5112cefacb0eee3e80884557eb9c479e087cf346672d0f29a1849fcf117416f3",
+      "src\\Renderer.cpp": "3dcacfbc2cbd4980c9fc3e3765802e863edcfa08aff2fdd774e5f5f8e2044ecc",
+      "src\\Renderer.h": "6bfb73587d78409c127b70f96212101fc23934b200e3cad77a86850f4be8c40c",
+      "src\\shaders\\ao_depth_prefilter.comp": "3deeb80b724f16486c6007dfa281b44f659e7d1c810e3e0a3b7cdaa8d2b74784",
+      "src\\shaders\\bake_ao_from_voxels.comp": "ab9b286d3dc53fa44187b69aa010891adfb99464b7547b79e85834700fcdf764",
+      "src\\shaders\\bake_ao_volumes.comp": "5e48dc7106c154a0553860e5b2357df9b1d4284ef71f3057fed23ae3df9c778a",
+      "src\\shaders\\bake_gaussian_ssao.comp": "29bb60dc14c6f06884476e2516487437eb478e25b1ab791e66e0c1e10acf8d8e",
+      "src\\shaders\\bake_visibility.comp": "d2400feada5937d0bcb9635e336963b3c61874a06bf57fc87920a1b7919f2b5e",
+      "src\\shaders\\brdf_lut.comp": "fc0b86c36c97c0fe35dad5096528023a1ebbd1214399d139dbcffa59aa644e6f",
+      "src\\shaders\\calibrate.comp": "05b0672c0c5209a37d4bf2bde2e10272138134789fd06206a3d507054593af3e",
+      "src\\shaders\\common.glsl": "b6f1a283b51f4487f1c1158fce8bc8638b2e3ee065b5ce6478a924b2603171c8",
+      "src\\shaders\\depth_visualize.comp": "3b0bb96501cebc3e2a2bfb7be3f68e993666ffdb2ef29bee7a336d8a1c3b8e4c",
+      "src\\shaders\\finalize_gaussian_ssao.comp": "2015fd0fe311147455338f902faf58b244a872ef70fac9a9c4d2cf6f824a31cf",
+      "src\\shaders\\gtao_denoise.comp": "41c116f19a909385989ce10b1d18431ab3413d61a30457a47173a93622fc07a2",
+      "src\\shaders\\gtao_denoise_final.comp": "8b26a433ba5a813f3e08eb7939e96769ea8543fdb1f78ebf98d9d89c6a1ff4ec",
+      "src\\shaders\\gtao_main.comp": "975180ea30c701d726fd7c271ac011434eb59aa6cb6f83f5ef60e849fc6e6b09",
+      "src\\shaders\\gtao_prefilter.comp": "3c66373613140522f2a2ae7533f1e13a62adb59b62ed18b677181a6667c6e842",
+      "src\\shaders\\hbao_denoise.comp": "a488792f59293c3da61fc7deb27704dc06ba9bcd35b086adf4717281e01c8462",
+      "src\\shaders\\hbao_main.comp": "e96e00a971484ab920ade8997d5611477c981f0e0dfc18abe11c1343559d7a5b",
+      "src\\shaders\\hbaop_ao.comp": "970ea6618a124d6082eb2ce95b785f7077b8e43040af30bd0c71d5fb503104c8",
+      "src\\shaders\\hbaop_blur_x.comp": "4f9a87bdee4123b873231c016b958073c418183d5035edbdc1c13539096cb9c5",
+      "src\\shaders\\hbaop_blur_y.comp": "cba9ddb954f55ae799299e9d52b082a059284e7474340a7d3919f40b5acf13d9",
+      "src\\shaders\\hbaop_deinterleave.comp": "f06785779b018a51451a3066fa0d849b1e7fe2c082f346963b6f9f5d21b64b49",
+      "src\\shaders\\hbaop_reinterleave.comp": "8bc1a5a1ee066eede9e3be80579dc58012062e209056d3e1f50b62165706ad8c",
+      "src\\shaders\\ibl_utils.glsl": "d5cb8f4ee992fb5b0f5b409554eadd91e53828b52d83ac6dfc14093246fce6c7",
+      "src\\shaders\\irradiance_conv.comp": "1916cf3572a5ac4fe784a4686352953dc4b65054e035dca050f7f010b8015ccd",
+      "src\\shaders\\lit.comp": "0e9aa61186741fcb26efdf66709a3f6010bbbf36ee73d6a59c6e77c5e1320f8f",
+      "src\\shaders\\material_test.comp": "7a5f619aabc414b71ac4e00b354049c6611eff6a92e7687b50d8980f7f43cb81",
+      "src\\shaders\\mxao_ao.comp": "dc321a8531e6eedb12a16aa524531bc4f64dee7272c069af7b57937dd93d9c14",
+      "src\\shaders\\normals.comp": "1727299e5876414be6872ee2e3cb4c2149eb5d8a15d234138d197248c1f640c9",
+      "src\\shaders\\precomp_cov3d.comp": "0ca5f716595ac1043a9dfeed49aae219938ffc9eb938cbbfbfe45d6786371377",
+      "src\\shaders\\prefilter_env.comp": "beb8876699a8abee12ed58f79b9449daf0ce6c786adc181af9bbd4d3a5a6b612",
+      "src\\shaders\\prefix_sum.comp": "2ffcc3c71169a1fcee4d3352206d665446f9b5bac679b88b97a49f0c00bac2b4",
+      "src\\shaders\\preprocess.comp": "511000dc51a23601f362b7db720fe060008dd2e7e5551219d3638d9b3c2107a6",
+      "src\\shaders\\preprocess_sort.comp": "ad48bdcefc966c780ed2e48177bbc5d4a9826d96739bb763942b1b8179b94c25",
+      "src\\shaders\\render.comp": "a71cac4e24c051db29c14a0a18a680a56938afefa1f61fb33e48e0cadae4cfd5",
+      "src\\shaders\\shadow_render.comp": "592326b924e3d6bd3e89621a92d44fd3f53b0716ee34754d1a8b6154d5a437cf",
+      "src\\shaders\\sort\\hist.comp": "6056d9277b7d0d8c11b3fb44ab4329f60e63ca38f82ca022a21889bd00ad16d0",
+      "src\\shaders\\sort\\sort.comp": "3fab27f2fe72f36227af3a407d7d7f3af456cb4badb78400290d9878e54225ae",
+      "src\\shaders\\ssao_main.comp": "454477e6f422cf5d57cd90b16f450402f62cc0233c4c442b40a3ed02a0f96ccb",
+      "src\\shaders\\tile_boundary.comp": "9e57682f9d6eac090982a1407a005672e1f3685b8d304c25eb15a24dbca30b22",
+      "src\\shaders\\voxelize_gaussians.comp": "a095065481b71b6f6e906cd3d0c9f736acdecabbf8c85db46ecebf10f932ead5",
+      "src\\StbImpl.cpp": "3bdad46da43a131fc3de1520ae8e3aa839b5b800c90409bc10255dcb58410ec6",
+      "src\\third_party\\ImGuizmo.cpp": "6d4af3c08613ff353c607afe5d18e15a10ddc9ab5f75985a4bf86ca1584470d7",
+      "src\\third_party\\ImGuizmo.h": "051c070948c4710a2fcc7252499931e0bcc39f94daa38fd81f619cc8c2f98967",
+      "src\\third_party\\implot\\implot.cpp": "d7bbaa396f3d16fde4e16131bfbd2be03fe78f9ec95e71713fdb833eed564217",
+      "src\\third_party\\implot\\implot.h": "37569da88ec88ec15e615a397d0addf7ce41256ca847bb65daf98241e7e9650c",
+      "src\\third_party\\implot\\implot_demo.cpp": "9dc3814a51a9697e07268acb303c169d497fe563dd33bc1c837a6a532cc70f4b",
+      "src\\third_party\\implot\\implot_internal.h": "84bb1958302b67efc9ffd33919f5309c747fc26a87d1a4a1f1851b2f3a1f9a2f",
+      "src\\third_party\\implot\\implot_items.cpp": "4e58f3d302a55914d39591d3d997dfd2cda1083b7291c9ebdf09509c19315848",
+      "src\\third_party\\vk_enum_string_helper.h": "705b32e4ee944fab0a65d04928228db10ddb65e2c3c34e939e193e1b2f490ca7",
+      "src\\third_party\\vk_mem_alloc.h": "c8a7e2d2e3503396c78560607e699baa31e49649474e311b529a180ededfd20c",
+      "src\\vulkan\\Buffer.cpp": "e272d083c808624e9388bc9f90e383bb9293b6fe1642138ce90e7cef5e1a270f",
+      "src\\vulkan\\Buffer.h": "9bebc41d1c792df3ab2c00d454c94c2e9aefb3d155259978c70ee17711b79620",
+      "src\\vulkan\\DescriptorSet.cpp": "e7603a1447ce5d7738849eebda5a534abc913156f8f6c14f741aba0d1d723c54",
+      "src\\vulkan\\DescriptorSet.h": "ee070f48b6b4df2257b21ca943d68b8feee847219d0f8e8e06ec95bbfb878f23",
+      "src\\vulkan\\ImguiManager.cpp": "5a9533484f4b1843fcad0810471cfbbfcbcbc4b4a2aa357ee7f5fb98567ac460",
+      "src\\vulkan\\ImguiManager.h": "7f9212691c0923adb22e93b38cb1f92349d6d68fa67f0b448ee21f0e5074ab48",
+      "src\\vulkan\\pipelines\\ComputePipeline.cpp": "f1ba5e85bc88b44f96aeef520fd1ffa3367dd870ebf3a4bd0a6420376d4be96f",
+      "src\\vulkan\\pipelines\\ComputePipeline.h": "3f738b640a1a4ab37cb879c553819f4a98bfff6394f5d250d2d99246bc30029c",
+      "src\\vulkan\\pipelines\\Pipeline.cpp": "e10db667cf66554de268b357923dd05da1b4a453718d882cf65fa20dfbed585c",
+      "src\\vulkan\\pipelines\\Pipeline.h": "aab23f35532f41541b2f66414856955b988190eaab8a390b874eb8a41c34e314",
+      "src\\vulkan\\QueryManager.cpp": "714871299f4e7c3728314705b7c8a88c385484431b7f2c742ba8dddb05205f2e",
+      "src\\vulkan\\QueryManager.h": "8b469c3996d756e67acf86113ecab1f460626a523ec60fb83a43d4af31470b7e",
+      "src\\vulkan\\Shader.cpp": "556dabac98f2c9a749bbdaedccd52dc2b62885167a85be7cc456016bf6e41a87",
+      "src\\vulkan\\Shader.h": "0cd3460d7e8d1ccdb32d284f4be92793008b68c093a1b11ceb71811548e70226",
+      "src\\vulkan\\Swapchain.cpp": "2d1382230fe31a44645c5cd7238196e4111e238aa3c013341096a280a6f20fc0",
+      "src\\vulkan\\Swapchain.h": "a91d039ef21d5a3506a073b6d4bb22de67645f843829e64115ec25086fe006a4",
+      "src\\vulkan\\Utils.cpp": "0824c088cd40464f2ecf42fc1e206404926797ae8b63c6d7ac029eab3c32bf89",
+      "src\\vulkan\\Utils.h": "83400af873507a2c67871e4535d4328d1d2b0e70a9076a8846638a4322785ca5",
+      "src\\vulkan\\VMA.cpp": "4966bb544490c34cf4d6712713bfcaf999cbdc1db0cb00b5317b81e6a67d7c2b",
+      "src\\vulkan\\VulkanContext.cpp": "19d6ec282809875fd4e638492db2749fb200939092d10a23f8bbb0c90704d52b",
+      "src\\vulkan\\VulkanContext.h": "95e99f808e03510ea1925e32c10ac0c35104d861c2392190b65fd05d1dcd9468",
+      "src\\vulkan\\Window.h": "3f3a536bd265bea7ccd91d5fc2a38a0779d4b5af4858cde19b4dbaba21bc5cf6",
+      "src\\vulkan\\windowing\\GLFWWindow.cpp": "1c2ce4dfe89ef75f7315f00929747b1e5cd34d3553589bc7f53a93d1e0dc2a95",
+      "src\\vulkan\\windowing\\GLFWWindow.h": "c57b09eda8384bd38b584c3080969f94a89f9355a9739657ea8e1a3f4b5561e1",
+      "src\\vulkan\\windowing\\MetalWindow.cpp": "bee7882bc6cbcde7999251b10614b4d8bc80e72559e5830f3af651e14e70b279",
+      "src\\vulkan\\windowing\\MetalWindow.h": "2b764fd0e99633be9f2118473d0b093022e16830897a69e64ba8c091046e3a8d"
+    },
+    "assets": {
+      "datasets\\TensoIR\\lego\\transforms_val.json": {
+        "sha256": "3bb464195880009cc22f0405b1be1243bc6e4870ba2c30d146780fad451c2b43"
+      },
+      "data\\lego\\lego.ply": {
+        "bytes": 50857651,
+        "mtime_ns": 1779629716391591000
+      },
+      "data\\lego\\lego.ply.labels.raw.bin": {
+        "bytes": 4101316,
+        "mtime_ns": 1779655565052378100
+      },
+      "datasets\\TensoIR\\lego\\val_000\\rgba_bridge.png": {
+        "bytes": 2346986,
+        "mtime_ns": 1680471948000000000
+      },
+      "datasets\\TensoIR\\lego\\val_001\\rgba_bridge.png": {
+        "bytes": 1885042,
+        "mtime_ns": 1680471948000000000
+      },
+      "datasets\\TensoIR\\lego\\val_002\\rgba_bridge.png": {
+        "bytes": 1892029,
+        "mtime_ns": 1680471949000000000
+      },
+      "datasets\\TensoIR\\lego\\val_003\\rgba_bridge.png": {
+        "bytes": 1913713,
+        "mtime_ns": 1680471949000000000
+      },
+      "datasets\\TensoIR\\lego\\val_004\\rgba_bridge.png": {
+        "bytes": 1856939,
+        "mtime_ns": 1680471949000000000
+      },
+      "datasets\\TensoIR\\lego\\val_005\\rgba_bridge.png": {
+        "bytes": 1827395,
+        "mtime_ns": 1680471950000000000
+      },
+      "datasets\\TensoIR\\lego\\val_006\\rgba_bridge.png": {
+        "bytes": 1752068,
+        "mtime_ns": 1680471951000000000
+      },
+      "datasets\\TensoIR\\lego\\val_007\\rgba_bridge.png": {
+        "bytes": 2212425,
+        "mtime_ns": 1680471952000000000
+      },
+      "datasets\\TensoIR\\lego\\val_008\\rgba_bridge.png": {
+        "bytes": 2067779,
+        "mtime_ns": 1680471953000000000
+      },
+      "datasets\\TensoIR\\lego\\val_009\\rgba_bridge.png": {
+        "bytes": 1788151,
+        "mtime_ns": 1680471953000000000
+      },
+      "datasets\\TensoIR\\lego\\val_000\\rgba_city.png": {
+        "bytes": 1892411,
+        "mtime_ns": 1680471948000000000
+      },
+      "datasets\\TensoIR\\lego\\val_001\\rgba_city.png": {
+        "bytes": 1863264,
+        "mtime_ns": 1680471948000000000
+      },
+      "datasets\\TensoIR\\lego\\val_002\\rgba_city.png": {
+        "bytes": 1958480,
+        "mtime_ns": 1680471949000000000
+      },
+      "datasets\\TensoIR\\lego\\val_003\\rgba_city.png": {
+        "bytes": 1899823,
+        "mtime_ns": 1680471949000000000
+      },
+      "datasets\\TensoIR\\lego\\val_004\\rgba_city.png": {
+        "bytes": 1764282,
+        "mtime_ns": 1680471949000000000
+      },
+      "datasets\\TensoIR\\lego\\val_005\\rgba_city.png": {
+        "bytes": 1897543,
+        "mtime_ns": 1680471950000000000
+      },
+      "datasets\\TensoIR\\lego\\val_006\\rgba_city.png": {
+        "bytes": 1772928,
+        "mtime_ns": 1680471951000000000
+      },
+      "datasets\\TensoIR\\lego\\val_007\\rgba_city.png": {
+        "bytes": 1994123,
+        "mtime_ns": 1680471952000000000
+      },
+      "datasets\\TensoIR\\lego\\val_008\\rgba_city.png": {
+        "bytes": 1972680,
+        "mtime_ns": 1680471953000000000
+      },
+      "datasets\\TensoIR\\lego\\val_009\\rgba_city.png": {
+        "bytes": 1897405,
+        "mtime_ns": 1680471953000000000
+      },
+      "datasets\\TensoIR\\lego\\val_000\\rgba_fireplace.png": {
+        "bytes": 1990533,
+        "mtime_ns": 1680471948000000000
+      },
+      "datasets\\TensoIR\\lego\\val_001\\rgba_fireplace.png": {
+        "bytes": 1655148,
+        "mtime_ns": 1680471948000000000
+      },
+      "datasets\\TensoIR\\lego\\val_002\\rgba_fireplace.png": {
+        "bytes": 1907592,
+        "mtime_ns": 1680471949000000000
+      },
+      "datasets\\TensoIR\\lego\\val_003\\rgba_fireplace.png": {
+        "bytes": 1610124,
+        "mtime_ns": 1680471949000000000
+      },
+      "datasets\\TensoIR\\lego\\val_004\\rgba_fireplace.png": {
+        "bytes": 1607897,
+        "mtime_ns": 1680471949000000000
+      },
+      "datasets\\TensoIR\\lego\\val_005\\rgba_fireplace.png": {
+        "bytes": 1602567,
+        "mtime_ns": 1680471950000000000
+      },
+      "datasets\\TensoIR\\lego\\val_006\\rgba_fireplace.png": {
+        "bytes": 1581427,
+        "mtime_ns": 1680471951000000000
+      },
+      "datasets\\TensoIR\\lego\\val_007\\rgba_fireplace.png": {
+        "bytes": 2013517,
+        "mtime_ns": 1680471952000000000
+      },
+      "datasets\\TensoIR\\lego\\val_008\\rgba_fireplace.png": {
+        "bytes": 1973606,
+        "mtime_ns": 1680471953000000000
+      },
+      "datasets\\TensoIR\\lego\\val_009\\rgba_fireplace.png": {
+        "bytes": 1783896,
+        "mtime_ns": 1680471953000000000
+      },
+      "datasets\\TensoIR\\lego\\val_000\\rgba_forest.png": {
+        "bytes": 2241928,
+        "mtime_ns": 1680471948000000000
+      },
+      "datasets\\TensoIR\\lego\\val_001\\rgba_forest.png": {
+        "bytes": 2043276,
+        "mtime_ns": 1680471948000000000
+      },
+      "datasets\\TensoIR\\lego\\val_002\\rgba_forest.png": {
+        "bytes": 2202895,
+        "mtime_ns": 1680471949000000000
+      },
+      "datasets\\TensoIR\\lego\\val_003\\rgba_forest.png": {
+        "bytes": 1921207,
+        "mtime_ns": 1680471949000000000
+      },
+      "datasets\\TensoIR\\lego\\val_004\\rgba_forest.png": {
+        "bytes": 1933022,
+        "mtime_ns": 1680471949000000000
+      },
+      "datasets\\TensoIR\\lego\\val_005\\rgba_forest.png": {
+        "bytes": 1858365,
+        "mtime_ns": 1680471950000000000
+      },
+      "datasets\\TensoIR\\lego\\val_006\\rgba_forest.png": {
+        "bytes": 1828540,
+        "mtime_ns": 1680471951000000000
+      },
+      "datasets\\TensoIR\\lego\\val_007\\rgba_forest.png": {
+        "bytes": 2259275,
+        "mtime_ns": 1680471952000000000
+      },
+      "datasets\\TensoIR\\lego\\val_008\\rgba_forest.png": {
+        "bytes": 2217397,
+        "mtime_ns": 1680471953000000000
+      },
+      "datasets\\TensoIR\\lego\\val_009\\rgba_forest.png": {
+        "bytes": 2185019,
+        "mtime_ns": 1680471953000000000
+      },
+      "datasets\\TensoIR\\lego\\val_000\\rgba_night.png": {
+        "bytes": 1830439,
+        "mtime_ns": 1680471948000000000
+      },
+      "datasets\\TensoIR\\lego\\val_001\\rgba_night.png": {
+        "bytes": 1789389,
+        "mtime_ns": 1680471948000000000
+      },
+      "datasets\\TensoIR\\lego\\val_002\\rgba_night.png": {
+        "bytes": 1869061,
+        "mtime_ns": 1680471949000000000
+      },
+      "datasets\\TensoIR\\lego\\val_003\\rgba_night.png": {
+        "bytes": 1743042,
+        "mtime_ns": 1680471949000000000
+      },
+      "datasets\\TensoIR\\lego\\val_004\\rgba_night.png": {
+        "bytes": 1653603,
+        "mtime_ns": 1680471949000000000
+      },
+      "datasets\\TensoIR\\lego\\val_005\\rgba_night.png": {
+        "bytes": 1630845,
+        "mtime_ns": 1680471950000000000
+      },
+      "datasets\\TensoIR\\lego\\val_006\\rgba_night.png": {
+        "bytes": 1662449,
+        "mtime_ns": 1680471951000000000
+      },
+      "datasets\\TensoIR\\lego\\val_007\\rgba_night.png": {
+        "bytes": 1870864,
+        "mtime_ns": 1680471952000000000
+      },
+      "datasets\\TensoIR\\lego\\val_008\\rgba_night.png": {
+        "bytes": 1878596,
+        "mtime_ns": 1680471953000000000
+      },
+      "datasets\\TensoIR\\lego\\val_009\\rgba_night.png": {
+        "bytes": 1820652,
+        "mtime_ns": 1680471953000000000
+      },
+      "datasets\\TensoIR\\armadillo\\transforms_val.json": {
+        "sha256": "3bb464195880009cc22f0405b1be1243bc6e4870ba2c30d146780fad451c2b43"
+      },
+      "data\\armadillo\\armadillo.ply": {
+        "bytes": 8336066,
+        "mtime_ns": 1779628198870929200
+      },
+      "data\\armadillo\\armadillo.ply.labels.raw.bin": {
+        "bytes": 672156,
+        "mtime_ns": 1779656407358643500
+      },
+      "datasets\\TensoIR\\armadillo\\val_000\\rgba_bridge.png": {
+        "bytes": 659568,
+        "mtime_ns": 1680472143000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_001\\rgba_bridge.png": {
+        "bytes": 796798,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_002\\rgba_bridge.png": {
+        "bytes": 721771,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_003\\rgba_bridge.png": {
+        "bytes": 749324,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_004\\rgba_bridge.png": {
+        "bytes": 719431,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_005\\rgba_bridge.png": {
+        "bytes": 606016,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_006\\rgba_bridge.png": {
+        "bytes": 699302,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_007\\rgba_bridge.png": {
+        "bytes": 641218,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_008\\rgba_bridge.png": {
+        "bytes": 678079,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_009\\rgba_bridge.png": {
+        "bytes": 708160,
+        "mtime_ns": 1680472274000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_000\\rgba_city.png": {
+        "bytes": 667693,
+        "mtime_ns": 1680472143000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_001\\rgba_city.png": {
+        "bytes": 810252,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_002\\rgba_city.png": {
+        "bytes": 727967,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_003\\rgba_city.png": {
+        "bytes": 761024,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_004\\rgba_city.png": {
+        "bytes": 730859,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_005\\rgba_city.png": {
+        "bytes": 614363,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_006\\rgba_city.png": {
+        "bytes": 707538,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_007\\rgba_city.png": {
+        "bytes": 650243,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_008\\rgba_city.png": {
+        "bytes": 687548,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_009\\rgba_city.png": {
+        "bytes": 715032,
+        "mtime_ns": 1680472274000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_000\\rgba_fireplace.png": {
+        "bytes": 606809,
+        "mtime_ns": 1680472143000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_001\\rgba_fireplace.png": {
+        "bytes": 753107,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_002\\rgba_fireplace.png": {
+        "bytes": 632810,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_003\\rgba_fireplace.png": {
+        "bytes": 674920,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_004\\rgba_fireplace.png": {
+        "bytes": 633067,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_005\\rgba_fireplace.png": {
+        "bytes": 531607,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_006\\rgba_fireplace.png": {
+        "bytes": 678249,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_007\\rgba_fireplace.png": {
+        "bytes": 593042,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_008\\rgba_fireplace.png": {
+        "bytes": 649782,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_009\\rgba_fireplace.png": {
+        "bytes": 624155,
+        "mtime_ns": 1680472274000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_000\\rgba_forest.png": {
+        "bytes": 654987,
+        "mtime_ns": 1680472143000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_001\\rgba_forest.png": {
+        "bytes": 798643,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_002\\rgba_forest.png": {
+        "bytes": 720086,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_003\\rgba_forest.png": {
+        "bytes": 756644,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_004\\rgba_forest.png": {
+        "bytes": 725511,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_005\\rgba_forest.png": {
+        "bytes": 609956,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_006\\rgba_forest.png": {
+        "bytes": 704547,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_007\\rgba_forest.png": {
+        "bytes": 636325,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_008\\rgba_forest.png": {
+        "bytes": 676876,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_009\\rgba_forest.png": {
+        "bytes": 705315,
+        "mtime_ns": 1680472274000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_000\\rgba_night.png": {
+        "bytes": 636561,
+        "mtime_ns": 1680472143000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_001\\rgba_night.png": {
+        "bytes": 782369,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_002\\rgba_night.png": {
+        "bytes": 701372,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_003\\rgba_night.png": {
+        "bytes": 740423,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_004\\rgba_night.png": {
+        "bytes": 710924,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_005\\rgba_night.png": {
+        "bytes": 596509,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_006\\rgba_night.png": {
+        "bytes": 689514,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_007\\rgba_night.png": {
+        "bytes": 618628,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_008\\rgba_night.png": {
+        "bytes": 662544,
+        "mtime_ns": 1680472273000000000
+      },
+      "datasets\\TensoIR\\armadillo\\val_009\\rgba_night.png": {
+        "bytes": 687251,
+        "mtime_ns": 1680472274000000000
+      },
+      "datasets\\TensoIR\\ficus\\transforms_val.json": {
+        "sha256": "3bb464195880009cc22f0405b1be1243bc6e4870ba2c30d146780fad451c2b43"
+      },
+      "data\\ficus\\ficus.ply": {
+        "bytes": 25763027,
+        "mtime_ns": 1779633469124675800
+      },
+      "data\\ficus\\ficus.ply.labels.raw.bin": {
+        "bytes": 2077556,
+        "mtime_ns": 1779656117411884000
+      },
+      "datasets\\TensoIR\\ficus\\val_000\\rgba_bridge.png": {
+        "bytes": 577243,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_001\\rgba_bridge.png": {
+        "bytes": 783770,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_002\\rgba_bridge.png": {
+        "bytes": 778458,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_003\\rgba_bridge.png": {
+        "bytes": 729756,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_004\\rgba_bridge.png": {
+        "bytes": 819064,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_005\\rgba_bridge.png": {
+        "bytes": 815664,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_006\\rgba_bridge.png": {
+        "bytes": 723263,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_007\\rgba_bridge.png": {
+        "bytes": 583262,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_008\\rgba_bridge.png": {
+        "bytes": 693698,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_009\\rgba_bridge.png": {
+        "bytes": 752899,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_000\\rgba_city.png": {
+        "bytes": 590306,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_001\\rgba_city.png": {
+        "bytes": 798188,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_002\\rgba_city.png": {
+        "bytes": 794721,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_003\\rgba_city.png": {
+        "bytes": 742919,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_004\\rgba_city.png": {
+        "bytes": 835366,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_005\\rgba_city.png": {
+        "bytes": 829693,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_006\\rgba_city.png": {
+        "bytes": 736476,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_007\\rgba_city.png": {
+        "bytes": 597496,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_008\\rgba_city.png": {
+        "bytes": 714651,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_009\\rgba_city.png": {
+        "bytes": 766304,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_000\\rgba_fireplace.png": {
+        "bytes": 562476,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_001\\rgba_fireplace.png": {
+        "bytes": 772979,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_002\\rgba_fireplace.png": {
+        "bytes": 756617,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_003\\rgba_fireplace.png": {
+        "bytes": 713339,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_004\\rgba_fireplace.png": {
+        "bytes": 799349,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_005\\rgba_fireplace.png": {
+        "bytes": 801498,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_006\\rgba_fireplace.png": {
+        "bytes": 708750,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_007\\rgba_fireplace.png": {
+        "bytes": 567506,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_008\\rgba_fireplace.png": {
+        "bytes": 683877,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_009\\rgba_fireplace.png": {
+        "bytes": 734209,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_000\\rgba_forest.png": {
+        "bytes": 569931,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_001\\rgba_forest.png": {
+        "bytes": 780030,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_002\\rgba_forest.png": {
+        "bytes": 771838,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_003\\rgba_forest.png": {
+        "bytes": 730285,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_004\\rgba_forest.png": {
+        "bytes": 819927,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_005\\rgba_forest.png": {
+        "bytes": 818617,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_006\\rgba_forest.png": {
+        "bytes": 727722,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_007\\rgba_forest.png": {
+        "bytes": 580381,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_008\\rgba_forest.png": {
+        "bytes": 692501,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_009\\rgba_forest.png": {
+        "bytes": 743006,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_000\\rgba_night.png": {
+        "bytes": 556539,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_001\\rgba_night.png": {
+        "bytes": 759897,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_002\\rgba_night.png": {
+        "bytes": 752392,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_003\\rgba_night.png": {
+        "bytes": 710810,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_004\\rgba_night.png": {
+        "bytes": 795566,
+        "mtime_ns": 1680472126000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_005\\rgba_night.png": {
+        "bytes": 795953,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_006\\rgba_night.png": {
+        "bytes": 709534,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_007\\rgba_night.png": {
+        "bytes": 564455,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_008\\rgba_night.png": {
+        "bytes": 674911,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\ficus\\val_009\\rgba_night.png": {
+        "bytes": 723009,
+        "mtime_ns": 1680472128000000000
+      },
+      "datasets\\TensoIR\\hotdog\\transforms_val.json": {
+        "sha256": "3bb464195880009cc22f0405b1be1243bc6e4870ba2c30d146780fad451c2b43"
+      },
+      "data\\hotdog\\hotdog.ply": {
+        "bytes": 23571698,
+        "mtime_ns": 1779632418257565500
+      },
+      "data\\hotdog\\hotdog.ply.labels.raw.bin": {
+        "bytes": 1900836,
+        "mtime_ns": 1779656652855699400
+      },
+      "datasets\\TensoIR\\hotdog\\val_000\\rgba_bridge.png": {
+        "bytes": 1854974,
+        "mtime_ns": 1680471658000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_001\\rgba_bridge.png": {
+        "bytes": 1345116,
+        "mtime_ns": 1680471662000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_002\\rgba_bridge.png": {
+        "bytes": 1641940,
+        "mtime_ns": 1680471663000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_003\\rgba_bridge.png": {
+        "bytes": 861775,
+        "mtime_ns": 1680471664000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_004\\rgba_bridge.png": {
+        "bytes": 689680,
+        "mtime_ns": 1680471667000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_005\\rgba_bridge.png": {
+        "bytes": 717084,
+        "mtime_ns": 1680471668000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_006\\rgba_bridge.png": {
+        "bytes": 570179,
+        "mtime_ns": 1680471669000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_007\\rgba_bridge.png": {
+        "bytes": 1857041,
+        "mtime_ns": 1680471670000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_008\\rgba_bridge.png": {
+        "bytes": 1589236,
+        "mtime_ns": 1680471673000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_009\\rgba_bridge.png": {
+        "bytes": 1733552,
+        "mtime_ns": 1680471675000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_000\\rgba_city.png": {
+        "bytes": 1434875,
+        "mtime_ns": 1680471658000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_001\\rgba_city.png": {
+        "bytes": 962514,
+        "mtime_ns": 1680471662000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_002\\rgba_city.png": {
+        "bytes": 1327758,
+        "mtime_ns": 1680471663000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_003\\rgba_city.png": {
+        "bytes": 725065,
+        "mtime_ns": 1680471664000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_004\\rgba_city.png": {
+        "bytes": 607428,
+        "mtime_ns": 1680471667000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_005\\rgba_city.png": {
+        "bytes": 647568,
+        "mtime_ns": 1680471668000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_006\\rgba_city.png": {
+        "bytes": 516761,
+        "mtime_ns": 1680471669000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_007\\rgba_city.png": {
+        "bytes": 1409455,
+        "mtime_ns": 1680471670000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_008\\rgba_city.png": {
+        "bytes": 1234270,
+        "mtime_ns": 1680471673000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_009\\rgba_city.png": {
+        "bytes": 1388953,
+        "mtime_ns": 1680471675000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_000\\rgba_fireplace.png": {
+        "bytes": 1749142,
+        "mtime_ns": 1680471659000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_001\\rgba_fireplace.png": {
+        "bytes": 1274731,
+        "mtime_ns": 1680471662000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_002\\rgba_fireplace.png": {
+        "bytes": 1543797,
+        "mtime_ns": 1680471663000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_003\\rgba_fireplace.png": {
+        "bytes": 793026,
+        "mtime_ns": 1680471664000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_004\\rgba_fireplace.png": {
+        "bytes": 632270,
+        "mtime_ns": 1680471667000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_005\\rgba_fireplace.png": {
+        "bytes": 658881,
+        "mtime_ns": 1680471668000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_006\\rgba_fireplace.png": {
+        "bytes": 530069,
+        "mtime_ns": 1680471669000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_007\\rgba_fireplace.png": {
+        "bytes": 1737969,
+        "mtime_ns": 1680471670000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_008\\rgba_fireplace.png": {
+        "bytes": 1492706,
+        "mtime_ns": 1680471674000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_009\\rgba_fireplace.png": {
+        "bytes": 1630552,
+        "mtime_ns": 1680471677000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_000\\rgba_forest.png": {
+        "bytes": 1945245,
+        "mtime_ns": 1680471659000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_001\\rgba_forest.png": {
+        "bytes": 1364141,
+        "mtime_ns": 1680471662000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_002\\rgba_forest.png": {
+        "bytes": 1691636,
+        "mtime_ns": 1680471663000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_003\\rgba_forest.png": {
+        "bytes": 881757,
+        "mtime_ns": 1680471664000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_004\\rgba_forest.png": {
+        "bytes": 685631,
+        "mtime_ns": 1680471667000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_005\\rgba_forest.png": {
+        "bytes": 705333,
+        "mtime_ns": 1680471668000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_006\\rgba_forest.png": {
+        "bytes": 568179,
+        "mtime_ns": 1680471669000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_007\\rgba_forest.png": {
+        "bytes": 1914340,
+        "mtime_ns": 1680471670000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_008\\rgba_forest.png": {
+        "bytes": 1640981,
+        "mtime_ns": 1680471674000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_009\\rgba_forest.png": {
+        "bytes": 1784402,
+        "mtime_ns": 1680471677000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_000\\rgba_night.png": {
+        "bytes": 1757346,
+        "mtime_ns": 1680471659000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_001\\rgba_night.png": {
+        "bytes": 1280421,
+        "mtime_ns": 1680471662000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_002\\rgba_night.png": {
+        "bytes": 1557874,
+        "mtime_ns": 1680471663000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_003\\rgba_night.png": {
+        "bytes": 834192,
+        "mtime_ns": 1680471665000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_004\\rgba_night.png": {
+        "bytes": 666631,
+        "mtime_ns": 1680471667000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_005\\rgba_night.png": {
+        "bytes": 691620,
+        "mtime_ns": 1680471668000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_006\\rgba_night.png": {
+        "bytes": 541973,
+        "mtime_ns": 1680471669000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_007\\rgba_night.png": {
+        "bytes": 1754610,
+        "mtime_ns": 1680471672000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_008\\rgba_night.png": {
+        "bytes": 1512851,
+        "mtime_ns": 1680471674000000000
+      },
+      "datasets\\TensoIR\\hotdog\\val_009\\rgba_night.png": {
+        "bytes": 1642524,
+        "mtime_ns": 1680471677000000000
+      },
+      "datasets\\TensoIR\\high_res_envmaps_2k\\bridge.hdr": {
+        "sha256": "e615aa724a1c3a14b3642bb94143e053ff356df447c35a6a26865e249f25b835"
+      },
+      "datasets\\TensoIR\\high_res_envmaps_2k\\city.hdr": {
+        "sha256": "9b87ab2887e8a19d7b21ab19de0470c2177c03a5a986984902e96d474089080d"
+      },
+      "datasets\\TensoIR\\high_res_envmaps_2k\\fireplace.hdr": {
+        "sha256": "93ca2144b99b11a8fec695f26ee77d345a6bd5cefd2121e80cb5dbf700159e17"
+      },
+      "datasets\\TensoIR\\high_res_envmaps_2k\\forest.hdr": {
+        "sha256": "558e25c22a4b07a3ceaa68783aa785109c3efd88d033a619fe1e3979efd6393a"
+      },
+      "datasets\\TensoIR\\high_res_envmaps_2k\\night.hdr": {
+        "sha256": "bad35ce1b64b2a1df5cc55ba1d8678f2b361a95ff08f3e4a9ffdd7ed7a35a955"
+      }
+    },
+    "before_build_image_sha256": {
+      "r_0.png": "01d54f0330219b732567ad3564ff8a9493a805ac15f97f3aa8c8fccb2f0e8634",
+      "r_1.png": "2c5785f6755d9c480144d7db92e2f9a75c173d678bb094f697e9bb7b2c21002e",
+      "r_2.png": "7b6115236ee7c048acbcae9d982c607c5cb78795d58667f18ab2f7b797003e7a",
+      "r_3.png": "28881b08e3bb758268b6e046cd592bf72f24e7503a33fe5cd4935dce98cd0c5b",
+      "r_4.png": "53f2379c13bc8aa24b9645173d3172cbd0fc89822b640c2d59dfcbf00df70fae",
+      "r_5.png": "d898bb9b8e52cdc3b99297351ec90534bbc33bfce07fbd74a0a71af85eb16ea6",
+      "r_6.png": "f74e5b4babff0f1b79da8c8a59231d470815f56f86469fcb6796707df488b2d0",
+      "r_7.png": "9d5bcb065f7840bc9613d2291c8ffe00e09a8fb3aff40f79c236631b38cb4459",
+      "r_8.png": "9323acadf3e6ff6fb275891e4a2e344ff6e378ad96ee32393c7578f79e2d3ac5",
+      "r_9.png": "e4ac4c17bf4436e1a329259e864f27682a16456250c19124be662b70a8b923e9"
+    },
+    "settings": {
+      "split": "val",
+      "scenes": [
+        "lego",
+        "armadillo",
+        "ficus",
+        "hotdog"
+      ],
+      "environments": [
+        "bridge",
+        "city",
+        "fireplace",
+        "forest",
+        "night"
+      ],
+      "views_per_scene": 10,
+      "width": 800,
+      "height": 800,
+      "materials": "labels",
+      "metric_evaluator": "evaluation.evaluate.eval_relight (GSIR-compatible val evaluator)",
+      "final_albedo_clamp_retained": true,
+      "normals_evaluated": false,
+      "delta_convention": "cap_off minus cap_on"
+    }
+  },
+  "jobs": {
+    "cap_on/lego/bridge": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\lego\\lego.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\lego\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\bridge.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "651735f01634214a5e9e2b7aaa7baba9c6741bc6ea68d01fc07e43d53afc1cf3",
+        "r_1.png": "7ba6e0e0a7719306ff28ec985a3612b50b70856a595bb69c67a98da587ef5583",
+        "r_2.png": "c054b6009cd52e927c7563f48dbe2f3dd74ee92ab798c42219bc3fea6b8a90aa",
+        "r_3.png": "ac720e81a9b80ed36ddd2c49295136bd555b341eeeefbe4af4e3460d1068d77a",
+        "r_4.png": "0bcfc820ae526b2dd4f6a2942ff340f0bc9d101dbeabaa6899c5618b2f15f4cf",
+        "r_5.png": "d1067293489a6165740cc030ef7e023a0c32dbf54fce183d2f5cb35ab08e9909",
+        "r_6.png": "337e2e5cce0c39d199a05f5c22d4dff1629f266667f85080bef9946d76bb5c22",
+        "r_7.png": "aea85823a30983c5b6305f81d65336b7104b760227fb3131bb58b88ba31fd4af",
+        "r_8.png": "e29776dd2dfdc6679b76d4132c4cc2011a4cac327949cc5ff7dfacbbb0a40182",
+        "r_9.png": "8af75912ec64ef4bd68247f847ebd83a03630e62ffd776818e46a3d06a73db1d"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 22.77283306121826,
+        "SSIM": 0.8502807497978211,
+        "LPIPS": 0.10730180665850639
+      },
+      "metrics_sha256": "c5cfab064010d689bc0b31053c588ad7ee23cdf4134db0abb5b6439706e73fff"
+    },
+    "cap_on/lego/city": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\lego\\lego.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\lego\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\city.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "4fd763c2ff0e2511c939656a1918c4b43ed87d291bdd352494ac7ae35af098a3",
+        "r_1.png": "a225be4cef719a66ed5a18f78822e51621f3afa7d8f7e10e32777347480fa7e2",
+        "r_2.png": "14105a3a93d72065619995124114aaca7b41185bdf1c66efc7bd7bbcb6daa93e",
+        "r_3.png": "1de5aaa262658095ac4148101c84d723ab57172cbc9da15ca1a3259b0d1ed7d7",
+        "r_4.png": "e580da685d542350c4f5ce40ecefc5b231e543be8367cf357fd4bf449f568f49",
+        "r_5.png": "87f02c16cc087925616ff3fb1abb2df9043b1a5b007b418c28ccb6528c7752d9",
+        "r_6.png": "9104071081f7a3e81f79c768608d449b9a59229644af12232a3469c343f83ebc",
+        "r_7.png": "8808e7c1e019b6fe024ae40f0f6de982243ef872a4acddf4c1ae50e9350ccb37",
+        "r_8.png": "808dcaad93c8e9c39aaeff74e5e890f873eb607d99773a206c787ac273335169",
+        "r_9.png": "778967a9494f779bbd6436f57addf20408d5ba9f80a368b34f07c3780a180436"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 22.166598892211915,
+        "SSIM": 0.8652573168277741,
+        "LPIPS": 0.09152700901031494
+      },
+      "metrics_sha256": "96664a74f5f7c649e33041e517ddc9e5ddb7b29662bd1d62b49bdc1b6a60fcfb"
+    },
+    "cap_on/lego/fireplace": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\lego\\lego.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\lego\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\fireplace.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "faf3867bdef252bf6eed8ec2dcd4190db518cba7e4050db1cc01b6e47c1e72ab",
+        "r_1.png": "c6808feadba9b368085cc941840da147b280664a21d5047b12dc3b96f424b2a3",
+        "r_2.png": "4b10ccfe9d6ec03e0c0ad42b6650c0d09c289cad135bd2e9397a7b9a27e2d38f",
+        "r_3.png": "0552f12887a6afc388bb673367a73c21189222668c2275e47638b45ff58edf24",
+        "r_4.png": "f5392c8d4b645ad141ef755133e4ac032477030a76e73afd536305d08d7a8905",
+        "r_5.png": "8f70225623bb91ac58ae63b4ffb09880c3ebe8f629b141e12ba37cc8a0984d08",
+        "r_6.png": "9badc60fc41180313b17b376fd0b032deb90cb04cac008f81e3bdd1201b8c10f",
+        "r_7.png": "66676d856fecfa4655aef77a32778ad4a27f15526b0f7a718a4ae72930ebd626",
+        "r_8.png": "3aab919944afa0a9700b6d75d5281cff895e59ab695be28a947dd58d86f9edfe",
+        "r_9.png": "8f0ab0653ced1166c58c2e8d3578bff225cf4cd33d823cbb92641b5badd586e5"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 29.237692832946777,
+        "SSIM": 0.8663586258888245,
+        "LPIPS": 0.11451920047402382
+      },
+      "metrics_sha256": "819c3c0dadebd3936b22dd2c05e8193c6ab7d479c617701ffd7ab101c4e5773f"
+    },
+    "cap_on/lego/forest": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\lego\\lego.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\lego\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\forest.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "27b26283f05eefdc53955d689ef149c7244b741d3e05264a0a3a16511a9e8804",
+        "r_1.png": "31af6e1c39674436872d6c49a22cd1dc7018a864dd529e742bf08993942fd357",
+        "r_2.png": "300c3c9b46ee411514c437e4b5c8cbcde117ac5e929a77f735e85a72c7b43590",
+        "r_3.png": "4db2a2cce7723e35c1d124c96adcb2c49f05e793d9f96371d97f7dff7ee1103d",
+        "r_4.png": "dcdd6be42bb4aef818bde9874504693e4e3f4401481da7676b4a4582c7671679",
+        "r_5.png": "e019d175e5362d6218889953c048b95f51500d236ef517ae2ebe9fbea25c10a7",
+        "r_6.png": "a12a1b44a4280aafc39de9d7e159eccb9aa13be2c1304d83d85777f23e8fe70d",
+        "r_7.png": "d74fe5fc17f8de15e6897c63002bb37c6925a2a04745a07db6854bd46f42a4ce",
+        "r_8.png": "0e1d52fbe5d5ecb7fe410b548d4de2afe85afc8dbcc71f3eac74a8e0a8e55b6a",
+        "r_9.png": "4d6adab3828d3e223d64deb328e9f893ff40b72edcf60b198746340894c019a8"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 24.377169799804687,
+        "SSIM": 0.8880223512649537,
+        "LPIPS": 0.08819070607423782
+      },
+      "metrics_sha256": "1256c982458bf779cb52b17293e7016b23212900118d817564b4b8ceab678098"
+    },
+    "cap_on/lego/night": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\lego\\lego.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\lego\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\night.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "2239178bc5bb144e2a160a1a09b271e8adbdbe749f6aa43a2fc072968b9238ed",
+        "r_1.png": "23d91ae3a6c574afa746f3ca1a8b5b1b4361ad8bd1be4e28001b42b69cf11f35",
+        "r_2.png": "bbcf6e3498e3bdec9e97e9c94f873df35467992141463c8453eaacf0c328f37a",
+        "r_3.png": "11d3b6fe8825fc85c19a97f17e3439358545d897a49d9d176d6db83f2d710540",
+        "r_4.png": "e8a9a20782cfa4b233b0907ef46598a111ce968262895ab5b544f9f250f8d4e2",
+        "r_5.png": "43fa4745749596daed5ec7ac7a0a4ca5d93e2254931aeb500acd18084e485292",
+        "r_6.png": "9cab31613eac1e12d9058eaea568cd52e8ef3a66111e906ed779177aad7f5c26",
+        "r_7.png": "eaebf24500ebe96b56310d3d3bb72e623a3b3a2308b980d3175903d681c4536e",
+        "r_8.png": "a42b1df3aced91af7b089712d622f39e873de123c2db76579ed78ec58492bcd1",
+        "r_9.png": "cbb253bae03e8e5a3aec5639eaed433dbdea4ae54f29e2489919f24817cada3c"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 28.632513427734374,
+        "SSIM": 0.8883250951766968,
+        "LPIPS": 0.09596498012542724
+      },
+      "metrics_sha256": "a604de0cd59a7355dc3fb346509a278e3b061305e9d4e215f4401a955828a4b4"
+    },
+    "cap_on/armadillo/bridge": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\armadillo\\armadillo.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\armadillo\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\bridge.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "ed0159b1461c253bd6a6521df46b96c7f5d25d06e962d7c90132643a82e21de5",
+        "r_1.png": "05cba970d1604a5e2a9787c4595fc23e01de81e3678b4e1ff682a502866daff3",
+        "r_2.png": "25d3037931656efe5b486dd4fc09ed1bdd9a5800885fa92cb1c969b5db5d4bab",
+        "r_3.png": "3eb68d41eb8724536b1e1884a01012da587b42b5eeb2008ed45c56b690276bbe",
+        "r_4.png": "8f40607ad0aa64765161e81bd8da49d67ee3556f926dbf5b7ae06118c4ac426f",
+        "r_5.png": "6bff437c12fb25ada8d53357fe47a69cc97a47e03776ac4d550ea60edaf915aa",
+        "r_6.png": "4908629049a9d3e981f337ae0cc4be4aa53a43ab23f192254a456aca6d6cdc79",
+        "r_7.png": "f42a9937f8f3b393a3546eceffddf26d97edf4041adf5ac1f93f4ed924f6dcfe",
+        "r_8.png": "fdde1ed47b7cd5874628b6824668fb95d86f299119e9d8382f2059e01ea8daed",
+        "r_9.png": "0de0b7a0cd7c624ac39ffe9ebc9610603855be8b5f5002214c1456859d78292f"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 30.936558151245116,
+        "SSIM": 0.934556633234024,
+        "LPIPS": 0.06784197427332402
+      },
+      "metrics_sha256": "ba4d71a263612a5934b5118676f8ffc103c5027293f103be799f08d78c53ece3"
+    },
+    "cap_on/armadillo/city": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\armadillo\\armadillo.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\armadillo\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\city.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "7c6a7fe429d2f2fbe9acba143f72d87fa3a039d2a4b62f395ca59f0b4900fc4d",
+        "r_1.png": "0d3f9ba5f013b2267f41a860f080609facf4176c96db57517f56642c560dd953",
+        "r_2.png": "baa057f2ba911eab13b6381d4ee5b5964a1aeceb0dc76a70abc4bb033e87c484",
+        "r_3.png": "0fefd9141abea2426c926592efb23b9fa433c4fc4895f38b532d8f33a09e665b",
+        "r_4.png": "536656b8899e72afce66fde2efc27200356b0dc9745cfccb04d648a14e41f3b1",
+        "r_5.png": "4f2ac13270366e1cfd9f4dda9fdbdfb6a02bd2e8451b60b8a4a256919bb9cb6e",
+        "r_6.png": "5686df80075229b86a7773a4ee66fc919efa8d70e445141b03181524f5eb276a",
+        "r_7.png": "2b7b7f8e9c0479b37d657c42595fe5568eb6f3718194297807a35223586c3ecb",
+        "r_8.png": "ff5020b0963dc543be07d1bc9836f1d7e1ae68b670eee953b23c3bdfbc113f7c",
+        "r_9.png": "0b48a31ffa90e239150ea870d394399e0eb6567682285f2e232a31ee97e92fd9"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 27.965854835510253,
+        "SSIM": 0.9348755538463592,
+        "LPIPS": 0.06344403699040413
+      },
+      "metrics_sha256": "7a091ccd872c73878fd4dc73af41841dbcb4ae2df4f65444783ad11c6583269c"
+    },
+    "cap_on/armadillo/fireplace": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\armadillo\\armadillo.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\armadillo\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\fireplace.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "1b69990cf1cf67baaff7e201f58cb5f61a0f8c5bf328e9b2574e94cbf5c23f63",
+        "r_1.png": "977109f8e9e6f8733e690cdc4bc240effd448666d1119d4085224094ae7428c2",
+        "r_2.png": "27c90ea4816fe71a36773a3c13d03033902fa329ca487c4ec16defb03cb6e31d",
+        "r_3.png": "395e4208c665794b7664f07286b8e0c5a0fb586aeb9cb813c80cbbe937e6c8cd",
+        "r_4.png": "ee4fad1aa34cd4b08f50feaf5d80363f338f04aea00688a4633fa6ab51efd0df",
+        "r_5.png": "e66374a4b91b3010c872de5e3ceb7842247e5412ef444fc2972e6b8c07d37f0d",
+        "r_6.png": "6055aeb2a6e0a8680799bb60ea0030caa447e89715efb9a9cb4ea07fd5fb255b",
+        "r_7.png": "a7e52c4df91d1696ceb28974b55b30ad997f21125e807b6fba52d3fb39027791",
+        "r_8.png": "ecc1434491ced73de028f6b40cbfc48ea73fb8d3e10e4f34775bb9ab46748eff",
+        "r_9.png": "a4480c57986ce7a72a096d4bfacc9f0ff65fe4e04913a88e9629d81ca6012ee5"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 31.81765670776367,
+        "SSIM": 0.9310979187488556,
+        "LPIPS": 0.07261227145791053
+      },
+      "metrics_sha256": "b91d8782e764f2b2d4258ba35042530633f1c060d070ab5038a574dcce099057"
+    },
+    "cap_on/armadillo/forest": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\armadillo\\armadillo.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\armadillo\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\forest.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "afad6dc5139355cc8416405ce13755a19fc645e50dbdd21c7d19509cd7835fee",
+        "r_1.png": "b9f4f569e38b13caa4ec8dd63a3c2ab6ce41cfc78545c2c600a11a5e85c3505c",
+        "r_2.png": "53cd0f364e16657843e82503405dc26cf25e2c823d4bbb9e9b03a18dd372ca83",
+        "r_3.png": "eda8eebca42f32772758ae2113d4a7527aceb769079aeb457a41e7f3d3c4d16f",
+        "r_4.png": "37b8c59d15a75e709d573a4e2dafb56c40f186e0c0fb8122df542982dcbea753",
+        "r_5.png": "acddc2d5d821b0f1bc4c4442ef8a4a8e2b6c6239db3654d221da297c9f61f039",
+        "r_6.png": "9868c84f2151bafeda906353c3e4a9b08426714060ec88589f77ef255a66906e",
+        "r_7.png": "77f0e1903328919719ce0ce30032ba16aacce118839f2f473857f396f5d87050",
+        "r_8.png": "fea89e02c3c40530cbbdbf7cbe62dd387444638d13501b5e73d46cac22a4453b",
+        "r_9.png": "f22e86e1fbe3484495b15f759da11586d5ea13df6e8120c56b362f2113aab905"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 32.119645309448245,
+        "SSIM": 0.951723700761795,
+        "LPIPS": 0.06553168557584285
+      },
+      "metrics_sha256": "5bf6e26a2a18d73f67913c618e9f7e6b197fdec82924b3f3f868a739549f0a3e"
+    },
+    "cap_on/armadillo/night": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\armadillo\\armadillo.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\armadillo\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\night.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "df86d6ffc570d5a0dbbf468a3342caf2cf3d8b4ca6fc6dc7aaafbed4e045ab60",
+        "r_1.png": "d820d7ed1b5d920ad12f693ac4c720eb18ad1a0a918217ae19beb2f965ba2bef",
+        "r_2.png": "77534a49b8335b128f027270134f9fff58afa3250e8308f28c8330d12ca23d0e",
+        "r_3.png": "0360a2d2dc775b945ba6cb9570ec65f0ed517f91a0a5cc99ebf833a50529415a",
+        "r_4.png": "428b5e19844b93b713732cc1b0b0c67c2db3b104f79d492e3f1f919948ce8c54",
+        "r_5.png": "329180c1b01472b7eddcfa52a74d541c84935e9bbefc568733ad5c9b80279863",
+        "r_6.png": "d72cb33ae7801d9dc3b9d99c8b63fe318cf6c21bb0daf44f0a2dcc58a1ac6616",
+        "r_7.png": "e6e4fbb26259f07c653342dbecc5df6e14014f8188282281933d9de5a8389e4d",
+        "r_8.png": "d016f2f9e1ed4381b8b1e38d8bba0ad733761912552efa375ca12b8a3603e050",
+        "r_9.png": "dc2b96f0483e7db8d302522928dfc6799c2a955dde01d50707141df9463e9f22"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 33.80912914276123,
+        "SSIM": 0.9483195543289185,
+        "LPIPS": 0.0686597041785717
+      },
+      "metrics_sha256": "8450615846745cdbfcbe01e1989b58e16a2117351fcb43668b6ef3cf4aee5c56"
+    },
+    "cap_on/ficus/bridge": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\ficus\\ficus.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\ficus\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\bridge.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "44520a81a38766994ee5c103395b8851cd076002ca303be878cd34e40b1cf9f5",
+        "r_1.png": "882266c5dd4beaac1c622c8eec6900062cfafa5906732721ef6510eeaa981b88",
+        "r_2.png": "43f60891087b4372b60271fecbe3df3f155189fb1a906a974a44c5674b8485a1",
+        "r_3.png": "be8a6f09f3fe610290e641db9ead2e2f7aa703fb89af97481037abae9dab1e8b",
+        "r_4.png": "db8797c3542927b5edd0e2470703aa0e6743d7d8cd3ffc06eb63b73ffc14125e",
+        "r_5.png": "1d4ee0c4c9d8c8ab035b65217e3dec849b3c7b66f0f0f73620a49959ae43e91f",
+        "r_6.png": "b394f3510f5c4e8481e1bad8c74404d8c74241a6a0e1365490272c2fb0b00740",
+        "r_7.png": "684c66e2054b214b57a954551516041d08b5a30d7087213eec26984f775cb5a9",
+        "r_8.png": "5aa53b20761c04306cac31400e6ceb4599f2c86c588dafd440f26e27ce18c405",
+        "r_9.png": "6236b21a3e640a814654245607a3232ed3ba2cd4a0f991cdcc499b3e3bc1eb46"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 24.81021842956543,
+        "SSIM": 0.890847635269165,
+        "LPIPS": 0.0691948164254427
+      },
+      "metrics_sha256": "f2623fbf79c1848a3b19da8be4cea8c8d8cedc91602ac0cd02ee7d02a6e1ecfc"
+    },
+    "cap_on/ficus/city": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\ficus\\ficus.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\ficus\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\city.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "26fac3fd9228ee540bb48012b4ccbd9bdaecd97216339442785031e63092e3ad",
+        "r_1.png": "247ccec63090b29d6d1dd1e13319ca56bcf3fe7b93c0ba46566f745754a576b8",
+        "r_2.png": "c00aa88724f88a8e74a0db537a7433f25fa0e336d5fceacfa20abb171be6b1b5",
+        "r_3.png": "299da3a03247500bfcba38f1afa7ea9cf5206b30b92cfb459cdb2ed8b02a1550",
+        "r_4.png": "ff9f1efdf3aa1b00105c6301def27ad61c047dbfa2aff7c4e60e83748df29c0d",
+        "r_5.png": "e0c648072fd50681b70fa1a3f17d933d1d7813d840399dc25c9e888a31cb09e2",
+        "r_6.png": "9d6328d0ee309367462d68d7a7e596bcd054a04e98253b45bbc95241e72a20cc",
+        "r_7.png": "a44559e54875c5eec0d697815d2466bc54232d51253ab4e7b6f6eb05fa341392",
+        "r_8.png": "a9ffc6c8709ae8cb02d29d193076fa4bb6ae1eed054b0603bb8ac7a053b6d0e4",
+        "r_9.png": "c34eb3a3206ca9b2744d300effd120c7c4c20f7582aefd2d190330ac473b68c6"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 21.758885192871094,
+        "SSIM": 0.8876801252365112,
+        "LPIPS": 0.06956479027867317
+      },
+      "metrics_sha256": "195230198e32c7ad9fb70da208432a4e775124867d1932f06ac4c3770e6ced5a"
+    },
+    "cap_on/ficus/fireplace": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\ficus\\ficus.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\ficus\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\fireplace.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "2cf0e569379220eb2480c3a14bbe48a777dbdfd069a6b5b04eee2a3c9aad46b8",
+        "r_1.png": "870bdb9f5e4a2ed2f7ce5c7df736f1d7c2afea582b14031d9e5d19b24f481ab7",
+        "r_2.png": "5e54c6f08e677b0ff51039dce852c86d3f924adc9bc2df6bb0cfe656938df936",
+        "r_3.png": "44815729cdc223c67adb5791d81b8fa1dc4b84ecc945efc837b0bab2217a968e",
+        "r_4.png": "484bcb81a13557bb54d944077a409bfe743d3730658921bed292416d0c5d123b",
+        "r_5.png": "9544641cf1ef50e15ce8575a283a9d7d167564cf60998d8a4620a40919de0da7",
+        "r_6.png": "d25183998c5dd538e65f18df0488459e745be6ec4a7e4014cee3c51be076ebe6",
+        "r_7.png": "0e7e8af5b92ef8a5ca5a21e503fe2604d3f6e1e3a285475b348ab4d2bed89882",
+        "r_8.png": "b0167ed11f514637b6897d65af4c879670f421f46c1e16792710683e4f63045b",
+        "r_9.png": "23f7497772d9ea9398460a3a2417be0731642b0d73239711895b1719d1d950c5"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 25.862401008605957,
+        "SSIM": 0.8969354808330536,
+        "LPIPS": 0.07417323552072048
+      },
+      "metrics_sha256": "258f57b4c6a5c083bcfafa2202993d5fa9a4beb2847e31eaee7b18729afec8f9"
+    },
+    "cap_on/ficus/forest": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\ficus\\ficus.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\ficus\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\forest.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "8158e836b429154f273707f4fec11460586d3ac96ddd659e73d9cb96041201be",
+        "r_1.png": "bbae05f8ae580d0958055b1f6633ed3045f4f8c733a354caec4d90016314389f",
+        "r_2.png": "504342ba15445765a62aab3717f904e231eb9b043d6c901c3a4ce0091bb91491",
+        "r_3.png": "188fc37ce1634970cdf70955c128fad23b122ec3f6e2acebf44e14f8355d57dd",
+        "r_4.png": "64555a8fd2b7dc9a3b80d135e5a2de4e2906f891356dc3e2365292430c3b92bd",
+        "r_5.png": "fd8122491a9c4fd84e0531d7c693c13c8e1bc28cbd8ae3520189623fd3933e5b",
+        "r_6.png": "455937a2c07bd7494eb277f51a9475bf13ac6d318a2e20f02074ca34ebc87c26",
+        "r_7.png": "4eafd3e72a29be57290da5d060ba617f597b38ec39e5abe0add46a19964798f9",
+        "r_8.png": "f0b22824a20ee6e267cbfb718752d724899dc254b453950e56db00457762533d",
+        "r_9.png": "da49307dcf0724ce8b8188f3073f878d3bee6c9971bca2a24205ade461bcb405"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 25.94341983795166,
+        "SSIM": 0.9037238538265229,
+        "LPIPS": 0.06472141742706299
+      },
+      "metrics_sha256": "a93cde96cf01f8b9c35b970e97056c426dd990d92fd50e5e8bcab1ef74387af5"
+    },
+    "cap_on/ficus/night": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\ficus\\ficus.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\ficus\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\night.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "ce51860112e911512767fbd367d6b2a2a302a37b77427c295f65ce8ec4ba0087",
+        "r_1.png": "67a33d025cf60d4244620df97e8bf04211a5f5207983b148abd1de7d5720424e",
+        "r_2.png": "95630f7990ffb371e12a24cd88eb05da5a41ade84395eae786ff09e52c68d572",
+        "r_3.png": "fabf158bb72ebc48d6075170fb29b728292eecbc8a896a27adb29f49a613f94d",
+        "r_4.png": "f686b914b422fd3867ed69735a45bb51a830c07cc263c19e1f2ea8fa00c0eaed",
+        "r_5.png": "7e6b9850768d71e3dec69bd63457f30bd40879feebc1ecfa1dbbc6ec0428986f",
+        "r_6.png": "fd99b2bc1bf899d3d9c6d3a7c8549a1418f3ead2a079a52bfbc8c2e73bcb528d",
+        "r_7.png": "9d2759da0c118120971dcef6be7614e76341a33445878257582d1d027c83f62d",
+        "r_8.png": "3115b6b35af28014fda7fadbc89769a7fc5a9335f1729b7bcfbb5dfae9548c70",
+        "r_9.png": "dd9d18bb5b60e6f7bd6eccc2196246a3c637fd9360f7646edea7f4ce351965e9"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 29.005891418457033,
+        "SSIM": 0.9069389224052429,
+        "LPIPS": 0.06701591610908508
+      },
+      "metrics_sha256": "9b86ab99683d4bb621b3ddc40a8e0c69225411679d707b31b07614369196e237"
+    },
+    "cap_on/hotdog/bridge": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\hotdog\\hotdog.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\hotdog\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\bridge.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "a3e41c1ba064857f441d01815d613fcec5065a3d150fac414232196cd4e51728",
+        "r_1.png": "15551a57004f1af6db84bd9372e23c4a55dc7c13a615c63cbad7970670127e89",
+        "r_2.png": "ffa06010f694375060ec833e195136c42f82b6b3b1898169e3513470d5c017d2",
+        "r_3.png": "721d7541c01e8aaabe2909896cad7ca6b9f86170efd86bc34bd41fb42902c923",
+        "r_4.png": "87785f6f32114de583ba3aa16672a9f0ddc90217f043cce9b870d9c3a2d63130",
+        "r_5.png": "3a6b4aa0b19097297726966da75ee98f8e12799b29bec5ca05d8d231032c8deb",
+        "r_6.png": "92ed16ea4bcf6fcddb52231f03d92d90c50dd7ca4a67f8b96d367ba9c572d66b",
+        "r_7.png": "968a6cfa6f2e40e17ea763168a236586bddf9055085d06b3824b0d34810df030",
+        "r_8.png": "722c5ceb978e2d49131825fd2771e303faf2ca7540585cdf357123ae6542689f",
+        "r_9.png": "bfebbfca2389da83256faeef2735bfed40abdb7c7b45b291e64c2a1d79ce9934"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 21.1340576171875,
+        "SSIM": 0.8895613491535187,
+        "LPIPS": 0.13310899063944817
+      },
+      "metrics_sha256": "85fcbd911073114ed6537183c704f0f1a7f412587f75eda84d61f5761137bbf6"
+    },
+    "cap_on/hotdog/city": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\hotdog\\hotdog.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\hotdog\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\city.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "97fa321af6d264c05db28a3a22e1a8891f0faed0b05505f2004dd8d4413ccd6c",
+        "r_1.png": "fcb9ee1395c8a11102849bc941133ca8d693ccaaeb698bf4a302ab6b1f898ae3",
+        "r_2.png": "682e815177760f56e3ed38418a003e9d782d173ce641fd765d0adc10269a5660",
+        "r_3.png": "9d0f5e328ead8c02fd45d0f80e890fa8b683a1965cba9654c569f3befafb7830",
+        "r_4.png": "1640bda1830f2dcf94161e69eb283d93f263112974f56007ac324291bd54b50c",
+        "r_5.png": "5451aae0246825db9c6abce487d300bd10be58f8be8ec7de4aa5538056f53a46",
+        "r_6.png": "81da05243b9a4c7e99f60c5a46ac37abc28a8cf3d5305467d764c34b47765597",
+        "r_7.png": "dc419c2250281b79b1a4e840a3a00f16fc5059b71a96fdb1fd26e62d21354095",
+        "r_8.png": "3685d641f15a3979b794284095b52292406faebecd6792cc25f1840297220ad8",
+        "r_9.png": "269a8a9d3f84c67103fc4171d1ef8f2e75d077acae0a91e391d7ede9d37c6adc"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 21.159383010864257,
+        "SSIM": 0.9025560677051544,
+        "LPIPS": 0.12518853023648263
+      },
+      "metrics_sha256": "1b32f0208ef9b61814dca09b8b5d22ddc27e5cb0bf7d91613e2b5d3dc02ba84d"
+    },
+    "cap_on/hotdog/fireplace": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\hotdog\\hotdog.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\hotdog\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\fireplace.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "55a00868425ec99c25a1eec8e5b6d917497e0b06ef1010a9df96e3455d6455d6",
+        "r_1.png": "668826ee92959f7646d7426bcbc8bc1d56589bf64941c2e377c142724b9e67a4",
+        "r_2.png": "4d02e5087d881fa997a29276f412f7c5d09f4e097b50b5848b327177085dbdbf",
+        "r_3.png": "7cfee6622be079b8b8f123d158467c9a6fb4b11e2cbf5ba16f153369c52b2dcb",
+        "r_4.png": "a62c0c76852b661428ffc3644ba19e8bc7400d962023f9ac57c3cbbdd7616fa3",
+        "r_5.png": "29766b4462f96ba5d0295d27800ee29812b8d28e73798d512b5e5c0551025739",
+        "r_6.png": "b152655ce1188b212eb9b49cb4392fcecb110635fe0825bdc70bc948183c86a2",
+        "r_7.png": "be944d599c4dd5709a30e9f7f5890264feb674668fed634bee39b286a64bc3f8",
+        "r_8.png": "64a446f92fc859c82a7e17acb7c9d7328c3de337d165b4d4c74aba813b412437",
+        "r_9.png": "40257600eaa0ccd76ea40eac1ca43cdb7311c48a6419b822080b992c55f9fc46"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 27.73028507232666,
+        "SSIM": 0.8973954260349274,
+        "LPIPS": 0.11472010873258114
+      },
+      "metrics_sha256": "9473f0951ddbff41216c8324b875138731747af33d2c8fb536e60165a5f605a3"
+    },
+    "cap_on/hotdog/forest": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\hotdog\\hotdog.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\hotdog\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\forest.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "582508f9d5b35054913473832eb9abd001abbefe8932af75b83cf6a29cff81b6",
+        "r_1.png": "2ac4314c2eaeaf3ec34bfd5d8c2e8116edd049ed377acd4da84683a3c7fea3fc",
+        "r_2.png": "cffc71d96a235372d5ad25e8cfa974d97be2b3db6e8119c34ee8a1660a8c8d47",
+        "r_3.png": "39788b9764c16af09f44af5f0e4fb2ba7b0d62538f7ce069a954f74a66ee3176",
+        "r_4.png": "2457afef59392e305259e470e66e7c32095cbc9d87e6811e5deae1f0d1d2753d",
+        "r_5.png": "56b22325242960f89e6f7f9cb6c1ee0a1238e92cec37e00c54451c8c91a3c1d4",
+        "r_6.png": "aa2e030608623397ad03475e5ab421dfdbde2221ebfed053f06423fe68101a3c",
+        "r_7.png": "4dfcacff194a139c840e09f0fc4a302d3bf9fe95b6ed0303b055f247a67c26d1",
+        "r_8.png": "6701681a0c42967c657bf076ea80bc93b760c63b4ad55dd8811f706bf5b9fb9e",
+        "r_9.png": "c49798d9dc4a6298886afac89b74263017218f6e5ddff98d8df7c4d004130a02"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 22.591394233703614,
+        "SSIM": 0.9195006310939788,
+        "LPIPS": 0.11310308687388897
+      },
+      "metrics_sha256": "0ee06941b86b5aaa3246bd5bb7e3693fc7e6720be893632e9eb3c258f99c9173"
+    },
+    "cap_on/hotdog/night": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\hotdog\\hotdog.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\hotdog\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\night.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_on.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_on",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "b946c8af1e82e1e5ded7dcdeee7d61ceea7cb225ddc1cc0163e1146f15caa734",
+        "r_1.png": "c359a9c9620b34be09b95ac573f5fa370cd2e465fd4deea962b53b21e0bbe16c",
+        "r_2.png": "113bbc9d5ac55a5ac955832ab41e89be992bf6c9cfffe33a9c4d1bef0881f732",
+        "r_3.png": "e8d278fa61f43c95c22fb7e5daf51637e9008cba498b2662010356d2106b8289",
+        "r_4.png": "edb00f036b6ac2fcdaf4355d8e0d1e6fe81b14a22c46eb4366864d6502b3ddda",
+        "r_5.png": "fe7c94c21e013a04f2ac979a4fed6396771c167af58d6dd5777b736b47f5b140",
+        "r_6.png": "f8abebdfebf322f97af2bca5f9916c39b7fb944bafc4a0300690445fcf5e0388",
+        "r_7.png": "25b67833e137eb72fab08a9cd96760d03011eeb5c1991b01ece2d011b27c22de",
+        "r_8.png": "fe553f1979e2a09aca785649ba28e2a7fc6340ccd12488a102297f2009e3a67e",
+        "r_9.png": "c830582d5adf8e2539856bf51895597fcd146d712ff2feb6a60e0af3bde59153"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 27.65818634033203,
+        "SSIM": 0.932002580165863,
+        "LPIPS": 0.09040084332227707
+      },
+      "metrics_sha256": "8567778972d83f0e8aaeff27d91921f3a4d3145230911ec8355aca7bbbf5ffdb"
+    },
+    "cap_off/lego/bridge": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\lego\\lego.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\lego\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\bridge.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "27d0814fbe54e2e6c3c2fc4c8a9d474d1ca2926ccc3220f977d5684197007e79",
+        "r_1.png": "3690bc318ad8753e8264b0f04a051ca0eb24c54b09e31bb66e82e596b3f63e40",
+        "r_2.png": "b2dfb7ca7f701889d4fa1f23ad85942923c14f030e8b769d35fcf50b4e21ef4d",
+        "r_3.png": "0f9d3aea0fbe64eec105f214c438affc51504a984ea4a6a5048aba287dead4be",
+        "r_4.png": "0a6fa008f50ce3869ddac7071e089020299eb2836c88f09829a3d0cbd2f57d1d",
+        "r_5.png": "b8aa45f925351e57252427002528186cff52aa8f1f57269b32fe226ac39a6bd1",
+        "r_6.png": "15c455847b8dffc2b959f95075c386c87776763391b6ff27a6782bbb2cef8b8f",
+        "r_7.png": "026e46eb0acebb8b0db814a6a5ddde87a6e7c6d6eb7ba223463a40e40004bc4d",
+        "r_8.png": "55d1d21a37739f496f668264dfa456a6b492643764ce7bbc9931a186b5cd27af",
+        "r_9.png": "bf9e1a75c6a8855886738f4af36751ad9e8bc867c1c0f64cf0a3f1ad35a9f3df"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 22.771927642822266,
+        "SSIM": 0.8500616550445557,
+        "LPIPS": 0.10746965631842613
+      },
+      "metrics_sha256": "40951ad24ac5e7d50d61d2bfbd0e9445d8ec6a565e821aa2fb3e309a1b99daa8"
+    },
+    "cap_off/lego/city": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\lego\\lego.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\lego\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\city.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "8c71a12939938b5825b6726edba4ae1fe851a79bc95fc135bd625dcc82975c49",
+        "r_1.png": "f58c28e4c1c935c206ba6b56e3ddc5e5bf88ed8d2b52eeac116fd8ebba0a4c89",
+        "r_2.png": "16daaee38615fdbf305de459c5d42721c2eef1a14b3d707a63c41559f867b10e",
+        "r_3.png": "655ad8503d3e4d0578e98498d4bc36f158718ad6fc401c1956dd6480a46c0ade",
+        "r_4.png": "09557c33726ed323723cc6c23dadd1a2a0f038574b58c6221f5dab8dfc42a09b",
+        "r_5.png": "892247e4552dca556c421723c3de6bc2a936f071130f7fc60679ad5bb191dc0d",
+        "r_6.png": "1aa56710384e1679e0c9b0bb0ccc580aba896fdc5dcae522032360d331e03205",
+        "r_7.png": "002092f6a25b0b6f143ab5f73863334677604ec731089ffb6fb7b9e105b2923f",
+        "r_8.png": "1c9aa081b085cded234550e30419f4518951cabea2b0ab7de146140dca9e57fe",
+        "r_9.png": "9acd1aeb22f380e167226080cc3edefe1291506a835c833fcc763e19dc3fecda"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 22.170920753479002,
+        "SSIM": 0.8651519060134888,
+        "LPIPS": 0.09165033772587776
+      },
+      "metrics_sha256": "1aa8dc4b8a0de741278521b879049d08c3fe2722b91b6b4d1809e0f5c94703c9"
+    },
+    "cap_off/lego/fireplace": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\lego\\lego.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\lego\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\fireplace.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "8d4b0f7f136836838f468921f31583ee11550704bed3374707d4ac88b5efe265",
+        "r_1.png": "848af4630d7b493454ebfc8a6e0883f1c4d703f10868170e91f7641ecd82d694",
+        "r_2.png": "d849df2d00016f10ed0dc0f09e9bbd8bfb02764a9ebab36a06f590751f06272c",
+        "r_3.png": "a7cff192628640276800de8bc3e47702eeaa3346f43aaddbd3e5ece36b5f9ca8",
+        "r_4.png": "21e069c0dadd501045df5d793b14f9fe9a4ea41297609ed689774588c522e41c",
+        "r_5.png": "e095c0c346394de2225e52a69b39be45802cb0265bd82e839aa62fce7dfe1a1f",
+        "r_6.png": "f0878e3cf71c15999b84f29644e342e58592e358b299cc644b9f80d27bbfc581",
+        "r_7.png": "718e0cf20a81c057b0c19f8ee0ee64d77e0605e016cc3e97896fde4153dd9a10",
+        "r_8.png": "33833d4b95d7aa66239220c8f827296c412c3ffd4a6d09c87a78aa8118e790fa",
+        "r_9.png": "46ebdd0b6c767b9a85a2dcd39bd73b342eb2f973d1edb229a3058df4b7360421"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 29.218752479553224,
+        "SSIM": 0.8661989867687225,
+        "LPIPS": 0.11462344154715538
+      },
+      "metrics_sha256": "5e7a672cc4ebaab0ce5a5feb8fff544685b0304dbd5b058148af018b0a0418bc"
+    },
+    "cap_off/lego/forest": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\lego\\lego.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\lego\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\forest.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "1ec5c170f89f53246f9179a9fac6930e6be59a5ebea1e0284c5e360029338d80",
+        "r_1.png": "0da15c8d76969b41a3bb059d659fe1ace659380c8a0e53fe2ba474f794030e8f",
+        "r_2.png": "0163923cbfb7b52164a79678eec46cf638a4fa1d404994779062c5d834a03270",
+        "r_3.png": "66a51b6752569d2bb5d719c88830d19e8cd4f81f86338c6ebb333628f6bb8990",
+        "r_4.png": "88000b7b2f66099f5753e6cae959ca7b528ec0ac3984e79a80f3b0965d86f3a8",
+        "r_5.png": "12a3ff95056b8f303fa2c1bd83bc7e0ac3846f3c36ba91295ef52fcac35dc7f5",
+        "r_6.png": "59591dfbe971f6899e41c8327798e1f57b614d6987df395dcdd3d3b9ec2024b0",
+        "r_7.png": "adc3f17a170c2b8680db09efe699f417a60e8f7bf4779d344552707b69fe1226",
+        "r_8.png": "4a34ad673c48ffd4ee778de9403416f105f03a49754e51a02bb66aa21f5171f3",
+        "r_9.png": "ac6d8bbc696345aa795c7293cd98211560432e2d713bf28d66bd4588530b65b3"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 24.382294273376466,
+        "SSIM": 0.8878060519695282,
+        "LPIPS": 0.08847822099924088
+      },
+      "metrics_sha256": "f26d28e3ba3c0c0bc94c7044fd46ac5fb33c71f4f6ce68077910b09b79e78544"
+    },
+    "cap_off/lego/night": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\lego\\lego.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\lego\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\night.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "f11690c3f548310eb8e1afa937d3820f26980ad013c03a6f260fa5189c1119a7",
+        "r_1.png": "f78ab26b715e29153c6552ed013a9dba56f005b5a78c6a9fbed67aa0e0053bec",
+        "r_2.png": "0aac4836a5114d4464e55b91815e73af3230731b1fc6f4e3c7f6d9a0e23a54ed",
+        "r_3.png": "cca963927bfb505b98d2c48340e4b5ffc8cc6f753f07ce236439cc5767b05781",
+        "r_4.png": "d5d867a68e9dd1811ec0e016da4182b6ded15dcf4749acaa4ead9654dcc9e239",
+        "r_5.png": "cb9799db4d91f06f6347e9e4cca425e07742279ef14d46a3420c43a7d8c304fc",
+        "r_6.png": "d26d621131c237091b7ae1eb9c25fd548ce41e59ce2957ae364b5258f77959c7",
+        "r_7.png": "2545055cca11de36fc16eae78dddcebc8bd35488968bd77a41c56c484a46bb5f",
+        "r_8.png": "2563260fe0212248169da6b1f4e3f4dc97f5822910ad3d16a69d3ea53de396f5",
+        "r_9.png": "5c7e91454627e753afc90293fd280e31db87a41f8d22348a2f7322219e4880f0"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 28.60660514831543,
+        "SSIM": 0.8881334602832794,
+        "LPIPS": 0.09615230560302734
+      },
+      "metrics_sha256": "436356479526c281295b9b5a96e6bafa12435f9fe271eb634c0727d3d41d0de9"
+    },
+    "cap_off/armadillo/bridge": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\armadillo\\armadillo.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\armadillo\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\bridge.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "3cf5ed88a0d3cbd698c2fe133dd6bc534fc933523173fff246801f49d156e15e",
+        "r_1.png": "7388bd2e7bfdb6a069477e8cf8f17856dc217c1b4fa7f2422ca4cf7e528f73e5",
+        "r_2.png": "a07ee8631e7701e901d13b33dd93d12d4848ebebb28b06cc5703d813d64f6eca",
+        "r_3.png": "d050b42d30dbc2829a8ddf9dd07b769b51d2556a396844b5e5dabd2f703f56b7",
+        "r_4.png": "119fa1c2a40ca0e625bb3b6129dc8f1e8d0fc8d7b89449f11565a6aedc1eec47",
+        "r_5.png": "69fc725078ae6f6e18283d3944dd6cc3a95a73154396a6dbcb6f322f7341bccf",
+        "r_6.png": "2c351d562f2a736431cb5a6e4125bae84c8abd1da4ed6bfcce1b62a6f2c9656b",
+        "r_7.png": "d7f0ee085db2ee2cca722cc1b2c787ddefab48016df598d51f32cf513826161c",
+        "r_8.png": "79605955ddc07d2271ca2432fda4cae691268c28f4a3e2ab8a2a51e72ca1c843",
+        "r_9.png": "261a078a9ba76c624334de07c51b69f9b169e844d25df870c158ac7f8e94b7fb"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 30.93447380065918,
+        "SSIM": 0.9345385193824768,
+        "LPIPS": 0.06786594279110432
+      },
+      "metrics_sha256": "dbfcb6d8b32000e8a21d0740a1b99b76d856bf475bcb0cb906c939c750f880f0"
+    },
+    "cap_off/armadillo/city": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\armadillo\\armadillo.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\armadillo\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\city.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "b82b8f30344e6fce3bf8e274ae352636aae535decf71d0d2fbc31850627f0045",
+        "r_1.png": "43d66145b6073babe7d41a90a0aceba1f6c320540b7834734fca7872361409cd",
+        "r_2.png": "91ea20aa5a44181760aa3e8a5d11a5432cc161c95c9558c9754ad5c53bdf827b",
+        "r_3.png": "c1b9d03b6332e6051126839c05a040473646c001a120953aed71d6f262adc59e",
+        "r_4.png": "add210d582d7d0ed382500f151bab8fedad4f4bd4cdaffeab10681c3477a4ec4",
+        "r_5.png": "e087d94c0c2a11a195e3c5005f6ac504d6392d2decf25bb1237f78f1d33dc015",
+        "r_6.png": "16b32a92f57e50ac4085ba0d6a439cd3bba4e2acab18775a7b98028132e13d5c",
+        "r_7.png": "a08cf531db546e1e54c39e93107b4169ada44fb216262099e94a7c3242f8f9b6",
+        "r_8.png": "c91cbdde7effd68b9bd9c3dbf83f079023506c17ca1d9f11cbb3c9464b01ee18",
+        "r_9.png": "fdbe5b4af4ff73c4dbbba29962e2530d9edb2cecf6b25e74a1708c322779db4f"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 27.964051246643066,
+        "SSIM": 0.9348584532737731,
+        "LPIPS": 0.0634728129953146
+      },
+      "metrics_sha256": "1e06dee0d4ea4d12edc8618915b9a5c24aa0d8f8f49eadfdd7eacdff124d6872"
+    },
+    "cap_off/armadillo/fireplace": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\armadillo\\armadillo.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\armadillo\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\fireplace.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "0997209a26ab5cb757dd6f46dcc7dbe927210784160c306b1a43dff47d44487a",
+        "r_1.png": "a37bad4bfbd2a03370d4b4bbf04245594d5987e02f2ea885619251b41f5c9c74",
+        "r_2.png": "987d69462bc2b5611c301bd18f6e47e587a7e6a5885777b891985dafd6ba2d91",
+        "r_3.png": "8780d9c43f51968aa1654c18ddd11e9d553e9005c51606c7f99cf71808ccecbd",
+        "r_4.png": "18cdbcd3cf2b5e081e6d4df0c45a1d154fa9db92e99ea8fe63479baa485bc341",
+        "r_5.png": "998e78f1a50fead7e5689433c55b9eea9ea99de5e5efb881fce4c37c9f9e7591",
+        "r_6.png": "3897e1c29d4ece943151a8621acba7f6f0c13752045f17d3f2d9539462e9044c",
+        "r_7.png": "84eaa95e0099afc312d4bf3c9369dc79a4f86a11ea4f58ff015dbf1be663face",
+        "r_8.png": "6a2f197956e43daf4b1c1295769a27fb3b0abef8c07f5ae1a94e27da97ee61ce",
+        "r_9.png": "270329f3c8eaf8400f5db0768fa3c906b34a4f279218552afdce326a8422a96e"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 31.81721725463867,
+        "SSIM": 0.9310870051383973,
+        "LPIPS": 0.07262304350733757
+      },
+      "metrics_sha256": "5b47f51c053dcf626d6722316fb4a06ac01352a775cd0d2c60ce01dd85aa2a92"
+    },
+    "cap_off/armadillo/forest": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\armadillo\\armadillo.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\armadillo\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\forest.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "67483e8fa5a57fc74a14c681598661582325ff9b529c2c8d9b423120f37264dc",
+        "r_1.png": "ffa005a3b0a1cff87154847cd7fa4d8cfe556e75641c88dcef068a600c191701",
+        "r_2.png": "644582650ac0a242538157b234309fc5d1bb057f1ae132dd70c340fa49fb3e1d",
+        "r_3.png": "ff43b7afab647ba3ae0e4886880c730bba8d76aa92844289b1193c9b79794ab5",
+        "r_4.png": "48f1cdd292ef59c4c286fda09d4b6ae96f8839c8cf958d9f997072ec9fe57993",
+        "r_5.png": "08c979e9e333e9e554aef9d5a8df705c1aef8acdeec88e4b926ec2f50fe77af8",
+        "r_6.png": "b70db26cde590c4c0b2418ed2ed9e87a6e928101d505fa5afa6b268210e9d197",
+        "r_7.png": "e03baae28453507f7632f14317a9b15a9cb4ded1cf8e741696cf1f852b71e432",
+        "r_8.png": "ebee83f9172d6c758fbeef6badb3545250035ea53a69d386edecc3212c51386d",
+        "r_9.png": "e07698416daf55d612b3858ccdb85be0f1550561eb563432c87bfc4608712629"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 32.11771144866943,
+        "SSIM": 0.9517056107521057,
+        "LPIPS": 0.06555663235485554
+      },
+      "metrics_sha256": "2202f2fa90d6751a23b0d9621a8217dd97a3ae1128e22eefcb0d0abef9809c3a"
+    },
+    "cap_off/armadillo/night": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\armadillo\\armadillo.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\armadillo\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\night.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "ae9f4dce76128cdb4f6a6cd1af3f56a4a86cc4faa51b19b6aa03a9fe79e2afc9",
+        "r_1.png": "1e94c5baf7da39bfb84818ea702e7507b057e8cca03f60d04ff21148f4591576",
+        "r_2.png": "dd0bf40cf6c4eec11dec3a442077587131e2cc68578f7a427e83c0eaf689c948",
+        "r_3.png": "2de657341b285df841f9c88dc0e91fa96d02537ced3bc1707a6b1a12bae5fdb0",
+        "r_4.png": "571c90819b37e98012fe789812d71493f321f8d594e56f401c563ff030766123",
+        "r_5.png": "a6d0419418abae866c2c2a53a00d1727c4a594db13df3925ccd9a0966ca4005c",
+        "r_6.png": "7c85dfeda3c5300a5f771383e15eb635868f5116171616db2fa7d3f8f8392efe",
+        "r_7.png": "a5571a0fcac2cdece518f099182f5f2d3da72021776da93f4f1230595d264be2",
+        "r_8.png": "437e7d7236b8f53c920d6e600677defa013bec3ba6075a0d9a17f440518c5240",
+        "r_9.png": "c292a78acd79cc86a59359bcbebea97101b37c157e496191049a7e6f84817deb"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 33.80715808868408,
+        "SSIM": 0.9483022511005401,
+        "LPIPS": 0.06867073625326156
+      },
+      "metrics_sha256": "313d38ea0f00c3be582cf35c254e74793d5e00ac242f9cd0eb3b575ccc33f043"
+    },
+    "cap_off/ficus/bridge": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\ficus\\ficus.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\ficus\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\bridge.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "752569200fe5ae3cb92ce671e9712a137245165e065b836357c9b400783f8301",
+        "r_1.png": "272a85dc0563ce667a2e69b4100b4f94a7923f5c268d49d39ed0728fcd3cf0c9",
+        "r_2.png": "8be1e6dd97031ae45d77e4796ea95196c140e54be390b097d4ba0e59fe4503b6",
+        "r_3.png": "985ab23c3cbb4230986f7e6a912273c34a7258e183d21510a8f2469f08c49392",
+        "r_4.png": "6a5a1194069cdf5c9e825a3f0c68bdcf07d775e5f6937f6f988f8916e83cecf2",
+        "r_5.png": "407c623d231919e1f59c1b609411666225e3709c5727d95a7bfdae4df7658012",
+        "r_6.png": "3a1208982f357b56b46ca533853d3c9b45edf2c93b96d7d91718dcf483a09a1a",
+        "r_7.png": "c1dcf823d1cdbf91f4860e7de1d8b765d81e9663fa44e53dca04f602fbb3257a",
+        "r_8.png": "7ffbbc096a834d462e9bf0a936ec335bb142d02cc0a70a09532f86e3030c344a",
+        "r_9.png": "eb5fcf4cefa96a6a19cf6008f04d8b30e76d240a2de5fc49be0d1f30dcf87ced"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 24.80714645385742,
+        "SSIM": 0.8908371031284332,
+        "LPIPS": 0.06924731321632863
+      },
+      "metrics_sha256": "312d0cdb54e73fe6f68499f06ce0e333a8753b54acc3057cc918b17ea382f20b",
+      "score_command": [
+        "C:\\Users\\aresk\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation\\evaluate.py",
+        "--renders",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off\\ficus\\relight\\bridge",
+        "--gt-dir",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\ficus",
+        "--mode",
+        "relight",
+        "--scene",
+        "ficus",
+        "--envmap",
+        "bridge",
+        "--split",
+        "val",
+        "--out-root",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off"
+      ]
+    },
+    "cap_off/ficus/city": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\ficus\\ficus.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\ficus\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\city.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "fd15cd7f79d11c126f323ac82f72f381f19e01ab6c4d94be7c1e13dca670e12a",
+        "r_1.png": "b6d4d2e994dbedbd19eb1ca0845eb28c6292a82ae240be818fea716832bc1ee3",
+        "r_2.png": "0f3c8b237f94247752212754e9b4f214664efad4f1d9317a26759f98758f7013",
+        "r_3.png": "a72f7c97486f5f9c31f6117153a95b3ad95354496937c5feeb0cc3d8385aaa43",
+        "r_4.png": "ca699c54ff6ba6967b82ba2e41615ef36ee3ef9bf6aca18408a359bf604a659b",
+        "r_5.png": "8ae1220106bc2a2268567d46b63f44997ce932d4387a1b0d49dfaa9620092ad2",
+        "r_6.png": "b53a9e502895e514da1330afcac01fae7cc6c8d6e77194cfd9fea8e66f8fcaa2",
+        "r_7.png": "ef215286bcda772f07fa5df5d21bb9749f7b4cabc4b656ebb9a6388dabf3f19a",
+        "r_8.png": "0ed5905d6bdfb3e25afe2359c02fd4cfa7cd164a2632182a544f9d1906f5c524",
+        "r_9.png": "8cca70501ba139815696f66a391f6148015be1ba2b136c2c689fad45e4c1d204"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 21.758613777160644,
+        "SSIM": 0.8876802623271942,
+        "LPIPS": 0.06959611661732197
+      },
+      "metrics_sha256": "4ea7fc102e210cb7df22fcbe9204a601aa4ec7e4399b4df956a6c78d0df1fb2f",
+      "score_command": [
+        "C:\\Users\\aresk\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation\\evaluate.py",
+        "--renders",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off\\ficus\\relight\\city",
+        "--gt-dir",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\ficus",
+        "--mode",
+        "relight",
+        "--scene",
+        "ficus",
+        "--envmap",
+        "city",
+        "--split",
+        "val",
+        "--out-root",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off"
+      ]
+    },
+    "cap_off/ficus/fireplace": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\ficus\\ficus.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\ficus\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\fireplace.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "b006a11ac8469e36495037922a36aef92a7a3d7c11b6ebc41b11bf13a2e49381",
+        "r_1.png": "49a21cfafded18581707d271f214e7682e21375d627ebe33392b3173cd5d43c3",
+        "r_2.png": "23e80088316c8ffe65156d4daf24f95746503c339f1102e95791c2dfb15d6072",
+        "r_3.png": "eb57933c621a5afaeda79f3e06991a3022b42d33de5662520d525a9cc49965b4",
+        "r_4.png": "f4480e8d88698ceaa88c3a1566ba1f8ffcbae6df97332460aa7d27492dd172b0",
+        "r_5.png": "01a66ec21e1a482d6e03741c7944381b37bf200b9643feb2d9c5190cdaa79d1a",
+        "r_6.png": "627c6153b64f1790674c9cf53f0c2bfd15b6269c16bee2262c3d5816379571bf",
+        "r_7.png": "b5b0a71e6cf82ca30979625e58d9aa58a0c998eac5d290b88830be501da2b6a9",
+        "r_8.png": "054a33d68dd3b643317f7df192659463e61fe2208efb1ea2dc0931f0ea40995f",
+        "r_9.png": "99960321b48fe929f8361f35ea2bfd77b26b978f97f36ed5b029df5ad860e559"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 25.861951446533205,
+        "SSIM": 0.8969285726547241,
+        "LPIPS": 0.07417795434594154
+      },
+      "metrics_sha256": "b77e9c52d4358c46bf8796d5a0e98b5e3be1697a2315e711453dfd8d4ea57f64",
+      "score_command": [
+        "C:\\Users\\aresk\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation\\evaluate.py",
+        "--renders",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off\\ficus\\relight\\fireplace",
+        "--gt-dir",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\ficus",
+        "--mode",
+        "relight",
+        "--scene",
+        "ficus",
+        "--envmap",
+        "fireplace",
+        "--split",
+        "val",
+        "--out-root",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off"
+      ]
+    },
+    "cap_off/ficus/forest": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\ficus\\ficus.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\ficus\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\forest.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "6e212dd9bf7e983229d2a166818f30dd08aae943cf1dd4fb8e422846cce65917",
+        "r_1.png": "7d641f5a74a9bfb15ff41a36ab14e05da0351a9b00d5613ffaba73f3dd0cd947",
+        "r_2.png": "7ef181870a4dca335141afa6aaacf4de40fbae27ffad71718951daa1d3a509f4",
+        "r_3.png": "d93b8b9096fa4971ac0577019a47b94a8c0ce3fbb724cfe99352e9bc43d74631",
+        "r_4.png": "68de6bd4b0a5d3ee8fa3c737b078e96bea1055a7a01e6a09af0d93ffdbdbf279",
+        "r_5.png": "69e0f867aff2c5b05a03f72a3c85de4ae6aeeae8c944e45833e51457dc12681a",
+        "r_6.png": "617a9fff944c190d1aa7d6d6a665f2fbb719033b37b00bf6f2bd72c7dfcd56bf",
+        "r_7.png": "cb16482443c415961613a12272afa145e6237f641c14bdd9da723bcd8d4a3859",
+        "r_8.png": "61fe72752f6a4103f3e74ff523343d8d98217d54bb5fd0b1ef3d91a75531870b",
+        "r_9.png": "96b21d33e24ca68e56c44462f5796ec0a98becb78ef0e51371f1b0b19d94cddb"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 25.942315292358398,
+        "SSIM": 0.9037151396274566,
+        "LPIPS": 0.06474178917706012
+      },
+      "metrics_sha256": "fa77347028277a64343d6d7f5d022b71334b8cb77c2a163b4c65c993e1f6ffb8",
+      "score_command": [
+        "C:\\Users\\aresk\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation\\evaluate.py",
+        "--renders",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off\\ficus\\relight\\forest",
+        "--gt-dir",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\ficus",
+        "--mode",
+        "relight",
+        "--scene",
+        "ficus",
+        "--envmap",
+        "forest",
+        "--split",
+        "val",
+        "--out-root",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off"
+      ]
+    },
+    "cap_off/ficus/night": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\ficus\\ficus.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\ficus\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\night.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "4b3eceeb1d6ccdeec5baf22afdf2bf6e415950f0355fa29d33bf2b4ba61a46e7",
+        "r_1.png": "32fd0ef5f7bd45f9cf2d9d3c8aea3a7756360c8b731a60748191caf643ec69b1",
+        "r_2.png": "447886b4f9b9d2ba15127dd9145c81ad8f8b48118ede29a5b5cebe7c4886c9ac",
+        "r_3.png": "4f92d54eb516d90e89303a1fbe915844ca4391d37d9b4cccc23ee305fbf515b2",
+        "r_4.png": "3cc5a8561d9bd2511cf559c21575545ecb4b5a44cd3b459e673322ed3c2d5903",
+        "r_5.png": "4905c522de6a77957b662226ea829be82d9cce5379eee65cf85bba1c7c5d97b6",
+        "r_6.png": "0c8d8462a2ed8b211ab42da926b51c47af9a84689969e38f02b4a6b55c8f8a76",
+        "r_7.png": "984da8b842538954bffac4bc2649e8edbc11593474c21592a18496508ad72093",
+        "r_8.png": "dae15640dcee5cec6c41cc1cca629818dea34950e3a6eeb4194f8f3dba5abc7d",
+        "r_9.png": "b34b48faf487ed59372d7216c513516ed6473e04c71d4961666baf963fd79f99"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 29.003976821899414,
+        "SSIM": 0.9069263517856598,
+        "LPIPS": 0.06702886521816254
+      },
+      "metrics_sha256": "a2b344b884cac5c8ae5ba4228387b99a0f2223e57e363d2e9df440f66567e2a4",
+      "score_command": [
+        "C:\\Users\\aresk\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation\\evaluate.py",
+        "--renders",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off\\ficus\\relight\\night",
+        "--gt-dir",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\ficus",
+        "--mode",
+        "relight",
+        "--scene",
+        "ficus",
+        "--envmap",
+        "night",
+        "--split",
+        "val",
+        "--out-root",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off"
+      ]
+    },
+    "cap_off/hotdog/bridge": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\hotdog\\hotdog.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\hotdog\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\bridge.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "91ac97a963b53b8b34172d0af29f9e86020f32d697486042c0de21b978eb0739",
+        "r_1.png": "30885a511d657ddd230b9f121a335e9adaf6e9ea426bae62eed425b7a1107055",
+        "r_2.png": "56d46410fb70e82da85547b8c33de010e1e63f5daa6387be13cfea0d720c9e70",
+        "r_3.png": "4d9b4ed0f76bd771f1be5197d0a2a2430f6db3ed9b8616b969f37784296b0fa0",
+        "r_4.png": "27d19b22fc4817152bff30ba3988610457b8cc31fb8cb75081d8f86d7732a6e0",
+        "r_5.png": "124f59e12e3e460b72de10ac3092f3bb9be80172e70657693827d68e34f80149",
+        "r_6.png": "6664af4c15486283abb1148d32e3c4daff248d027110dd5c5a75d83438664b4d",
+        "r_7.png": "74cafbe9522d908924a4e1a24f3a9087d4d0e49be8e05d9c76b08ecead73122a",
+        "r_8.png": "411d55062f6d71d59c1d7cb8dff9afd1e75d6dedd2fdc2563534b79f22ec625a",
+        "r_9.png": "125b5b816d1fa040885c041a2b78bf9aae1a476abd35f43e70750a9d9009c232"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 21.104548835754393,
+        "SSIM": 0.8890934824943543,
+        "LPIPS": 0.13336727246642113
+      },
+      "metrics_sha256": "c517f45d12c96d4137a673b739d697b30965f39f3ebfe2bc10cd93775aa1427d",
+      "score_command": [
+        "C:\\Users\\aresk\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation\\evaluate.py",
+        "--renders",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off\\hotdog\\relight\\bridge",
+        "--gt-dir",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\hotdog",
+        "--mode",
+        "relight",
+        "--scene",
+        "hotdog",
+        "--envmap",
+        "bridge",
+        "--split",
+        "val",
+        "--out-root",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off"
+      ]
+    },
+    "cap_off/hotdog/city": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\hotdog\\hotdog.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\hotdog\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\city.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "66c0b2407637e90584145219d3acb7937e57fe42c30531f9e4c91e1df41b82fe",
+        "r_1.png": "362840e262638551df6a54d6ea2456aa629cd9b018f5f8d67d3c1c8ec81e370e",
+        "r_2.png": "944f67b0255aa1ef3f806e8adbfb0867b1e7d0a46a7b75d34757f314d8e702d4",
+        "r_3.png": "8e2b3e4cc8b46bdf43f5dc7123bf9467db2cf8c5d5dbe5b7b556878018ed8893",
+        "r_4.png": "9c04268392682589a3cc3e7a144fdf9ecd7b2d4ff4a7caa91043e0995d7406a0",
+        "r_5.png": "27665132f7127046cc2e8d65acdd8c0d72605418d245eee742555ac42fc3305b",
+        "r_6.png": "3098a6f145db81cea0967960aeb0bb96a0cf27220aa13bde6355abae0a33d08b",
+        "r_7.png": "1fe5e04edae55f7937a2ef0c0f26016ebffc124f58e9234d9a7c39d1cec860c1",
+        "r_8.png": "c3b67820c4ac026a5c225be77963e8f544902516b8760462a507e4ed618ae7f7",
+        "r_9.png": "fa066f91a59871d53e4544ebcbf016aecf1a13677d35d8acab59a20e21eba59c"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 21.163171195983885,
+        "SSIM": 0.9027706503868103,
+        "LPIPS": 0.12510654777288438
+      },
+      "metrics_sha256": "6f910c6b86f8db980b0f4cfb62c212ae21348cf1ad84a5a3d759d2156979a751",
+      "score_command": [
+        "C:\\Users\\aresk\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation\\evaluate.py",
+        "--renders",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off\\hotdog\\relight\\city",
+        "--gt-dir",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\hotdog",
+        "--mode",
+        "relight",
+        "--scene",
+        "hotdog",
+        "--envmap",
+        "city",
+        "--split",
+        "val",
+        "--out-root",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off"
+      ]
+    },
+    "cap_off/hotdog/fireplace": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\hotdog\\hotdog.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\hotdog\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\fireplace.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "21a83a2db4d03db5a5dae202332bd7e59dc13cce814d03fe1a0e8706158f686f",
+        "r_1.png": "3fb50f0b46f15fb2f2e800832defebb744feb1ec869d5b2c8c2d3f2eeff46e54",
+        "r_2.png": "77d82ff276970eab1e131af5a7e2c821ad06c15c1d96dbca516a4e97feca084c",
+        "r_3.png": "06c0f87e58640c9ee581de8bf6cf49571aa58eb3b34c0dc75f7679cf3db97953",
+        "r_4.png": "2db3d6d39a65395d9ef2d6b78778536a592bfd7717ac70f89d91e45a059dac45",
+        "r_5.png": "dcdb9056f99246803064788b74dbcd6d23d59ca33bf4eb8c90c957cb0bc79a40",
+        "r_6.png": "32d13ce97d0787bbd3560b12b4f33fa5c69b955e1daea532dbe47abd499968c8",
+        "r_7.png": "56f6f85d2ef8215125793c1b448f2ed9c0971f275ef02cc82ae318339262d0d3",
+        "r_8.png": "01b2c42c5f05490e82e58bc7b8b217d7bc61bf9f65dafa6ae20a2dd7ebc8d87c",
+        "r_9.png": "aaa23b31503ee8c9263429dc8e176099435eb4327b4fa8f1346965efd65aff3f"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 27.62165184020996,
+        "SSIM": 0.8968482613563538,
+        "LPIPS": 0.11476733461022377
+      },
+      "metrics_sha256": "1f4814b29898fa0992d1c796c0a3ec0b42a680e43bb3965abdbeb44f2a5c43f6",
+      "score_command": [
+        "C:\\Users\\aresk\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation\\evaluate.py",
+        "--renders",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off\\hotdog\\relight\\fireplace",
+        "--gt-dir",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\hotdog",
+        "--mode",
+        "relight",
+        "--scene",
+        "hotdog",
+        "--envmap",
+        "fireplace",
+        "--split",
+        "val",
+        "--out-root",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off"
+      ]
+    },
+    "cap_off/hotdog/forest": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\hotdog\\hotdog.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\hotdog\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\forest.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "8a5976b7d7dff462a152f5e860f86e0a827662c2f1b6e6fa1fce36db9ee42235",
+        "r_1.png": "a9a9ee7f6dc44c203dd2aaabbb32f4f49c85c9ad58685877e0c4de06186cbe42",
+        "r_2.png": "3582e0b849f0f2c480eef7040c1387115ed0485f69cb1e21de3be956fe2f396a",
+        "r_3.png": "84d265408da11a287ad6d0d6fa330edbfb5d69732f0c3bb7ab82b2f1d2012da2",
+        "r_4.png": "264de2e4ef627a945829b8eaa6f65882011c10609c67307d6da111221052977c",
+        "r_5.png": "8e2659dd4eb6b730e49ba1859803055a628b2d7a6afdf0a27f9b528b6d557e37",
+        "r_6.png": "4a2a3783d1d89d0680e341b384287591b7d24cbeef9442258fab80c071ed7939",
+        "r_7.png": "c0b590113f3906f553a17b1ed05649dd7dc4de037d74d2a63d07316c246a0c7e",
+        "r_8.png": "82a4ac096c59beaf0ba7f294a02fb20b3237956e1677a0822b4738108b9a9a62",
+        "r_9.png": "a8522130f2c1035144ed411b87d080d14dceff4b6931e2f854641ea37c699695"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 22.612928009033205,
+        "SSIM": 0.9190939903259278,
+        "LPIPS": 0.11366418339312076
+      },
+      "metrics_sha256": "2849f21fa9f9d8d821a1fb07c3adde0b27ae5e87f9f5ce7f99a684ed4b3aa0c2",
+      "score_command": [
+        "C:\\Users\\aresk\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation\\evaluate.py",
+        "--renders",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off\\hotdog\\relight\\forest",
+        "--gt-dir",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\hotdog",
+        "--mode",
+        "relight",
+        "--scene",
+        "hotdog",
+        "--envmap",
+        "forest",
+        "--split",
+        "val",
+        "--out-root",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off"
+      ]
+    },
+    "cap_off/hotdog/night": {
+      "command": [
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\build\\Release\\apps\\viewer\\Release\\3dgs_viewer.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\data\\hotdog\\hotdog.ply",
+        "--eval-json",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\hotdog\\transforms_val.json",
+        "--eval-envmap",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\high_res_envmaps_2k\\night.hdr",
+        "--eval-mode",
+        "relight",
+        "--eval-preset",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\presets\\cap_off.json",
+        "--eval-out",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off",
+        "--eval-width",
+        "800",
+        "--eval-height",
+        "800"
+      ],
+      "image_sha256": {
+        "r_0.png": "ed7ab43f3f7555a043df7560cb27d0a6f6810434d831573b1a89a4441e2d3b84",
+        "r_1.png": "676e88554ab83185d9e53aa5a78641a9cfa7dbb0453a60a96b17925e0a684960",
+        "r_2.png": "886f9336bdacf0a099b6ae0aa34321c9dfa64516802d9cf133444cb922f75c8e",
+        "r_3.png": "51014a1be6f4f595cf2215fcbbb82f72ea6d7208c606e5989dda338b3294a773",
+        "r_4.png": "433ef02e293e49113c0afec003c8ff25b667e699bc9799edc039ab034e9d23e5",
+        "r_5.png": "f30f42fcfc581d056cdc7116ab89b6561557775fc26f61aa1dfbce98d06200ec",
+        "r_6.png": "6ad4dd90edb5d9ac3b6891c9fd5e4b025f674932d74b58c0f0276f475bb854eb",
+        "r_7.png": "0d0eeb6e4078c56305cc26bddeeddf46a4a87f1ce7f63df61b8f3aa6313be010",
+        "r_8.png": "60ce2303accab34046ecb78b2954ea96f93c019e12f347308ae6c3c8f535605d",
+        "r_9.png": "f1648e7fd155bc4da4e01081897da5059e792d665d73c956163099f25246d07a"
+      },
+      "metrics": {
+        "n_frames": 10,
+        "skipped": 0,
+        "PSNR": 27.590550804138182,
+        "SSIM": 0.9316551506519317,
+        "LPIPS": 0.09060899764299393
+      },
+      "metrics_sha256": "742f44513afc27602a83a699c32a831c8160bdb7a124ddf88ca5b75036bcd3d4",
+      "score_command": [
+        "C:\\Users\\aresk\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation\\evaluate.py",
+        "--renders",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off\\hotdog\\relight\\night",
+        "--gt-dir",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\datasets\\TensoIR\\hotdog",
+        "--mode",
+        "relight",
+        "--scene",
+        "hotdog",
+        "--envmap",
+        "night",
+        "--split",
+        "val",
+        "--out-root",
+        "C:\\Users\\aresk\\Desktop\\ReLightGS-Vulkan\\evaluation_sweep\\hdr_gaussian_upper_clamp\\cap_off"
+      ]
+    }
+  },
+  "baseline_parity": {
+    "checked": true,
+    "pixel_identical": true,
+    "n_frames": 10,
+    "reference_image_sha256": {
+      "r_0.png": "01d54f0330219b732567ad3564ff8a9493a805ac15f97f3aa8c8fccb2f0e8634",
+      "r_1.png": "2c5785f6755d9c480144d7db92e2f9a75c173d678bb094f697e9bb7b2c21002e",
+      "r_2.png": "7b6115236ee7c048acbcae9d982c607c5cb78795d58667f18ab2f7b797003e7a",
+      "r_3.png": "28881b08e3bb758268b6e046cd592bf72f24e7503a33fe5cd4935dce98cd0c5b",
+      "r_4.png": "53f2379c13bc8aa24b9645173d3172cbd0fc89822b640c2d59dfcbf00df70fae",
+      "r_5.png": "d898bb9b8e52cdc3b99297351ec90534bbc33bfce07fbd74a0a71af85eb16ea6",
+      "r_6.png": "f74e5b4babff0f1b79da8c8a59231d470815f56f86469fcb6796707df488b2d0",
+      "r_7.png": "9d5bcb065f7840bc9613d2291c8ffe00e09a8fb3aff40f79c236631b38cb4459",
+      "r_8.png": "9323acadf3e6ff6fb275891e4a2e344ff6e378ad96ee32393c7578f79e2d3ac5",
+      "r_9.png": "e4ac4c17bf4436e1a329259e864f27682a16456250c19124be662b70a8b923e9"
+    }
+  },
+  "runner_history": [
+    {
+      "updated_utc": "2026-10-03T15:49:53.320364+00:00",
+      "source": "evaluation\\run_clamp_ablation.py",
+      "old_sha256": "4093a2d7ed346f13c09d91576fe37c87cef497762d5a49cb472e4d0fa86f6e8a",
+      "new_sha256": "d457b987fcb03c7b3ed0b45b4761061e47b5b7b6ca903626229ee575becf90f0",
+      "existing_job_keys": [
+        "cap_off/armadillo/bridge",
+        "cap_off/armadillo/city",
+        "cap_off/armadillo/fireplace",
+        "cap_off/armadillo/forest",
+        "cap_off/armadillo/night",
+        "cap_off/lego/bridge",
+        "cap_off/lego/city",
+        "cap_off/lego/fireplace",
+        "cap_off/lego/forest",
+        "cap_off/lego/night",
+        "cap_on/armadillo/bridge",
+        "cap_on/armadillo/city",
+        "cap_on/armadillo/fireplace",
+        "cap_on/armadillo/forest",
+        "cap_on/armadillo/night",
+        "cap_on/ficus/bridge",
+        "cap_on/ficus/city",
+        "cap_on/ficus/fireplace",
+        "cap_on/ficus/forest",
+        "cap_on/ficus/night",
+        "cap_on/hotdog/bridge",
+        "cap_on/hotdog/city",
+        "cap_on/hotdog/fireplace",
+        "cap_on/hotdog/forest",
+        "cap_on/hotdog/night",
+        "cap_on/lego/bridge",
+        "cap_on/lego/city",
+        "cap_on/lego/fireplace",
+        "cap_on/lego/forest",
+        "cap_on/lego/night"
+      ],
+      "reason": "Score remaining groups with unchanged evaluate.py in fresh subprocesses to release memory."
+    }
+  ]
+}

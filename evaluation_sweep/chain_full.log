@@ -1,0 +1,8 @@
+START 09/26/2026 15:21:54
+evaluation_ldr_labels done 09/26/2026 15:50:30  (C: free before: 94.2 GB)
+evaluation_hdr_labels done 09/26/2026 16:23:47  (C: free before: 86.1 GB)
+evaluation_hdr_labels_exp1 done 09/26/2026 16:56:53  (C: free before: 77.3 GB)
+evaluation_ldr_uniform done 09/26/2026 17:30:45  (C: free before: 68.7 GB)
+evaluation_hdr_uniform done 09/26/2026 18:05:31  (C: free before: 59.5 GB)
+evaluation_hdr_uniform_exp1 done 09/26/2026 19:01:08  (C: free before: 51.4 GB)
+DONE 09/26/2026 19:01:08

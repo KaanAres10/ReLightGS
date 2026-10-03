@@ -6,6 +6,7 @@
   "depth_filter_sharpness": 10.000000,
   "depth_filter_epsilon": 0.000100,
   "env_map_skybox_enabled": false,
+  "color_pipeline": 0,
   "env_map_intensity": 5.000000,
   "env_map_rotation_x": 90.000000,
   "env_map_rotation_y": 0.000000,

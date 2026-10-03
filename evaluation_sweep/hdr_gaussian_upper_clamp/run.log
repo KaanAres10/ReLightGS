@@ -1,0 +1,60 @@
+Loading GSIR-compatible val evaluator (torch/LPIPS)...
+[0/40 saved jobs] cap_on/lego/bridge
+  Original-baseline pixel parity: 10/10 identical
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 22.77283306121826, 'SSIM': 0.8502807497978211, 'LPIPS': 0.10730180665850639}
+[1/40 saved jobs] cap_on/lego/city
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 22.166598892211915, 'SSIM': 0.8652573168277741, 'LPIPS': 0.09152700901031494}
+[2/40 saved jobs] cap_on/lego/fireplace
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 29.237692832946777, 'SSIM': 0.8663586258888245, 'LPIPS': 0.11451920047402382}
+[3/40 saved jobs] cap_on/lego/forest
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 24.377169799804687, 'SSIM': 0.8880223512649537, 'LPIPS': 0.08819070607423782}
+[4/40 saved jobs] cap_on/lego/night
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 28.632513427734374, 'SSIM': 0.8883250951766968, 'LPIPS': 0.09596498012542724}
+[5/40 saved jobs] cap_on/armadillo/bridge
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 30.936558151245116, 'SSIM': 0.934556633234024, 'LPIPS': 0.06784197427332402}
+[6/40 saved jobs] cap_on/armadillo/city
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 27.965854835510253, 'SSIM': 0.9348755538463592, 'LPIPS': 0.06344403699040413}
+[7/40 saved jobs] cap_on/armadillo/fireplace
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 31.81765670776367, 'SSIM': 0.9310979187488556, 'LPIPS': 0.07261227145791053}
+[8/40 saved jobs] cap_on/armadillo/forest
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 32.119645309448245, 'SSIM': 0.951723700761795, 'LPIPS': 0.06553168557584285}
+[9/40 saved jobs] cap_on/armadillo/night
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 33.80912914276123, 'SSIM': 0.9483195543289185, 'LPIPS': 0.0686597041785717}
+[10/40 saved jobs] cap_on/ficus/bridge
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 24.81021842956543, 'SSIM': 0.890847635269165, 'LPIPS': 0.0691948164254427}
+[11/40 saved jobs] cap_on/ficus/city
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 21.758885192871094, 'SSIM': 0.8876801252365112, 'LPIPS': 0.06956479027867317}
+[12/40 saved jobs] cap_on/ficus/fireplace
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 25.862401008605957, 'SSIM': 0.8969354808330536, 'LPIPS': 0.07417323552072048}
+[13/40 saved jobs] cap_on/ficus/forest
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 25.94341983795166, 'SSIM': 0.9037238538265229, 'LPIPS': 0.06472141742706299}
+[14/40 saved jobs] cap_on/ficus/night
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 29.005891418457033, 'SSIM': 0.9069389224052429, 'LPIPS': 0.06701591610908508}
+[15/40 saved jobs] cap_on/hotdog/bridge
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 21.1340576171875, 'SSIM': 0.8895613491535187, 'LPIPS': 0.13310899063944817}
+[16/40 saved jobs] cap_on/hotdog/city
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 21.159383010864257, 'SSIM': 0.9025560677051544, 'LPIPS': 0.12518853023648263}
+[17/40 saved jobs] cap_on/hotdog/fireplace
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 27.73028507232666, 'SSIM': 0.8973954260349274, 'LPIPS': 0.11472010873258114}
+[18/40 saved jobs] cap_on/hotdog/forest
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 22.591394233703614, 'SSIM': 0.9195006310939788, 'LPIPS': 0.11310308687388897}
+[19/40 saved jobs] cap_on/hotdog/night
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 27.65818634033203, 'SSIM': 0.932002580165863, 'LPIPS': 0.09040084332227707}
+[20/40 saved jobs] cap_off/lego/bridge
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 22.771927642822266, 'SSIM': 0.8500616550445557, 'LPIPS': 0.10746965631842613}
+[21/40 saved jobs] cap_off/lego/city
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 22.170920753479002, 'SSIM': 0.8651519060134888, 'LPIPS': 0.09165033772587776}
+[22/40 saved jobs] cap_off/lego/fireplace
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 29.218752479553224, 'SSIM': 0.8661989867687225, 'LPIPS': 0.11462344154715538}
+[23/40 saved jobs] cap_off/lego/forest
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 24.382294273376466, 'SSIM': 0.8878060519695282, 'LPIPS': 0.08847822099924088}
+[24/40 saved jobs] cap_off/lego/night
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 28.60660514831543, 'SSIM': 0.8881334602832794, 'LPIPS': 0.09615230560302734}
+[25/40 saved jobs] cap_off/armadillo/bridge
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 30.93447380065918, 'SSIM': 0.9345385193824768, 'LPIPS': 0.06786594279110432}
+[26/40 saved jobs] cap_off/armadillo/city
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 27.964051246643066, 'SSIM': 0.9348584532737731, 'LPIPS': 0.0634728129953146}
+[27/40 saved jobs] cap_off/armadillo/fireplace
+  Scored: {'n_frames': 10, 'skipped': 0, 'PSNR': 31.81721725463867, 'SSIM': 0.9310870051383973, 'LPIPS': 0.07262304350733757}
+[28/40 saved jobs] cap_off/armadillo/forest
+ERROR: Less than 1 GiB free; stopped before rendering.

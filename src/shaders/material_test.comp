@@ -55,6 +55,9 @@ layout(push_constant) uniform MatLabConstants {
     float envMapRotationY;       // Y-axis rotation in degrees
     float envMapRotationZ;       // Z-axis rotation in degrees
     uint  showUndefinedMaterial; // 1 = show class-0 undefined sphere (orange)
+    uint  colorPipeline;         // 0=legacy LDR, 1=linear HDR (mirrors lit.comp)
+    float exposure;              // linear HDR: scale on linear radiance
+    uint  outputTonemap;         // linear HDR: 0=clip, 1=ACES fitted
 };
 
 layout(local_size_x = TILE_WIDTH, local_size_y = TILE_HEIGHT, local_size_z = 1) in;
@@ -188,8 +191,9 @@ vec3 F_Schlick(float VdotH, vec3 F0) {
     return F0 + (vec3(1.0) - F0) * pow(1.0 - VdotH, 5.0);
 }
 
+// diffNorm: 1.0 legacy LDR, 1/PI linear HDR (see lit.comp).
 vec3 cookTorranceBRDF(vec3 baseColor, float matDiffuse, float matSpecular,
-                      float roughness, float metallic, vec3 N, vec3 V, vec3 L) {
+                      float roughness, float metallic, vec3 N, vec3 V, vec3 L, float diffNorm) {
     roughness = max(roughness, 0.01);
     vec3  H     = normalize(V + L);
     float NdotL = max(dot(N, L), 0.0);
@@ -204,7 +208,7 @@ vec3 cookTorranceBRDF(vec3 baseColor, float matDiffuse, float matSpecular,
     float G    = G_SmithGGX(NdotV, NdotL, roughness);
     vec3  spec = D * G * kS;
     vec3  kD   = (vec3(1.0) - kS) * (1.0 - metallic);
-    return (kD * baseColor * matDiffuse + spec) * NdotL;
+    return (kD * baseColor * matDiffuse * diffNorm + spec) * NdotL;
 }
 
 // ── Ray helpers ───────────────────────────────────────────────────────────────
@@ -294,17 +298,30 @@ vec3 iblAmbient(vec3 N, vec3 V, vec3 baseColor,
 vec3 shadeHit(vec3 hitPos, vec3 N, vec3 ro,
               vec3 baseColor, float roughness, float metallic,
               float matDiff, float matSpec) {
+    // Linear HDR: class albedos and GUI colours are display-space, decode them; the
+    // result stays linear and main() applies the display transform once.
+    bool  linearHdr = (colorPipeline == 1u);
+    vec3  lightCol  = lightColorIntensity.rgb;
+    vec3  ambCol    = ambientColorStrength.rgb;
+    float diffNorm  = 1.0;
+    if (linearHdr) {
+        baseColor = srgbToLinear(baseColor);
+        lightCol  = srgbToLinear(lightCol);
+        ambCol    = srgbToLinear(ambCol);
+        diffNorm  = 1.0 / PI;
+    }
     vec3 V       = normalize(ro - hitPos);
     vec3 L       = getLightDir(hitPos);
-    vec3 brdf    = cookTorranceBRDF(baseColor, matDiff, matSpec, roughness, metallic, N, V, L);
-    vec3 radiance = brdf * lightColorIntensity.rgb * lightColorIntensity.w;
+    vec3 brdf    = cookTorranceBRDF(baseColor, matDiff, matSpec, roughness, metallic, N, V, L, diffNorm);
+    vec3 radiance = brdf * lightCol * lightColorIntensity.w;
     vec3 ambient;
     if (envMapEnabled != 0u) {
         ambient = iblAmbient(N, V, baseColor, roughness, metallic, matDiff, matSpec);
     } else {
-        ambient = baseColor * ambientColorStrength.rgb * ambientColorStrength.w
+        ambient = baseColor * ambCol * ambientColorStrength.w
                   * matDiff * (1.0 - metallic);
     }
+    if (linearHdr) return ambient + radiance;
     return clamp(ambient + radiance, 0.0, 1.0);
 }
 
@@ -317,7 +334,14 @@ vec3 groundColor(vec3 hitPos) {
 
 // Background: env-map skybox when enabled, else procedural gradient.
 // Matches lit.comp's skybox path (Reinhard tonemap to match IBL energy).
+// Linear HDR: raw HDR radiance / decoded gradient, left linear for the display transform.
 vec3 skyColor(vec3 rd) {
+    if (colorPipeline == 1u) {
+        if (skyboxEnabled != 0u)
+            return textureLod(envMapRaw, mlEquirect(normalize(rd)), 0.0).rgb * envMapIntensity;
+        float t = clamp(rd.y * 0.5 + 0.5, 0.0, 1.0);
+        return srgbToLinear(mix(vec3(0.07, 0.07, 0.10), vec3(0.15, 0.20, 0.32), t));
+    }
     if (skyboxEnabled != 0u) {
         vec3 bg = textureLod(envMapRaw, mlEquirect(normalize(rd)), 0.0).rgb;
         bg = bg / (bg + vec3(1.0));
@@ -434,5 +458,7 @@ void main() {
         }
     }
 
+    if (colorPipeline == 1u)
+        colorBest = linearToSrgb(applyOutputTonemap(exposure * colorBest, outputTonemap));
     imageStore(output_image, px, vec4(colorBest, 1.0));
 }

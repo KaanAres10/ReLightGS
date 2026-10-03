@@ -1,0 +1,2 @@
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth

@@ -1,0 +1,16 @@
+{
+  "param": "exposure",
+  "split": "val",
+  "rule": "max mean val PSNR",
+  "selected": 1.0,
+  "at_range_edge": false,
+  "rows": [
+    {
+      "value": 1.0,
+      "n_pairs": 20,
+      "PSNR": 25.988968839645384,
+      "SSIM": 0.8938250133395196,
+      "LPIPS": 0.09448573619127273
+    }
+  ]
+}

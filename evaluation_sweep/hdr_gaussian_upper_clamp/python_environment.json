@@ -1,0 +1,11 @@
+{
+  "python": "3.13.7 (tags/v3.13.7:bcee1c3, Aug 14 2025, 14:15:11) [MSC v.1944 64 bit (AMD64)]",
+  "executable": "C:\\Users\\aresk\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+  "packages": {
+    "torch": "2.9.1+cu128",
+    "torchvision": "0.24.1+cu128",
+    "lpips": "0.1.4",
+    "numpy": "2.2.6",
+    "Pillow": "12.0.0"
+  }
+}

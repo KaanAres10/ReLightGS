@@ -1,0 +1,11 @@
+{
+  "reference": "evaluation_sweep\\hdr_no_diffuse_weight\\v_1",
+  "compared_images": 200,
+  "byte_identical_images": 0,
+  "max_absolute_metric_difference": {
+    "PSNR": 0.0,
+    "SSIM": 0.0,
+    "LPIPS": 0.0
+  },
+  "pixel_identical_images": 200
+}

@@ -1,0 +1,322 @@
+
+=== env_map_intensity = 3  (v_3) ===
+  lego / bridge
+  lego / city
+  lego / fireplace
+  lego / forest
+  lego / night
+  armadillo / bridge
+  armadillo / city
+  armadillo / fireplace
+  armadillo / forest
+  armadillo / night
+  ficus / bridge
+  ficus / city
+  ficus / fireplace
+  ficus / forest
+  ficus / night
+  hotdog / bridge
+  hotdog / city
+  hotdog / fireplace
+  hotdog / forest
+  hotdog / night
+
+=== env_map_intensity = 4  (v_4) ===
+  lego / bridge
+  lego / city
+  lego / fireplace
+  lego / forest
+  lego / night
+  armadillo / bridge
+  armadillo / city
+  armadillo / fireplace
+  armadillo / forest
+  armadillo / night
+  ficus / bridge
+  ficus / city
+  ficus / fireplace
+  ficus / forest
+  ficus / night
+  hotdog / bridge
+  hotdog / city
+  hotdog / fireplace
+  hotdog / forest
+  hotdog / night
+
+=== env_map_intensity = 5  (v_5) ===
+  lego / bridge
+  lego / city
+  lego / fireplace
+  lego / forest
+  lego / night
+  armadillo / bridge
+  armadillo / city
+  armadillo / fireplace
+  armadillo / forest
+  armadillo / night
+  ficus / bridge
+  ficus / city
+  ficus / fireplace
+  ficus / forest
+  ficus / night
+  hotdog / bridge
+  hotdog / city
+  hotdog / fireplace
+  hotdog / forest
+  hotdog / night
+
+=== env_map_intensity = 6  (v_6) ===
+  lego / bridge
+  lego / city
+  lego / fireplace
+  lego / forest
+  lego / night
+  armadillo / bridge
+  armadillo / city
+  armadillo / fireplace
+  armadillo / forest
+  armadillo / night
+  ficus / bridge
+  ficus / city
+  ficus / fireplace
+  ficus / forest
+  ficus / night
+  hotdog / bridge
+  hotdog / city
+  hotdog / fireplace
+  hotdog / forest
+  hotdog / night
+
+=== env_map_intensity = 7  (v_7) ===
+  lego / bridge
+  lego / city
+  lego / fireplace
+  lego / forest
+  lego / night
+  armadillo / bridge
+  armadillo / city
+  armadillo / fireplace
+  armadillo / forest
+  armadillo / night
+  ficus / bridge
+  ficus / city
+  ficus / fireplace
+  ficus / forest
+  ficus / night
+  hotdog / bridge
+  hotdog / city
+  hotdog / fireplace
+  hotdog / forest
+  hotdog / night
+C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\torchvision\models\_utils.py:208: UserWarning: The parameter 'pretrained' is deprecated since 0.13 and may be removed in the future, please use 'weights' instead.
+  warnings.warn(
+C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\torchvision\models\_utils.py:223: UserWarning: Arguments other than a weight enum or `None` for 'weights' are deprecated since 0.13 and may be removed in the future. The current behavior is equivalent to passing `weights=VGG16_Weights.IMAGENET1K_V1`. You can also use `weights=VGG16_Weights.DEFAULT` to get the most up-to-date weights.
+  warnings.warn(msg)
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+Setting up [LPIPS] perceptual loss: trunk [vgg], v[0.1], spatial [off]
+Loading model from: C:\Users\aresk\AppData\Local\Programs\Python\Python313\Lib\site-packages\lpips\weights\v0.1\vgg.pth
+
+  Val-split sweep of 'env_map_intensity'  (evaluation_sweep\ldr)
+    value  pairs     PSNR     SSIM    LPIPS
+    3.000     20   23.200   0.8815   0.1103
+    4.000     20   24.840   0.8980   0.1022
+    5.000     20   25.733   0.9055   0.0980
+    6.000     20   25.911   0.9066   0.0968  <- selected (max mean val PSNR)
+    7.000     20   25.465   0.9040   0.0971

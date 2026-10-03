@@ -2,7 +2,7 @@
 aggregate.py — Aggregate per-scene/envmap JSON metrics + GS-IR paper reference.
 
 Usage:
-  python evaluation/aggregate.py
+  python evaluation/aggregate.py [--root evaluation]
 
 Reads all metrics_relight_<envmap>.json and metrics_normal.json files under
 evaluation/<scene>/ and prints a table comparing against GS-IR (CVPR 2024).
@@ -18,6 +18,7 @@ Expected layout (after running evaluate.py for each combination):
       metrics_normal.json
 """
 
+import argparse
 import json
 from pathlib import Path
 
@@ -83,6 +84,12 @@ def print_row(label, psnr, ssim, lpips, mae, width=20):
 
 
 def main():
+    global eval_root
+    ap = argparse.ArgumentParser(description="Aggregate ReLightGS eval metrics")
+    ap.add_argument("--root", default="evaluation", type=Path,
+                    help="Eval output root holding <scene>/metrics_*.json (default: evaluation)")
+    eval_root = ap.parse_args().root
+
     # Only treat a sub-directory as a scene if it actually holds metrics JSONs.
     # Skips stray output folders (Results/, benchmark/, gifs/, ...) so they don't
     # show up as empty "scenes" or inflate the MEAN scene count.

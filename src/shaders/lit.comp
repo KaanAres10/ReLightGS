@@ -89,6 +89,13 @@ layout(push_constant) uniform Constants {
     uint  shadowsEnabled;       // 0=skip shadow sampling (fully lit)
     uint  shadowUpdateMode;     // 0=shadow map, 2=baked per-Gaussian visibility
     uint  aoDebugMode;          // 0=normal, 1=AO grayscale overlay
+    uint  colorPipeline;        // 0=legacy LDR, 1=linear HDR
+    float exposure;             // linear HDR: scale on composited linear radiance
+    uint  outputTonemap;        // linear HDR: 0=clip, 1=ACES fitted
+    uint  colorAccumMode;       // low 2 bits: 1=linear, 2=display-space; 4=skip Gaussian upper cap in render.comp
+    uint  compositeSpace;       // linear HDR: 0=linear compositing, 1=display-space (A/B only)
+    uint  diffuseWeight;        // linear HDR: 1=scale albedo by the material's diffuse weight, 0=use albedo as is
+    uint  diffuseTransmission;  // linear HDR: 1=property_accum.r holds the diffuse transmission factor
 };
 
 // set 10 – per-Gaussian baked visibility (1.0=lit, 0.0=shadowed)
@@ -245,9 +252,11 @@ vec3 F_Schlick(float VdotH, vec3 F0) {
 // (specular=0.5 → F0=0.04 for common glass/plastic; Filament convention).
 // For metals, F0 = baseColor (tinted fresnel).
 // Returns (diffuse + specular) * NdotL; caller multiplies by lColor * intensity * attenuation * shadow.
+// diffNorm: 1.0 in legacy LDR mode (artist-tuned light units), 1/PI in linear-HDR mode so a
+// Lambertian lobe matches the IBL term (the irradiance map stores E/PI).
 vec3 cookTorranceBRDF(vec3 baseColor, float matDiffuse, float matSpecular,
                       float roughness, float metallic,
-                      vec3 N, vec3 V, vec3 L)
+                      vec3 N, vec3 V, vec3 L, float diffNorm)
 {
     roughness = max(roughness, 0.01);
     vec3  H     = normalize(V + L);
@@ -266,7 +275,7 @@ vec3 cookTorranceBRDF(vec3 baseColor, float matDiffuse, float matSpecular,
     float G    = G_SmithGGX(NdotV, NdotL, roughness);
     vec3  spec = D * G * kS;
     vec3  kD   = (vec3(1.0) - kS) * (1.0 - metallic);
-    vec3  diff = kD * baseColor * matDiffuse;  // no /PI — light intensity is artist-tuned, not physical units
+    vec3  diff = kD * baseColor * matDiffuse * diffNorm;
 
     return (diff + spec) * NdotL;
 }
@@ -683,6 +692,23 @@ vec3 sampleEnvMap(vec3 dir, float lod) {
     return textureLod(prefilteredEnvMap, litEquirect(normalize(dir)), lod).rgb;
 }
 
+// Linear-HDR background radiance along the pixel's view ray (raw HDR, no tonemap).
+vec3 skyRadianceLinear(ivec2 px, mat4 viewInv) {
+    if (skyboxEnabled == 0u) return vec3(0.0);
+    float u = (float(px.x) + 0.5) / float(width);
+    float v = (float(px.y) + 0.5) / float(height);
+    vec3 rayDir = normalize(mat3(viewInv) * normalize(vec3(
+        (2.0 * u - 1.0) * tan_fovx,
+        (2.0 * v - 1.0) * tan_fovy,
+        1.0)));
+    return textureLod(envMapRaw, litEquirect(rayDir), 0.0).rgb * envMapIntensity;
+}
+
+// Linear radiance -> display: exposure, tonemap, sRGB encode, applied once.
+vec3 displayTransform(vec3 linearRadiance) {
+    return linearToSrgb(applyOutputTonemap(exposure * linearRadiance, outputTonemap));
+}
+
 // ── shadow atlas helpers ──────────────────────────────────────────────────────
 
 int cubeFaceIdx(vec3 d) {
@@ -716,10 +742,17 @@ void main() {
     // Compute view inverse once per thread (reused for all world-pos queries)
     mat4 viewInv = inverse(view_mat);
 
+    const bool linearHdr = (colorPipeline == 1u);
+
     vec3 worldPos;
     if (!sampleWorldPos(px, viewInv, worldPos)) {
         vec4 fallback = imageLoad(color_accum, px);
-        if (skyboxEnabled != 0u) {
+        if (linearHdr) {
+            // Coverage < MIN_WEIGHT is background: sky radiance (or black) through the
+            // single display transform. Alpha 0 without skybox for white-bg compositing.
+            fallback = vec4(displayTransform(skyRadianceLinear(px, viewInv)),
+                            skyboxEnabled != 0u ? 1.0 : 0.0);
+        } else if (skyboxEnabled != 0u) {
             float u = (float(px.x) + 0.5) / float(width);
             float v = (float(px.y) + 0.5) / float(height);
             vec3 rayDir = normalize(mat3(viewInv) * normalize(vec3(
@@ -756,7 +789,18 @@ void main() {
     // Read per-pixel material properties; use depth_accum.g (=1-T) as normalization weight.
     vec4  matAccum     = imageLoad(property_accum, px);
     float matWeight    = max(imageLoad(depth_accum, px).g, 1e-5);
-    float pixDiffuse   = clamp(matAccum.r / matWeight, 0.0, 1.0);
+    float matChannelR  = clamp(matAccum.r / matWeight, 0.0, 1.0);
+    float pixDiffuse   = matChannelR;
+    // The observed Gaussian colour already contains the surface's diffuse reflectance;
+    // diffuseWeight=0 stops the per-class weight from counting it a second time.
+    if (colorPipeline == 1u && diffuseWeight == 0u) pixDiffuse = 1.0;
+    // Diffuse transmission (KHR_materials_diffuse_transmission, thin surfaces): render.comp
+    // then writes the per-label transmission factor into this channel instead.
+    float pixTrans = 0.0;
+    if (colorPipeline == 1u && diffuseTransmission != 0u) {
+        pixTrans   = matChannelR;
+        pixDiffuse = 1.0;
+    }
     float pixSpecular  = clamp(matAccum.g / matWeight, 0.0, 1.0);
     float pixRoughness = clamp(matAccum.b / matWeight, 0.0, 1.0);
     float pixMetallic  = clamp(matAccum.a / matWeight, 0.0, 1.0);
@@ -777,6 +821,16 @@ void main() {
     vec3  albedo    = imageLoad(color_accum, px).rgb;
     vec3  ambColor  = ambientColorStrength.rgb;
     float ambStr    = ambientColorStrength.w;
+    float coverage  = imageLoad(depth_accum, px).g;   // = sum(alpha*T) >= MIN_WEIGHT here
+    if (linearHdr) {
+        // Un-premultiply and bound the surface colour, including when the per-Gaussian
+        // upper cap is disabled. Decode mode 1 already linearized before blending.
+        uint decodeMode = colorAccumMode & 3u;
+        albedo = clamp(albedo / coverage, 0.0, 1.0);
+        if (decodeMode != 1u) albedo = srgbToLinear(albedo);   // post-composite linearization
+        ambColor = srgbToLinear(ambColor);                         // GUI colour pickers are display-space
+    }
+    float diffNorm  = linearHdr ? (1.0 / PI) : 1.0;
 
     // Shadow debug override: grayscale shadow factor of the primary light (lights[0]).
     if (shadowDebugMode != 0u) {
@@ -818,7 +872,7 @@ void main() {
         float lint = lights[li].colorInt.w;          // 0 if light is off / master-disabled
         if (lint <= 0.0) continue;
         uint  ltype  = uint(lights[li].typeSpotInner.x + 0.5);
-        vec3  lcol   = lights[li].colorInt.rgb;
+        vec3  lcol   = linearHdr ? srgbToLinear(lights[li].colorInt.rgb) : lights[li].colorInt.rgb;
         vec3  lpos   = lights[li].posRange.xyz;
         float lrange = lights[li].posRange.w;
 
@@ -846,10 +900,20 @@ void main() {
         if (atten <= 0.0) continue;
 
         float shadowFactor = sampleShadowAtlas(int(li), worldPos, worldNormal, lDir);
-        vec3  brdf = cookTorranceBRDF(albedo, pixDiffuse, pixSpecular,
+        vec3  brdf = cookTorranceBRDF(albedo, pixDiffuse * (1.0 - pixTrans), pixSpecular,
                                       pixRoughness, pixMetallic,
-                                      worldNormal, viewDir, lDir);
+                                      worldNormal, viewDir, lDir, diffNorm);
         radiance += brdf * lcol * lint * atten * shadowFactor;
+
+        // Diffuse BTDF: light arriving from behind the thin surface, tinted by the base colour.
+        float NdotLb = max(dot(-worldNormal, lDir), 0.0);
+        if (pixTrans > 0.0 && NdotLb > 0.0) {
+            float NdotVt = max(dot(worldNormal, viewDir), 0.0);
+            vec3  F0t    = mix(vec3(0.16 * pixSpecular * pixSpecular), albedo, pixMetallic);
+            vec3  kDt    = (vec3(1.0) - (F0t + (vec3(1.0) - F0t) * pow(1.0 - NdotVt, 5.0))) * (1.0 - pixMetallic);
+            float shadowB = sampleShadowAtlas(int(li), worldPos, -worldNormal, lDir);
+            radiance += kDt * albedo * pixTrans * diffNorm * NdotLb * lcol * lint * atten * shadowB;
+        }
     }
 
     // Probe AO, baked per-Gaussian AO, SSAO, and GTAO are independent occlusion sources.
@@ -868,6 +932,10 @@ void main() {
         vec3  kS     = mix(F0, vec3(1.0), pow(1.0 - NdotV, 5.0));
         vec3  kD     = (vec3(1.0) - kS) * (1.0 - pixMetallic);
         vec3  iblDiff = textureLod(irradianceMap, litEquirect(worldNormal), 0.0).rgb * envMapIntensity;
+        if (pixTrans > 0.0) {   // mix(diffuse BRDF, diffuse BTDF, t): back-hemisphere irradiance at -N
+            vec3 iblBack = textureLod(irradianceMap, litEquirect(-worldNormal), 0.0).rgb * envMapIntensity;
+            iblDiff = mix(iblDiff, iblBack, pixTrans);
+        }
         vec3  R       = reflect(-viewDir, worldNormal);
         float iblLod  = clamp(pixRoughness, 0.25, 1.0) * maxMip;
         vec3  iblSpec = sampleEnvMap(R, iblLod) * envMapIntensity;
@@ -876,6 +944,17 @@ void main() {
         ambient = (kD * iblDiff * albedo * pixDiffuse + specIBL) * (1.0 - ao);
     } else {
         ambient = albedo * ambColor * ambStr * pixDiffuse * (1.0 - pixMetallic) * (1.0 - ao);
+    }
+    if (linearHdr) {
+        vec3 linLit = ambient + radiance;              // surface radiance, linear
+        vec3 linBg  = skyRadianceLinear(px, viewInv);  // black when skybox is off
+        vec3 disp;
+        if (compositeSpace == 0u)
+            disp = displayTransform(coverage * linLit + (1.0 - coverage) * linBg);
+        else  // A/B: composite after the display transform
+            disp = coverage * displayTransform(linLit) + (1.0 - coverage) * displayTransform(linBg);
+        imageStore(output_image, px, vec4(disp, 1.0));
+        return;
     }
     vec3 lit = clamp(ambient + radiance, 0.0, 1.0);
     imageStore(output_image, px, vec4(lit, 1.0));

@@ -1,0 +1,62 @@
+[
+  {
+    "frame": 0,
+    "changed_pixels": 8122,
+    "mean_abs_8bit_delta": 0.011805729166666667,
+    "max_abs_8bit_delta": 34
+  },
+  {
+    "frame": 1,
+    "changed_pixels": 39362,
+    "mean_abs_8bit_delta": 0.1035546875,
+    "max_abs_8bit_delta": 36
+  },
+  {
+    "frame": 2,
+    "changed_pixels": 3424,
+    "mean_abs_8bit_delta": 0.003986458333333333,
+    "max_abs_8bit_delta": 51
+  },
+  {
+    "frame": 3,
+    "changed_pixels": 16833,
+    "mean_abs_8bit_delta": 0.03674322916666667,
+    "max_abs_8bit_delta": 47
+  },
+  {
+    "frame": 4,
+    "changed_pixels": 3965,
+    "mean_abs_8bit_delta": 0.0086640625,
+    "max_abs_8bit_delta": 48
+  },
+  {
+    "frame": 5,
+    "changed_pixels": 2750,
+    "mean_abs_8bit_delta": 0.00826875,
+    "max_abs_8bit_delta": 46
+  },
+  {
+    "frame": 6,
+    "changed_pixels": 2070,
+    "mean_abs_8bit_delta": 0.0038177083333333335,
+    "max_abs_8bit_delta": 39
+  },
+  {
+    "frame": 7,
+    "changed_pixels": 13027,
+    "mean_abs_8bit_delta": 0.023142708333333335,
+    "max_abs_8bit_delta": 56
+  },
+  {
+    "frame": 8,
+    "changed_pixels": 11931,
+    "mean_abs_8bit_delta": 0.02165625,
+    "max_abs_8bit_delta": 51
+  },
+  {
+    "frame": 9,
+    "changed_pixels": 3746,
+    "mean_abs_8bit_delta": 0.003711979166666667,
+    "max_abs_8bit_delta": 27
+  }
+]

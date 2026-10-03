@@ -9,6 +9,8 @@ layout(push_constant) uniform PC {
     uint numSamples;
     uint outW;
     uint outH;
+    uint linearHdr;   // 0 = legacy Monte-Carlo on Reinhard-tonemapped texels, 1 = linear HDR quadrature
+    uint srcMip;      // linear HDR: raw-env mip integrated texel by texel
 };
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -22,6 +24,28 @@ void main() {
     float phi   = (u - 0.5) * 2.0 * PI;
     float theta = (v - 0.5) * PI;
     vec3 N = normalize(vec3(cos(theta) * sin(phi), sin(theta), cos(theta) * cos(phi)));
+
+    if (linearHdr != 0u) {
+        // Deterministic full-texel quadrature over one (solid-angle-weighted) raw mip:
+        // E(N)/PI = (1/PI) * sum_j max(N.L_j, 0) * L(L_j) * dOmega_j. Noise-free, but still
+        // numerical integration over a downsampled map, not an exact integral.
+        int   lod  = int(srcMip);
+        ivec2 size = textureSize(envMapRaw, lod);
+        vec3  irr  = vec3(0.0);
+        for (int y = 0; y < size.y; y++) {
+            float lat   = ((float(y) + 0.5) / float(size.y) - 0.5) * PI;
+            float dOmega = equirectRowSolidAngle(y, size.x, size.y);
+            for (int x = 0; x < size.x; x++) {
+                float lon = ((float(x) + 0.5) / float(size.x) - 0.5) * 2.0 * PI;
+                vec3  L   = vec3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon));
+                float c   = dot(N, L);
+                if (c > 0.0)
+                    irr += texelFetch(envMapRaw, ivec2(x, y), lod).rgb * (c * dOmega);
+            }
+        }
+        imageStore(irradianceOut, px, vec4(irr / PI, 1.0));
+        return;
+    }
 
     vec3 up = abs(N.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
     vec3 T  = normalize(cross(up, N));

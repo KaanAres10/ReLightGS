@@ -33,11 +33,16 @@ int main(int argc, char** argv) {
     args::ValueFlag<uint32_t> evalWidthFlag{parser, "eval-width", "Render width for batch eval [default: 800]", {"eval-width"}};
     args::ValueFlag<uint32_t> evalHeightFlag{parser, "eval-height", "Render height for batch eval [default: 800]", {"eval-height"}};
     args::ValueFlag<std::string> evalPresetFlag{parser, "eval-preset", "Path to preset PNG – applies render settings (iso-depth, filter, env intensity/rotation, AO) without overriding scene/camera/envmap", {"eval-preset"}};
+    args::ValueFlag<std::string> colorPipelineFlag{parser, "color-pipeline", "Force the colour pipeline: hdr (linear HDR, the default) or ldr (legacy); overrides presets", {"color-pipeline"}};
+    args::ValueFlag<std::string> diffuseTransmissionFlag{parser, "diffuse-transmission", "Force foliage diffuse transmission (linear HDR): on or off; overrides presets", {"diffuse-transmission"}};
+    args::ValueFlag<std::string> snapshotFlag{parser, "snapshot", "Render one frame of the scene or preset PNG to this file and exit", {"snapshot"}};
+    args::ValueFlag<std::string> evalOutFlag{parser, "eval-out", "Output root for batch eval renders: <root>/<scene>/... [default: evaluation]", {"eval-out"}};
     args::ValueFlag<std::string> videoCaptureFlag{parser, "video-capture", "Output directory for pipeline demo video (captures 6 pipeline stages as an orbit sweep then assembles MP4)", {"video-capture"}};
     args::ValueFlag<std::string> videoPresetFlag{parser, "video-preset", "Preset PNG to load camera/scene/render settings from for video capture", {"video-preset"}};
     args::ValueFlag<uint32_t>    videoFramesFlag{parser, "video-frames", "Frames per pipeline stage for video capture [default: 60]", {"video-frames"}};
     args::ValueFlag<std::string> lightDemoFlag{parser, "light-demo", "Output directory for the multi-light experiment video (4 colored lights build up one-by-one with on-screen light markers)", {"light-demo"}};
     args::ValueFlag<std::string> compareDemoFlag{parser, "compare-demo", "Output directory for the original-vs-relit comparison capture (matched orbit: orig/ raw 3DGS + relit/)", {"compare-demo"}};
+    args::ValueFlag<std::string> compareLightingFlag{parser, "compare-lighting", "Fill and spot light for --compare-demo as \"ambient,intensity\" (default depends on the colour pipeline)", {"compare-lighting"}};
     args::Positional<std::string> scenePath{parser, "scene", "Path to scene file"};
 
     try {
@@ -109,6 +114,20 @@ int main(int argc, char** argv) {
     if (evalWidthFlag)   config.evalWidth   = args::get(evalWidthFlag);
     if (evalHeightFlag)  config.evalHeight  = args::get(evalHeightFlag);
     if (evalPresetFlag)  config.evalPreset  = args::get(evalPresetFlag);
+    if (evalOutFlag)     config.evalOut     = args::get(evalOutFlag);
+    if (colorPipelineFlag) {
+        const std::string cp = args::get(colorPipelineFlag);
+        if (cp == "hdr")      config.colorPipeline = 1;
+        else if (cp == "ldr") config.colorPipeline = 0;
+        else { std::cout << "--color-pipeline must be 'hdr' or 'ldr'" << std::endl; return 1; }
+    }
+    if (snapshotFlag) config.snapshot = args::get(snapshotFlag);
+    if (diffuseTransmissionFlag) {
+        const std::string dt = args::get(diffuseTransmissionFlag);
+        if (dt == "on")       config.diffuseTransmission = 1;
+        else if (dt == "off") config.diffuseTransmission = 0;
+        else { std::cout << "--diffuse-transmission must be 'on' or 'off'" << std::endl; return 1; }
+    }
     if (videoCaptureFlag) {
         config.videoCapture = args::get(videoCaptureFlag);
         config.enableGui = false;
@@ -123,6 +142,7 @@ int main(int argc, char** argv) {
         config.compareDemo = args::get(compareDemoFlag);
         config.enableGui = false;
     }
+    if (compareLightingFlag) config.compareLighting = args::get(compareLightingFlag);
 
     uint32_t width  = widthFlag  ? args::get(widthFlag)  : 1600;
     uint32_t height = heightFlag ? args::get(heightFlag) : 1000;

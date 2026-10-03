@@ -862,6 +862,39 @@ static float mlClassSpecular(int id)
     }
 }
 
+// Colour pipeline, exposure and output tonemap. Switching the pipeline makes the Renderer
+// rebuild (or load from cache) the IBL maps for that mode on the next frame.
+void GUIManager::colorPipelineControls(const char *idSuffix)
+{
+    char id[64];
+    ImGui::Spacing();
+    ImGui::Text("Colour Pipeline");
+    ImGui::SetNextItemWidth(-1.0f);
+    snprintf(id, sizeof(id), "##colpipe%s", idSuffix);
+    ImGui::Combo(id, &colorPipeline, "LDR (legacy)\0Linear HDR\0");
+    if (colorPipeline != 1)
+        return;
+
+    ImGui::Text("Exposure");
+    ImGui::SetNextItemWidth(-1.0f);
+    snprintf(id, sizeof(id), "##exposure%s", idSuffix);
+    ImGui::DragFloat(id, &exposure, 0.02f, 0.0f, 64.0f, "%.2f");
+
+    ImGui::Text("Output Tonemap");
+    ImGui::SetNextItemWidth(-1.0f);
+    snprintf(id, sizeof(id), "##tonemap%s", idSuffix);
+    ImGui::Combo(id, &outputTonemap, "Clip (eval protocol)\0ACES filmic\0");
+
+    // Material model (glTF metallic-roughness): observed colour is the diffuse reflectance.
+    bool dw = hdrDiffuseWeight != 0, f0 = hdrMeasuredF0 != 0, dt = hdrDiffuseTransmission != 0;
+    snprintf(id, sizeof(id), "Label diffuse weight##dw%s", idSuffix);
+    if (ImGui::Checkbox(id, &dw)) hdrDiffuseWeight = dw ? 1 : 0;
+    snprintf(id, sizeof(id), "Measured F0 per label##f0%s", idSuffix);
+    if (ImGui::Checkbox(id, &f0)) hdrMeasuredF0 = f0 ? 1 : 0;
+    snprintf(id, sizeof(id), "Diffuse transmission (foliage)##dt%s", idSuffix);
+    if (ImGui::Checkbox(id, &dt)) hdrDiffuseTransmission = dt ? 1 : 0;
+}
+
 // ── buildGui ─────────────────────────────────────────────────────────────────
 
 void GUIManager::buildGui()
@@ -1700,6 +1733,8 @@ void GUIManager::buildGui()
             ImGui::SetNextItemWidth(-1.0f);
             ImGui::DragFloat("##mlenvint", &envMapIntensity, 0.05f, 0.0f, 100.0f, "%.2f");
 
+            colorPipelineControls("ml");
+
             ImGui::Spacing();
             ImGui::Text("Rotation");
             float colW = (ImGui::GetContentRegionAvail().x - 8.0f) / 3.0f;
@@ -2394,6 +2429,8 @@ void GUIManager::buildGui()
                 ImGui::Text("Intensity");
                 ImGui::SetNextItemWidth(-1.0f);
                 ImGui::DragFloat("##envint", &envMapIntensity, 0.05f, 0.0f, 100.0f, "%.2f");
+
+                colorPipelineControls("env");
 
                 ImGui::Spacing();
                 ImGui::Text("Rotation");

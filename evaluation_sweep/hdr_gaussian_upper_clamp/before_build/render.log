@@ -1,0 +1,60 @@
+[17:34:26] [I] Available physical devices:
+[17:34:26] [I] [0] Intel(R) Iris(R) Xe Graphics
+[17:34:26] [I] [1] NVIDIA GeForce RTX 3060 Laptop GPU
+[17:34:26] [I] Selected physical device (automatically): NVIDIA GeForce RTX 3060 Laptop GPU
+[17:34:27] [I] Loaded data\lego\lego.ply in 193ms
+[17:34:27] [I] Precomputed Cov3D
+[17:34:27] [I] AutoLabeler: loaded raw label cache from data\lego\lego.ply.labels.raw.bin
+[17:34:27] [I] AutoLabeler: loaded 240 capture debug records
+[17:34:29] [I] loadTransformsJson: loaded 10 frames from 'datasets\TensoIR\lego\transforms_val.json'
+[17:34:29] [I] runBatchEval: applied render settings from preset 'evaluation\lego_eval_preset_labels_hdr.json'
+[17:34:29] [I] loadEnvironmentMap: loading 'datasets\TensoIR\high_res_envmaps_2k\bridge.hdr'
+[17:34:29] [I] loadEnvironmentMap: decoded 2048x1024 HDR (32 MB)
+[17:34:29] [I] loadEnvironmentMap: building raw mip chain + creating GPU image
+[17:34:30] [I] loadEnvironmentMap: raw image upload complete (12 mips)
+[17:34:30] [I] loadIblCache: loading from 'datasets\TensoIR\high_res_envmaps_2k\bridge_ibl_hdr_prefiltered.bin'
+[17:34:30] [I] loadIblCache: loaded successfully
+[17:34:30] [I] loadEnvironmentMap: cache hit (linear HDR), skipping compute dispatches
+[17:34:31] [I] runBatchEval: relight -> C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight/bridge/  + relight_white_bg/bridge/ + relight_sky/bridge/
+[17:34:31] [I] Reallocating sort buffers. 1 -> 13
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_white_bg/bridge/r_0.png
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight/bridge/r_0.png
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_sky/bridge/r_0.png
+[17:34:31] [I] runBatchEval: 1/10: r_0
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_white_bg/bridge/r_1.png
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight/bridge/r_1.png
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_sky/bridge/r_1.png
+[17:34:31] [I] runBatchEval: 2/10: r_1
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_white_bg/bridge/r_2.png
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight/bridge/r_2.png
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_sky/bridge/r_2.png
+[17:34:31] [I] runBatchEval: 3/10: r_2
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_white_bg/bridge/r_3.png
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight/bridge/r_3.png
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_sky/bridge/r_3.png
+[17:34:31] [I] runBatchEval: 4/10: r_3
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_white_bg/bridge/r_4.png
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight/bridge/r_4.png
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_sky/bridge/r_4.png
+[17:34:31] [I] runBatchEval: 5/10: r_4
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_white_bg/bridge/r_5.png
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight/bridge/r_5.png
+[17:34:31] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_sky/bridge/r_5.png
+[17:34:31] [I] runBatchEval: 6/10: r_5
+[17:34:32] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_white_bg/bridge/r_6.png
+[17:34:32] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight/bridge/r_6.png
+[17:34:32] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_sky/bridge/r_6.png
+[17:34:32] [I] runBatchEval: 7/10: r_6
+[17:34:32] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_white_bg/bridge/r_7.png
+[17:34:32] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight/bridge/r_7.png
+[17:34:32] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_sky/bridge/r_7.png
+[17:34:32] [I] runBatchEval: 8/10: r_7
+[17:34:32] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_white_bg/bridge/r_8.png
+[17:34:32] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight/bridge/r_8.png
+[17:34:32] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_sky/bridge/r_8.png
+[17:34:32] [I] runBatchEval: 9/10: r_8
+[17:34:32] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_white_bg/bridge/r_9.png
+[17:34:32] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight/bridge/r_9.png
+[17:34:32] [I] Captured frame to C:\Users\aresk\Desktop\ReLightGS-Vulkan\evaluation_sweep\hdr_gaussian_upper_clamp\before_build/lego/relight_sky/bridge/r_9.png
+[17:34:32] [I] runBatchEval: 10/10: r_9
+[17:34:32] [I] runBatchEval: complete (10 frames)

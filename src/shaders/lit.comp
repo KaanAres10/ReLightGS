@@ -937,7 +937,9 @@ void main() {
             iblDiff = mix(iblDiff, iblBack, pixTrans);
         }
         vec3  R       = reflect(-viewDir, worldNormal);
-        float iblLod  = clamp(pixRoughness, 0.25, 1.0) * maxMip;
+        // HDR uses the material roughness consistently in both IBL lookups.
+        // Preserve the inherited reflection smoothing for legacy LDR presets.
+        float iblLod  = clamp(pixRoughness, linearHdr ? 0.0 : 0.25, 1.0) * maxMip;
         vec3  iblSpec = sampleEnvMap(R, iblLod) * envMapIntensity;
         vec2  brdf    = textureLod(brdfLUT, vec2(NdotV, pixRoughness), 0.0).rg;
         vec3  specIBL = iblSpec * (F0 * brdf.x + brdf.y);
